@@ -1,6 +1,6 @@
 {
-  "appId": "com.zer0.toujedrift",
-  "appName": "Tokyo Zer0 drift",
+  "appId": "com.zer0.restorationfromzero",
+  "appName": "Restoration for Real Life Game from Zero",
   "webDir": "dist",
   "android": {
     "backgroundColor": "#080a0f"
