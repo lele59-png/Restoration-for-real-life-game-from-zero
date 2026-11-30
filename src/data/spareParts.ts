@@ -85,13 +85,19 @@ export const SPARE_PART_CATALOG: SparePartCatalogItem[] = [
     bulkPrice: 58000,
     defaultStock: 2,
     defaultMinStock: 1,
-    compatibleDevices: ['smartphone', 'laptop', 'amplifier'],
+    compatibleDevices: [
+      'smartphone_android',
+      'smartphone_4g',
+      'smartphone_ios',
+      'laptop',
+      'amplifier',
+    ],
     usageSummary: 'Pengganti resistor bias, pull-up I2C, dan jalur VBUS papan logika.',
   },
   {
     id: 'part_lipo_battery',
     sku: 'BAT-LIPO-4500',
-    name: 'Baterai Li-Po 3.85V 4500mAh',
+    name: 'Baterai Li-Po Android 3.85V 4500mAh',
     category: 'Baterai & Display',
     specs: '17.3Wh · Konektor FPC B2B & IC BMS',
     unitPrice: 95000,
@@ -99,8 +105,36 @@ export const SPARE_PART_CATALOG: SparePartCatalogItem[] = [
     bulkPrice: 175000,
     defaultStock: 1,
     defaultMinStock: 1,
-    compatibleDevices: ['smartphone'],
-    usageSummary: 'Mengganti sel baterai smartphone yang drop (< 2.5V) dan soak.',
+    compatibleDevices: ['smartphone_android'],
+    usageSummary: 'Mengganti sel baterai smartphone Android yang drop (< 2.5V) dan soak.',
+  },
+  {
+    id: 'part_4g_battery',
+    sku: 'BAT-LIION-4000-4G',
+    name: 'Baterai Li-Ion 4G LTE 3.8V 4000mAh',
+    category: 'Baterai & Display',
+    specs: '15.2Wh · Pouch BMS & Konektor FPC',
+    unitPrice: 78000,
+    bulkQty: 2,
+    bulkPrice: 145000,
+    defaultStock: 1,
+    defaultMinStock: 1,
+    compatibleDevices: ['smartphone_4g'],
+    usageSummary: 'Mengganti sel baterai smartphone 4G LTE yang drop (2.18V) akibat jalur Micro-USB lembap.',
+  },
+  {
+    id: 'part_ios_battery',
+    sku: 'BAT-IOS-L4422',
+    name: 'Baterai Li-Ion L-Shape iPhone 3.87V 4422mAh',
+    category: 'Baterai & Display',
+    specs: '17.1Wh · Desain L-Shape & Strip Stretch-Release',
+    unitPrice: 118000,
+    bulkQty: 2,
+    bulkPrice: 215000,
+    defaultStock: 1,
+    defaultMinStock: 1,
+    compatibleDevices: ['smartphone_ios'],
+    usageSummary: 'Mengganti sel baterai L-Shape iPhone Pro yang berstatus Service (< 3.0V).',
   },
   {
     id: 'part_led_strip',
@@ -141,8 +175,8 @@ export const SPARE_PART_CATALOG: SparePartCatalogItem[] = [
     bulkPrice: 98000,
     defaultStock: 3,
     defaultMinStock: 2,
-    compatibleDevices: ['smartphone', 'laptop', 'amplifier'],
-    usageSummary: 'Membersihkan kerak oksidasi USB-C, debu kipas/die, dan oksidasi potensio.',
+    compatibleDevices: ['smartphone_android', 'smartphone_4g', 'smartphone_ios', 'laptop', 'amplifier'],
+    usageSummary: 'Membersihkan kerak oksidasi USB-C/Micro-USB/Lightning, debu kipas/die, dan oksidasi potensio.',
   },
   {
     id: 'part_solder_flux',
@@ -155,7 +189,14 @@ export const SPARE_PART_CATALOG: SparePartCatalogItem[] = [
     bulkPrice: 86000,
     defaultStock: 2,
     defaultMinStock: 1,
-    compatibleDevices: ['amplifier', 'psu', 'monitor', 'smartphone'],
+    compatibleDevices: [
+      'amplifier',
+      'psu',
+      'monitor',
+      'smartphone_android',
+      'smartphone_4g',
+      'smartphone_ios',
+    ],
     usageSummary: 'Menyolder ulang kaki IC audio retak (cold solder joint) dengan hasil mengilap.',
   },
 ];
@@ -169,7 +210,9 @@ export const EMERGENCY_WORKSHOP_GRANT = 120000;
 
 export const DEVICE_REPAIR_REWARDS: Record<DeviceId, number> = {
   psu: 120000,
-  smartphone: 145000,
+  smartphone_4g: 125000,
+  smartphone_android: 145000,
+  smartphone_ios: 175000,
   monitor: 165000,
   amplifier: 185000,
   laptop: 210000,
@@ -197,6 +240,8 @@ export function getRequiredSparePartForStep(
   }
   if (actionKind === 'desolder_replace') {
     if (targetPartId === 'sm_battery') return 'part_lipo_battery';
+    if (targetPartId === 's4g_battery') return 'part_4g_battery';
+    if (targetPartId === 'ios_battery') return 'part_ios_battery';
     if (targetPartId === 'psu_fuse') return 'part_glass_fuse';
     if (targetPartId === 'psu_out_caps') return 'part_elco_cap';
     if (targetPartId === 'mon_led_strip') return 'part_led_strip';

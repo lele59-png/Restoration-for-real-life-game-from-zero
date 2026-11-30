@@ -60,6 +60,11 @@ jobs:
             sed -i -E 's|<string name="app_name">[^<]*</string>|<string name="app_name">Restoration for Real Life Game from Zero</string>|' android/app/src/main/res/values/strings.xml
             sed -i -E 's|<string name="title_activity_main">[^<]*</string>|<string name="title_activity_main">Restoration for Real Life Game from Zero</string>|' android/app/src/main/res/values/strings.xml
           fi
+          if [ -f android/app/src/main/AndroidManifest.xml ]; then
+            if ! grep -q "android:screenOrientation" android/app/src/main/AndroidManifest.xml; then
+              sed -i -E 's|<activity([^>]*)>|<activity\1 android:screenOrientation="sensorLandscape">|' android/app/src/main/AndroidManifest.xml
+            fi
+          fi
 
       - name: Set versionCode & versionName
         run: |

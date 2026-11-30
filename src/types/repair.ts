@@ -1,4 +1,13 @@
-export type DeviceId = 'smartphone' | 'laptop' | 'psu' | 'monitor' | 'amplifier';
+export type DeviceId =
+  | 'smartphone_android'
+  | 'smartphone_4g'
+  | 'smartphone_ios'
+  | 'laptop'
+  | 'psu'
+  | 'monitor'
+  | 'amplifier';
+
+export type AppLanguage = 'ms' | 'id' | 'en';
 
 export type ToolId =
   | 'inspect'
@@ -23,6 +32,7 @@ export type GraphicsQuality = 'low' | 'medium' | 'high';
 export type FpsLimitOption = 30 | 60 | 120 | 0; // 0 = Unlimited
 
 export interface RepairSettings {
+  language: AppLanguage;
   graphicsQuality: GraphicsQuality;
   fpsLimit: FpsLimitOption;
   shadowsEnabled: boolean;
@@ -33,6 +43,7 @@ export interface RepairSettings {
 }
 
 export const DEFAULT_REPAIR_SETTINGS: RepairSettings = {
+  language: 'ms',
   graphicsQuality: 'medium',
   fpsLimit: 60,
   shadowsEnabled: true,
@@ -310,6 +321,8 @@ export type SparePartCategory =
 
 export type SparePartId =
   | 'part_lipo_battery'
+  | 'part_4g_battery'
+  | 'part_ios_battery'
   | 'part_led_strip'
   | 'part_elco_cap'
   | 'part_hv_cap'

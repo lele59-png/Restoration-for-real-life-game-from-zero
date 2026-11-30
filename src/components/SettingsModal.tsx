@@ -1,4 +1,5 @@
-import { Gauge, MonitorCog, RotateCcw, Sliders, Volume2, X } from 'lucide-react';
+import { Gauge, Globe, MonitorCog, RotateCcw, Sliders, Volume2, X } from 'lucide-react';
+import { getUiText, LANGUAGE_OPTIONS } from '../i18n/translations';
 import {
   DEFAULT_REPAIR_SETTINGS,
   FpsLimitOption,
@@ -14,19 +15,6 @@ interface SettingsModalProps {
   onChange: (next: RepairSettings) => void;
   onClose: () => void;
 }
-
-const FPS_OPTIONS: Array<{ value: FpsLimitOption; label: string; note: string }> = [
-  { value: 30, label: '30 FPS', note: 'Hemat baterai & paling ringan' },
-  { value: 60, label: '60 FPS', note: 'Standar mulus (disarankan)' },
-  { value: 120, label: '120 FPS', note: 'Layar refresh tinggi' },
-  { value: 0, label: 'Maksimal', note: 'Tanpa batas (VSync)' },
-];
-
-const QUALITY_OPTIONS: Array<{ value: GraphicsQuality; label: string; desc: string }> = [
-  { value: 'low', label: 'Rendah (Anti-Lag)', desc: 'Matikan bayangan & partikel, resolusi ringan' },
-  { value: 'medium', label: 'Sedang (Seimbang)', desc: 'Bayangan 1024px, refleksi studio seimbang' },
-  { value: 'high', label: 'Tinggi (Realistis)', desc: 'Bayangan 2048px tajam & refleksi PBR penuh' },
-];
 
 const SCALE_OPTIONS = [
   { value: 0.75, label: '75%' },
@@ -44,6 +32,33 @@ export function SettingsModal({
 }: SettingsModalProps) {
   if (!open) return null;
 
+  const lang = settings.language ?? 'ms';
+  const ui = getUiText(lang);
+  const sText = ui.settings;
+
+  const fpsOptions: Array<{ value: FpsLimitOption; label: string; note: string }> = [
+    {
+      value: 30,
+      label: '30 FPS',
+      note: lang === 'en' ? 'Battery saver' : lang === 'ms' ? 'Jimat bateri & ringan' : 'Hemat baterai & ringan',
+    },
+    {
+      value: 60,
+      label: '60 FPS',
+      note: lang === 'en' ? 'Smooth default' : lang === 'ms' ? 'Standard lancar' : 'Standar mulus',
+    },
+    {
+      value: 120,
+      label: '120 FPS',
+      note: lang === 'en' ? 'High refresh' : lang === 'ms' ? 'Skrin segar tinggi' : 'Layar refresh tinggi',
+    },
+    {
+      value: 0,
+      label: sText.fpsUnlimited,
+      note: 'VSync',
+    },
+  ];
+
   const applyPresetAntiLag = () => {
     onChange({
       ...settings,
@@ -57,35 +72,69 @@ export function SettingsModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-2.5 @[640px]:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="settings-title"
     >
-      <div className="w-full max-w-xl rounded-xl border border-slate-700/80 bg-[#111824] text-slate-100 shadow-2xl overflow-hidden max-h-[90dvh] flex flex-col">
+      <div className="w-full max-w-2xl rounded-xl border border-slate-700/80 bg-[#111824] text-slate-100 shadow-2xl overflow-hidden max-h-full flex flex-col">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-slate-800 px-5 py-4">
-          <div className="flex items-center gap-2.5">
-            <MonitorCog className="h-5 w-5 text-amber-400" />
-            <h2 id="settings-title" className="font-display text-lg font-bold tracking-wide">
-              Pengaturan FPS &amp; Grafik
-            </h2>
+        <div className="flex items-center justify-between border-b border-slate-800 px-4 py-2.5 @[640px]:px-5 @[640px]:py-3.5 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <MonitorCog className="h-5 w-5 text-amber-400 shrink-0" />
+            <div className="min-w-0">
+              <h2 id="settings-title" className="font-display text-base @[640px]:text-lg font-bold tracking-wide truncate">
+                {sText.title}
+              </h2>
+              <p className="text-[11px] text-slate-400 truncate">{sText.subtitle}</p>
+            </div>
           </div>
           <button
             onClick={onClose}
-            className="rounded-lg p-2 text-slate-400 hover:bg-slate-800 hover:text-slate-100 transition-colors"
-            aria-label="Tutup pengaturan"
+            className="rounded-lg p-1.5 @[640px]:p-2 text-slate-400 hover:bg-slate-800 hover:text-slate-100 transition-colors shrink-0"
+            aria-label={sText.closeBtn}
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
         {/* Body */}
-        <div className="overflow-y-auto px-5 py-4 space-y-5">
+        <div className="flex-1 min-h-0 overflow-y-auto px-4 py-3 @[640px]:px-5 @[640px]:py-4 space-y-4">
+          {/* Language Switcher */}
+          <div className="space-y-2">
+            <div className="flex items-center gap-2 text-sm font-semibold text-slate-200">
+              <Globe className="h-4 w-4 text-emerald-400" />
+              <span>{sText.languageLabel}</span>
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              {LANGUAGE_OPTIONS.map((opt) => {
+                const active = lang === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => onChange({ ...settings, language: opt.id })}
+                    className={`rounded-lg border px-3 py-2.5 text-left transition-colors ${
+                      active
+                        ? 'border-emerald-500 bg-emerald-500/15 text-emerald-100'
+                        : 'border-slate-800 bg-[#0d131d] text-slate-300 hover:border-slate-700'
+                    }`}
+                  >
+                    <div className="font-mono-tabular text-xs font-bold text-emerald-300">
+                      {opt.code}
+                    </div>
+                    <div className="text-xs font-semibold truncate">{opt.nativeName}</div>
+                  </button>
+                );
+              })}
+            </div>
+            <p className="text-[11px] text-slate-400">{sText.languageHint}</p>
+          </div>
+
           {/* Live Hardware Telemetry Strip */}
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-800 bg-[#0b1018] px-4 py-3 text-xs">
             <div className="space-y-0.5">
-              <div className="text-slate-400">Performa Render Saat Ini</div>
+              <div className="text-slate-400">{sText.fpsHudLabel}</div>
               <div className="font-mono-tabular text-sm font-semibold text-slate-100">
                 {telemetry.fps} FPS · {telemetry.frameMs} ms/frame
               </div>
@@ -94,7 +143,7 @@ export function SettingsModal({
               onClick={applyPresetAntiLag}
               className="rounded-lg border border-amber-500/40 bg-amber-500/15 px-3 py-2 text-xs font-semibold text-amber-300 hover:bg-amber-500/25 transition-colors whitespace-nowrap shrink-0"
             >
-              Aktifkan Preset Anti-Lag
+              Anti-Lag (30 FPS)
             </button>
           </div>
 
@@ -102,10 +151,10 @@ export function SettingsModal({
           <div className="space-y-2">
             <div className="flex items-center gap-2 text-sm font-semibold text-slate-200">
               <Gauge className="h-4 w-4 text-amber-400" />
-              <span>Batas Frame Rate (Target FPS)</span>
+              <span>{sText.fpsLabel}</span>
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              {FPS_OPTIONS.map((opt) => {
+            <div className="grid grid-cols-4 gap-2">
+              {fpsOptions.map((opt) => {
                 const active = settings.fpsLimit === opt.value;
                 return (
                   <button
@@ -129,21 +178,22 @@ export function SettingsModal({
           <div className="space-y-2">
             <div className="flex items-center gap-2 text-sm font-semibold text-slate-200">
               <Sliders className="h-4 w-4 text-sky-400" />
-              <span>Kualitas Grafik 3D</span>
+              <span>{sText.graphicsLabel}</span>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              {QUALITY_OPTIONS.map((opt) => {
-                const active = settings.graphicsQuality === opt.value;
+            <div className="grid grid-cols-3 gap-2">
+              {sText.graphicsOptions.map((opt) => {
+                const active = settings.graphicsQuality === opt.id;
+                const val: GraphicsQuality = opt.id;
                 return (
                   <button
-                    key={opt.value}
+                    key={opt.id}
                     onClick={() =>
                       onChange({
                         ...settings,
-                        graphicsQuality: opt.value,
-                        shadowsEnabled: opt.value !== 'low',
-                        particlesEnabled: opt.value !== 'low',
-                        renderScale: opt.value === 'low' ? 0.75 : opt.value === 'medium' ? 1.0 : 1.25,
+                        graphicsQuality: val,
+                        shadowsEnabled: val !== 'low',
+                        particlesEnabled: val !== 'low',
+                        renderScale: val === 'low' ? 0.75 : val === 'medium' ? 1.0 : 1.25,
                       })
                     }
                     className={`rounded-lg border px-3 py-2.5 text-left transition-colors ${
@@ -163,7 +213,7 @@ export function SettingsModal({
           {/* Render Scale */}
           <div className="space-y-2">
             <div className="flex items-center justify-between text-sm">
-              <span className="font-semibold text-slate-200">Skala Resolusi Render</span>
+              <span className="font-semibold text-slate-200">{sText.renderScaleLabel}</span>
               <span className="font-mono-tabular text-xs text-slate-400">
                 {Math.round(settings.renderScale * 100)}%
               </span>
@@ -186,74 +236,87 @@ export function SettingsModal({
                 );
               })}
             </div>
+            <p className="text-[11px] text-slate-400">{sText.renderScaleHint}</p>
           </div>
 
           {/* Granular Toggles */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
-            <label className="flex items-center justify-between rounded-lg border border-slate-800 bg-[#0d131d] px-3.5 py-2.5 cursor-pointer">
-              <span className="text-xs font-medium text-slate-200">Bayangan Real-Time</span>
+          <div className="grid grid-cols-2 gap-2 pt-1">
+            <label className="flex items-center justify-between gap-2 rounded-lg border border-slate-800 bg-[#0d131d] px-3.5 py-2.5 cursor-pointer">
+              <div>
+                <div className="text-xs font-medium text-slate-200">{sText.shadowsLabel}</div>
+                <div className="text-[10px] text-slate-400">{sText.shadowsDesc}</div>
+              </div>
               <input
                 type="checkbox"
                 checked={settings.shadowsEnabled}
                 onChange={(e) => onChange({ ...settings, shadowsEnabled: e.target.checked })}
-                className="h-4 w-4 accent-amber-500"
+                className="h-4 w-4 accent-amber-500 shrink-0"
               />
             </label>
 
-            <label className="flex items-center justify-between rounded-lg border border-slate-800 bg-[#0d131d] px-3.5 py-2.5 cursor-pointer">
-              <span className="text-xs font-medium text-slate-200">Partikel Asap &amp; Percikan</span>
+            <label className="flex items-center justify-between gap-2 rounded-lg border border-slate-800 bg-[#0d131d] px-3.5 py-2.5 cursor-pointer">
+              <div>
+                <div className="text-xs font-medium text-slate-200">{sText.particlesLabel}</div>
+                <div className="text-[10px] text-slate-400">{sText.particlesDesc}</div>
+              </div>
               <input
                 type="checkbox"
                 checked={settings.particlesEnabled}
                 onChange={(e) => onChange({ ...settings, particlesEnabled: e.target.checked })}
-                className="h-4 w-4 accent-amber-500"
+                className="h-4 w-4 accent-amber-500 shrink-0"
               />
             </label>
 
-            <label className="flex items-center justify-between rounded-lg border border-slate-800 bg-[#0d131d] px-3.5 py-2.5 cursor-pointer">
-              <span className="text-xs font-medium text-slate-200">Tampilkan Counter FPS</span>
+            <label className="flex items-center justify-between gap-2 rounded-lg border border-slate-800 bg-[#0d131d] px-3.5 py-2.5 cursor-pointer">
+              <div>
+                <div className="text-xs font-medium text-slate-200">{sText.fpsHudLabel}</div>
+                <div className="text-[10px] text-slate-400">{sText.fpsHudDesc}</div>
+              </div>
               <input
                 type="checkbox"
                 checked={settings.showFpsCounter}
                 onChange={(e) => onChange({ ...settings, showFpsCounter: e.target.checked })}
-                className="h-4 w-4 accent-amber-500"
+                className="h-4 w-4 accent-amber-500 shrink-0"
               />
             </label>
 
-            <label className="flex items-center justify-between rounded-lg border border-slate-800 bg-[#0d131d] px-3.5 py-2.5 cursor-pointer">
-              <span className="flex items-center gap-1.5 text-xs font-medium text-slate-200">
-                <Volume2 className="h-3.5 w-3.5 text-slate-400" />
-                Efek Suara Alat &amp; Buzzer
-              </span>
+            <label className="flex items-center justify-between gap-2 rounded-lg border border-slate-800 bg-[#0d131d] px-3.5 py-2.5 cursor-pointer">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <Volume2 className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+                <div>
+                  <div className="text-xs font-medium text-slate-200">{sText.soundLabel}</div>
+                  <div className="text-[10px] text-slate-400">{sText.soundDesc}</div>
+                </div>
+              </div>
               <input
                 type="checkbox"
                 checked={settings.soundEnabled}
                 onChange={(e) => onChange({ ...settings, soundEnabled: e.target.checked })}
-                className="h-4 w-4 accent-amber-500"
+                className="h-4 w-4 accent-amber-500 shrink-0"
               />
             </label>
           </div>
 
           <div className="text-[11px] text-slate-400">
-            GPU Terdeteksi: {telemetry.gpuName}
-            {telemetry.isSoftwareGl ? ' (Mode Software WebGL aktif otomatis agar ringan)' : ''}
+            GPU: {telemetry.gpuName}
+            {telemetry.isSoftwareGl ? ' (Software WebGL)' : ''}
           </div>
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-between border-t border-slate-800 px-5 py-3.5 bg-[#0d131d]">
+        <div className="flex items-center justify-between border-t border-slate-800 px-4 py-2.5 @[640px]:px-5 @[640px]:py-3 bg-[#0d131d] shrink-0">
           <button
-            onClick={() => onChange({ ...DEFAULT_REPAIR_SETTINGS })}
-            className="flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium text-slate-300 hover:bg-slate-800 transition-colors"
+            onClick={() => onChange({ ...DEFAULT_REPAIR_SETTINGS, language: lang })}
+            className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 @[640px]:py-2 text-xs font-medium text-slate-300 hover:bg-slate-800 transition-colors"
           >
             <RotateCcw className="h-3.5 w-3.5" />
-            Reset Standar
+            Reset
           </button>
           <button
             onClick={onClose}
-            className="rounded-lg bg-amber-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-amber-400 transition-colors"
+            className="rounded-lg bg-amber-500 px-4 py-1.5 @[640px]:py-2 text-xs font-bold text-slate-950 hover:bg-amber-400 transition-colors"
           >
-            Simpan &amp; Terapkan
+            {sText.closeBtn}
           </button>
         </div>
       </div>

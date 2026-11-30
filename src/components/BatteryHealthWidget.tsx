@@ -7,13 +7,19 @@ import {
   ShieldCheck,
   Zap,
 } from 'lucide-react';
-import { DevicePowerState } from '../types/repair';
+import { getUiText } from '../i18n/translations';
+import { AppLanguage, DevicePowerState } from '../types/repair';
 
 interface BatteryHealthWidgetProps {
   powerState: DevicePowerState;
+  language?: AppLanguage;
 }
 
-export function BatteryHealthWidget({ powerState }: BatteryHealthWidgetProps) {
+export function BatteryHealthWidget({
+  powerState,
+  language = 'ms',
+}: BatteryHealthWidgetProps) {
+  const bw = getUiText(language).hud.batteryWidget;
   const {
     chargePercent,
     voltageDisplay,
@@ -71,16 +77,16 @@ export function BatteryHealthWidget({ powerState }: BatteryHealthWidgetProps) {
 
   return (
     <div
-      className={`pointer-events-auto w-52 sm:w-64 rounded-xl border p-2.5 shadow-xl text-slate-100 transition-colors ${borderClasses}`}
+      className={`pointer-events-auto w-44 @[640px]:w-60 rounded-xl border p-2 @[640px]:p-2.5 shadow-xl text-slate-100 transition-colors ${borderClasses}`}
       role="status"
       aria-live="polite"
     >
       {/* Header Row */}
-      <div className="flex items-center justify-between gap-2 mb-1.5">
+      <div className="flex items-center justify-between gap-2 mb-1">
         <div className="flex items-center gap-1.5 min-w-0">
-          <Icon className={`h-3.5 w-3.5 shrink-0 ${accentText} ${isCritical ? 'animate-pulse' : ''}`} />
-          <span className="font-display text-[10px] sm:text-[11px] font-bold tracking-wide text-slate-200 truncate">
-            {isBattery ? 'KESIHATAN BATERI' : 'DAYA & KAPASITOR'}
+          <Icon className={`h-3.5 w-3.5 shrink-0 ${accentText}`} />
+          <span className="font-display text-[10px] @[640px]:text-[11px] font-bold tracking-wide text-slate-200 truncate">
+            {isBattery ? bw.batteryTitle : bw.hvTitle}
           </span>
         </div>
         <span className={`font-mono-tabular text-xs font-bold shrink-0 ${accentText}`}>
@@ -91,9 +97,7 @@ export function BatteryHealthWidget({ powerState }: BatteryHealthWidgetProps) {
       {/* Charge Level Meter Bar */}
       <div className="h-2 w-full overflow-hidden rounded-full bg-slate-800/95 border border-slate-700/70 mb-1.5">
         <div
-          className={`h-full rounded-full transition-all duration-300 ${barFill} ${
-            isCritical ? 'animate-pulse' : ''
-          }`}
+          className={`h-full rounded-full transition-all duration-300 ${barFill}`}
           style={{ width: `${clampedWidth}%` }}
         />
       </div>

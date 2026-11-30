@@ -442,9 +442,14 @@ class RepairAudioEngine {
     const now = ctx.currentTime;
     const out = this.getOutputNode(ctx);
 
+    const isPhone =
+      deviceId === 'smartphone_android' ||
+      deviceId === 'smartphone_4g' ||
+      deviceId === 'smartphone_ios';
+
     if (part.isScrew) {
       // Crisp metallic screw head ping (pitch scales with screw size)
-      const baseHz = deviceId === 'smartphone' ? 2550 : deviceId === 'laptop' ? 2050 : 1620;
+      const baseHz = isPhone ? 2550 : deviceId === 'laptop' ? 2050 : 1620;
       const osc1 = ctx.createOscillator();
       const osc2 = ctx.createOscillator();
       const gain = ctx.createGain();
@@ -467,7 +472,7 @@ class RepairAudioEngine {
     }
 
     if (part.isCover) {
-      if (deviceId === 'smartphone') {
+      if (isPhone) {
         // Tempered glass tap
         const osc = ctx.createOscillator();
         const gain = ctx.createGain();
@@ -586,7 +591,10 @@ class RepairAudioEngine {
     const now = ctx.currentTime;
     const out = this.getOutputNode(ctx);
 
-    const isMicro = deviceId === 'smartphone';
+    const isMicro =
+      deviceId === 'smartphone_android' ||
+      deviceId === 'smartphone_4g' ||
+      deviceId === 'smartphone_ios';
     const isHeavy = deviceId === 'psu' || deviceId === 'monitor' || deviceId === 'amplifier';
     const stepInterval = isMicro ? 0.045 : isHeavy ? 0.068 : 0.056;
     const pitchFactor = isMicro ? 1.28 : isHeavy ? 0.78 : 1.0;
@@ -677,9 +685,13 @@ class RepairAudioEngine {
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = deviceId === 'psu' ? 'triangle' : 'sine';
+    const isPhone =
+      deviceId === 'smartphone_android' ||
+      deviceId === 'smartphone_4g' ||
+      deviceId === 'smartphone_ios';
     const startHz =
-      deviceId === 'smartphone' ? 420 : deviceId === 'monitor' ? 310 : deviceId === 'psu' ? 190 : 250;
-    const endHz = deviceId === 'smartphone' ? 155 : 82;
+      isPhone ? 420 : deviceId === 'monitor' ? 310 : deviceId === 'psu' ? 190 : 250;
+    const endHz = isPhone ? 155 : 82;
     osc.frequency.setValueAtTime(startHz, now);
     osc.frequency.exponentialRampToValueAtTime(endHz, now + 0.085);
     gain.gain.setValueAtTime(0.095, now);
@@ -916,6 +928,7 @@ class RepairAudioEngine {
     const isHeavyJoint =
       part?.category === 'Kapasitor & Fuse' ||
       part?.id === 'sm_battery' ||
+      part?.id === 'ios_battery' ||
       part?.id === 'amp_ic_solder';
     const duration = isHeavyJoint ? 0.42 : 0.32;
 

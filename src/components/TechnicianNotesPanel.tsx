@@ -12,7 +12,9 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
+import { getUiText } from '../i18n/translations';
 import {
+  AppLanguage,
   DeviceCase,
   DeviceTechnicianNotebook,
   MultimeterProbeState,
@@ -26,17 +28,12 @@ interface TechnicianNotesPanelProps {
   notebook: DeviceTechnicianNotebook;
   selectedPart: PartSpec | null;
   multimeterProbe: MultimeterProbeState;
+  language?: AppLanguage;
   onUpdateNotebook: (next: DeviceTechnicianNotebook) => void;
   onClose: () => void;
 }
 
 type NoteTab = 'parts' | 'sequence';
-
-const STATUS_LABELS: Record<PartNoteStatus, string> = {
-  rusak: 'Rusak',
-  cek: 'Perlu Cek',
-  diperbaiki: 'Selesai',
-};
 
 const STATUS_STYLE: Record<PartNoteStatus, string> = {
   rusak: 'border-red-500/45 bg-red-500/15 text-red-200',
@@ -50,6 +47,7 @@ export function TechnicianNotesPanel({
   notebook,
   selectedPart,
   multimeterProbe,
+  language = 'ms',
   onUpdateNotebook,
   onClose,
 }: TechnicianNotesPanelProps) {
@@ -61,6 +59,8 @@ export function TechnicianNotesPanel({
   const [copied, setCopied] = useState(false);
 
   if (!open) return null;
+
+  const np = getUiText(language).notesPanel;
 
   const touchUpdate = (patch: Partial<DeviceTechnicianNotebook>) => {
     onUpdateNotebook({
@@ -76,9 +76,9 @@ export function TechnicianNotesPanel({
     const entry = {
       id: `part_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       partName: cleanName,
-      observation: obsInput.trim() || 'Dicatat untuk pemeriksaan lanjutan',
+      observation: obsInput.trim() || '-',
       status: statusInput,
-      createdAt: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }),
+      createdAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
     };
     touchUpdate({ faultyParts: [entry, ...notebook.faultyParts] });
     setPartInput('');
@@ -87,11 +87,10 @@ export function TechnicianNotesPanel({
 
   const handleQuickLogFromContext = () => {
     const probeReading = multimeterProbe.reading;
-    const targetName =
-      multimeterProbe.partName || selectedPart?.name || 'Komponen Terpilih';
+    const targetName = multimeterProbe.partName || selectedPart?.name || np.title;
     const obsText = probeReading
-      ? `Ukur: ${probeReading.display} ${probeReading.unit} — ${probeReading.interpretation}`
-      : selectedPart?.faultSymptom || selectedPart?.realLifeCheck || 'Temuan visual pada workbench';
+      ? `${probeReading.display} ${probeReading.unit} — ${probeReading.interpretation}`
+      : selectedPart?.faultSymptom || selectedPart?.realLifeCheck || '-';
 
     const autoStatus: PartNoteStatus =
       probeReading?.status === 'fault' || probeReading?.status === 'danger' ? 'rusak' : 'cek';
@@ -101,7 +100,7 @@ export function TechnicianNotesPanel({
       partName: targetName,
       observation: obsText,
       status: autoStatus,
-      createdAt: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }),
+      createdAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
     };
     touchUpdate({ faultyParts: [entry, ...notebook.faultyParts] });
   };
@@ -156,15 +155,9 @@ export function TechnicianNotesPanel({
   };
 
   const handleLoadStarterTemplate = () => {
-    const starter = [
-      '1. Putuskan daya & lakukan pengamanan ESD / Discharge',
-      '2. Buka sekrup & penutup casing secara berurutan',
-      '3. Ukur komponen dicurigai pakai Multimeter',
-      '4. Ganti / bersihkan / solder ulang komponen rusak',
-      '5. Rakit ulang & lakukan Uji Nyala akhir',
-    ].map((text, idx) => ({
+    const starter = deviceCase.steps.slice(0, 6).map((s, idx) => ({
       id: `tpl_${Date.now()}_${idx}`,
-      text,
+      text: `${idx + 1}. ${s.title}`,
       done: false,
     }));
     touchUpdate({ repairSequence: [...notebook.repairSequence, ...starter] });
@@ -172,26 +165,24 @@ export function TechnicianNotesPanel({
 
   const handleCopyAllNotes = async () => {
     const lines: string[] = [
-      `CATATAN TEKNISI — ${deviceCase.name}`,
-      `Gejala: ${deviceCase.realLifeSymptom}`,
+      `${np.title.toUpperCase()} — ${deviceCase.name}`,
+      deviceCase.realLifeSymptom,
       '',
-      'KOMPONEN RUSAK / TEMUAN:',
       ...(notebook.faultyParts.length > 0
         ? notebook.faultyParts.map(
-            (p) => `- [${STATUS_LABELS[p.status]}] ${p.partName}: ${p.observation}`,
+            (p) => `- [${np.statusLabels[p.status]}] ${p.partName}: ${p.observation}`,
           )
-        : ['- (Belum ada temuan dicatat)']),
+        : ['-']),
       '',
-      'URUTAN PERBAIKAN:',
       ...(notebook.repairSequence.length > 0
         ? notebook.repairSequence.map(
             (s, i) => `${i + 1}. [${s.done ? 'x' : ' '}] ${s.text}`,
           )
-        : ['- (Belum ada urutan langkah)']),
+        : ['-']),
     ];
 
     if (notebook.memo.trim()) {
-      lines.push('', 'CATATAN BEBAS:', notebook.memo.trim());
+      lines.push('', notebook.memo.trim());
     }
 
     try {
@@ -199,7 +190,7 @@ export function TechnicianNotesPanel({
       setCopied(true);
       window.setTimeout(() => setCopied(false), 2000);
     } catch {
-      // ignore clipboard errors in restricted iframes
+      // ignore clipboard errors
     }
   };
 
@@ -207,8 +198,8 @@ export function TechnicianNotesPanel({
 
   return (
     <aside
-      className="pointer-events-auto fixed top-0 right-0 bottom-0 z-30 w-full max-w-[360px] sm:max-w-[390px] border-l border-slate-700/80 bg-[#0e141f] text-slate-100 shadow-2xl flex flex-col h-dvh"
-      aria-label="Buku Catatan Digital Teknisi"
+      className="pointer-events-auto fixed top-0 right-0 bottom-0 z-30 w-full max-w-[320px] @[640px]:max-w-[380px] border-l border-slate-700/80 bg-[#0e141f] text-slate-100 shadow-2xl flex flex-col h-full"
+      aria-label={np.title}
     >
       {/* Header */}
       <div className="flex items-center justify-between border-b border-slate-800 px-4 py-3 shrink-0">
@@ -216,7 +207,7 @@ export function TechnicianNotesPanel({
           <NotebookPen className="h-4 w-4 text-red-400 shrink-0" />
           <div className="min-w-0">
             <h2 className="font-display text-sm font-bold tracking-wide text-slate-100 truncate">
-              Buku Catatan Teknisi
+              {np.title}
             </h2>
             <div className="truncate text-[11px] text-slate-400">{deviceCase.name}</div>
           </div>
@@ -226,24 +217,17 @@ export function TechnicianNotesPanel({
           <button
             onClick={handleCopyAllNotes}
             className="flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800/90 px-2.5 py-1.5 text-[11px] font-semibold text-slate-200 hover:bg-slate-700 transition-colors whitespace-nowrap"
-            title="Salin seluruh catatan ke clipboard"
           >
             {copied ? (
-              <>
-                <ClipboardCheck className="h-3.5 w-3.5 text-emerald-400" />
-                Tersalin
-              </>
+              <ClipboardCheck className="h-3.5 w-3.5 text-emerald-400" />
             ) : (
-              <>
-                <Copy className="h-3.5 w-3.5 text-slate-300" />
-                Salin
-              </>
+              <Copy className="h-3.5 w-3.5 text-slate-300" />
             )}
           </button>
           <button
             onClick={onClose}
             className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white transition-colors"
-            aria-label="Tutup catatan teknisi"
+            aria-label={np.closeBtn}
           >
             <X className="h-4 w-4" />
           </button>
@@ -261,7 +245,7 @@ export function TechnicianNotesPanel({
           }`}
         >
           <Wrench className="h-3.5 w-3.5" />
-          Komponen ({notebook.faultyParts.length})
+          {np.tabFaulty} ({notebook.faultyParts.length})
         </button>
         <button
           onClick={() => setTab('sequence')}
@@ -272,7 +256,7 @@ export function TechnicianNotesPanel({
           }`}
         >
           <ListOrdered className="h-3.5 w-3.5" />
-          Urutan ({notebook.repairSequence.length})
+          {np.tabOrder} ({notebook.repairSequence.length})
         </button>
       </div>
 
@@ -280,7 +264,6 @@ export function TechnicianNotesPanel({
       <div className="flex-1 min-h-0 overflow-y-auto p-3.5 space-y-3">
         {tab === 'parts' && (
           <>
-            {/* Quick Capture from 3D Selection or Multimeter */}
             {canQuickLog && (
               <button
                 onClick={handleQuickLogFromContext}
@@ -288,25 +271,24 @@ export function TechnicianNotesPanel({
               >
                 <div className="min-w-0">
                   <div className="font-semibold truncate">
-                    + Catat Otomatis: {multimeterProbe.partName || selectedPart?.name}
+                    + {multimeterProbe.partName || selectedPart?.name}
                   </div>
                   <div className="text-[10px] text-amber-300/80 truncate">
                     {multimeterProbe.reading
-                      ? `Nilai ukur: ${multimeterProbe.reading.display} ${multimeterProbe.reading.unit}`
-                      : 'Ambil nama & gejala komponen terpilih'}
+                      ? `${multimeterProbe.reading.display} ${multimeterProbe.reading.unit}`
+                      : np.quickFillLabel}
                   </div>
                 </div>
                 <Plus className="h-4 w-4 shrink-0" />
               </button>
             )}
 
-            {/* Manual Damaged Component Form */}
             <div className="rounded-lg border border-slate-800 bg-[#121927] p-3 space-y-2">
               <input
                 type="text"
                 value={partInput}
                 onChange={(e) => setPartInput(e.target.value)}
-                placeholder="Nama komponen (mis. Elco C12 / Sekring F1)"
+                placeholder={np.partPlaceholder}
                 className="w-full rounded-lg border border-slate-700 bg-[#0b1018] px-2.5 py-1.5 text-xs text-slate-100 placeholder-slate-500 focus:border-red-400 focus:outline-none"
               />
               <input
@@ -316,7 +298,7 @@ export function TechnicianNotesPanel({
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') handleAddFaultyPart();
                 }}
-                placeholder="Gejala / hasil ukur (mis. Kembung, 145 µF)"
+                placeholder={np.obsPlaceholder}
                 className="w-full rounded-lg border border-slate-700 bg-[#0b1018] px-2.5 py-1.5 text-xs text-slate-100 placeholder-slate-500 focus:border-red-400 focus:outline-none"
               />
               <div className="flex items-center justify-between gap-2">
@@ -325,9 +307,9 @@ export function TechnicianNotesPanel({
                   onChange={(e) => setStatusInput(e.target.value as PartNoteStatus)}
                   className="rounded-lg border border-slate-700 bg-[#0b1018] px-2.5 py-1.5 text-xs text-slate-200 focus:border-red-400 focus:outline-none"
                 >
-                  <option value="rusak">Status: Rusak</option>
-                  <option value="cek">Status: Perlu Cek</option>
-                  <option value="diperbaiki">Status: Selesai</option>
+                  <option value="rusak">{np.statusLabels.rusak}</option>
+                  <option value="cek">{np.statusLabels.cek}</option>
+                  <option value="diperbaiki">{np.statusLabels.diperbaiki}</option>
                 </select>
                 <button
                   onClick={handleAddFaultyPart}
@@ -335,16 +317,14 @@ export function TechnicianNotesPanel({
                   className="flex items-center gap-1 rounded-lg bg-red-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-red-500 disabled:opacity-40 transition-colors whitespace-nowrap"
                 >
                   <Plus className="h-3.5 w-3.5" />
-                  Tambah
+                  {np.addBtn}
                 </button>
               </div>
             </div>
 
-            {/* Faulty Parts List */}
             {notebook.faultyParts.length === 0 ? (
               <div className="rounded-lg border border-dashed border-slate-800 p-4 text-center text-xs text-slate-400">
-                Belum ada komponen dicatat. Klik komponen di model 3D atau tambah temuan kerusakan di
-                atas.
+                {np.noFaultyNotes}
               </div>
             ) : (
               <div className="space-y-2">
@@ -359,21 +339,20 @@ export function TechnicianNotesPanel({
                           {item.partName}
                         </div>
                         <div className="font-mono-tabular text-[10px] text-slate-500">
-                          Dicatat {item.createdAt}
+                          {item.createdAt}
                         </div>
                       </div>
                       <div className="flex items-center gap-1 shrink-0">
                         <button
                           onClick={() => handleCycleStatus(item.id)}
                           className={`rounded-md border px-2 py-0.5 text-[10px] font-semibold transition-colors ${STATUS_STYLE[item.status]}`}
-                          title="Klik untuk ubah status"
                         >
-                          {STATUS_LABELS[item.status]}
+                          {np.statusLabels[item.status]}
                         </button>
                         <button
                           onClick={() => handleRemovePart(item.id)}
                           className="rounded-md p-1 text-slate-500 hover:bg-slate-800 hover:text-red-400 transition-colors"
-                          aria-label="Hapus catatan komponen"
+                          aria-label="Delete"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
@@ -389,7 +368,6 @@ export function TechnicianNotesPanel({
 
         {tab === 'sequence' && (
           <>
-            {/* Add Repair Step Sequence */}
             <div className="flex gap-1.5">
               <input
                 type="text"
@@ -398,7 +376,7 @@ export function TechnicianNotesPanel({
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') handleAddSequenceStep();
                 }}
-                placeholder="Tulis langkah urutan perbaikan..."
+                placeholder={np.orderPlaceholder}
                 className="flex-1 min-w-0 rounded-lg border border-slate-700 bg-[#0b1018] px-2.5 py-1.5 text-xs text-slate-100 placeholder-slate-500 focus:border-red-400 focus:outline-none"
               />
               <button
@@ -415,11 +393,10 @@ export function TechnicianNotesPanel({
                 onClick={handleLoadStarterTemplate}
                 className="w-full rounded-lg border border-slate-700 bg-slate-800/70 px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-700 transition-colors"
               >
-                + Muat Kerangka Urutan Standar Teknisi
+                + {np.syncChecklistBtn}
               </button>
             )}
 
-            {/* Numbered Repair Sequence */}
             <div className="space-y-1.5">
               {notebook.repairSequence.map((step, idx) => (
                 <div
@@ -433,7 +410,6 @@ export function TechnicianNotesPanel({
                         ? 'border-emerald-500 bg-emerald-500 text-slate-950'
                         : 'border-slate-600 bg-[#0b1018] text-transparent hover:border-slate-400'
                     }`}
-                    aria-label="Tandai langkah selesai"
                   >
                     <Check className="h-3.5 w-3.5" />
                   </button>
@@ -455,7 +431,6 @@ export function TechnicianNotesPanel({
                       onClick={() => handleMoveStep(idx, -1)}
                       disabled={idx === 0}
                       className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white disabled:opacity-25"
-                      aria-label="Geser ke atas"
                     >
                       <ArrowUp className="h-3 w-3" />
                     </button>
@@ -463,14 +438,12 @@ export function TechnicianNotesPanel({
                       onClick={() => handleMoveStep(idx, 1)}
                       disabled={idx === notebook.repairSequence.length - 1}
                       className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white disabled:opacity-25"
-                      aria-label="Geser ke bawah"
                     >
                       <ArrowDown className="h-3 w-3" />
                     </button>
                     <button
                       onClick={() => handleDeleteStep(step.id)}
                       className="rounded p-1 text-slate-500 hover:bg-slate-800 hover:text-red-400"
-                      aria-label="Hapus langkah"
                     >
                       <Trash2 className="h-3 w-3" />
                     </button>
@@ -479,20 +452,19 @@ export function TechnicianNotesPanel({
               ))}
             </div>
 
-            {/* Freeform Technician Memo */}
             <div className="pt-2 border-t border-slate-800 space-y-1.5">
               <label
                 htmlFor="tech-freeform-memo"
                 className="block text-[11px] font-semibold text-slate-300"
               >
-                Catatan Bebas / Ukuran Sekrup &amp; Polaritas
+                {np.memoLabel}
               </label>
               <textarea
                 id="tech-freeform-memo"
                 rows={4}
                 value={notebook.memo}
                 onChange={(e) => touchUpdate({ memo: e.target.value })}
-                placeholder="Tulis catatan posisi baut, kode IC pengganti, nilai resistor, atau pengingat penting..."
+                placeholder={np.memoPlaceholder}
                 className="w-full rounded-lg border border-slate-700 bg-[#0b1018] p-2.5 text-xs text-slate-100 placeholder-slate-500 focus:border-red-400 focus:outline-none resize-none"
               />
             </div>
@@ -502,7 +474,7 @@ export function TechnicianNotesPanel({
 
       {/* Footer Info */}
       <div className="border-t border-slate-800 bg-[#0b1018] px-4 py-2 text-[10px] text-slate-400 shrink-0">
-        Tersimpan otomatis per perangkat di browser · Shortcut tombol N
+        {np.savedNotice} · [N]
       </div>
     </aside>
   );

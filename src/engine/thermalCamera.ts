@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { DeviceId, RepairDifficulty, ThermalPalette, ThermalProbeState } from '../types/repair';
+import { AppLanguage, DeviceId, RepairDifficulty, ThermalPalette, ThermalProbeState } from '../types/repair';
 import { DEVICE_CASES } from '../data/devices';
 import { BuiltDeviceAssembly } from './deviceModels';
 
@@ -153,6 +153,7 @@ export function createThermalMaterial(palette: ThermalPalette): THREE.ShaderMate
 export interface ThermalSimulationContext {
   deviceId: DeviceId;
   difficulty: RepairDifficulty;
+  language?: AppLanguage;
   cleanedParts: Set<string>;
   repairedParts: Set<string>;
   hvDischarged: boolean;
@@ -168,7 +169,11 @@ export interface ComputedThermalSnapshot {
   partReadings: Map<string, PartThermalInfo>;
 }
 
+const pickLang = (lang: AppLanguage, ms: string, id: string, en: string): string =>
+  lang === 'en' ? en : lang === 'id' ? id : ms;
+
 export function computeThermalSnapshot(ctx: ThermalSimulationContext): ComputedThermalSnapshot {
+  const lang: AppLanguage = ctx.language ?? 'ms';
   const ambientTempC = ctx.difficulty === 'hard' ? 27.2 : 25.4;
   const hardBoost = ctx.difficulty === 'hard' ? 6.8 : 0;
   const partReadings = new Map<string, PartThermalInfo>();
@@ -211,7 +216,7 @@ export function computeThermalSnapshot(ctx: ThermalSimulationContext): ComputedT
     partReadings.set(partId, { spotTempC, status, diagnosis });
   };
 
-  if (ctx.deviceId === 'smartphone') {
+  if (ctx.deviceId === 'smartphone_android') {
     const usbClean = ctx.cleanedParts.has('sm_usbc_board') || ctx.repairedParts.has('sm_usbc_board');
     const batReplaced = ctx.repairedParts.has('sm_battery');
 
@@ -227,32 +232,247 @@ export function computeThermalSnapshot(ctx: ThermalSimulationContext): ComputedT
       'sm_usbc_board',
       usbTemp,
       usbClean
-        ? 'Normal (31.2°C) — Pin USB-C bersih dari korosi, tidak ada kebocoran arus.'
-        : 'HOTSPOT 79.6°C! Kerak korosi pada pin VBUS menyebabkan resistansi tinggi & panas berlebih saat charger mencoba masuk.',
+        ? pickLang(
+            lang,
+            'Normal (31.2°C) — Pin USB-C bersih daripada kakisan, tiada kebocoran arus.',
+            'Normal (31.2°C) — Pin USB-C bersih dari korosi, tidak ada kebocoran arus.',
+            'Normal (31.2°C) — USB-C pins free of corrosion with zero current leakage.',
+          )
+        : pickLang(
+            lang,
+            'HOTSPOT 79.6°C! Kerak kakisan pada pin VBUS menyebabkan rintangan tinggi & haba melampau.',
+            'HOTSPOT 79.6°C! Kerak korosi pada pin VBUS menyebabkan resistansi tinggi & panas berlebih saat charger mencoba masuk.',
+            'HOTSPOT 79.6°C! VBUS pin corrosion creates high resistance & excess heat during charging attempts.',
+          ),
     );
     setReading(
       'sm_battery',
       batTemp,
       batReplaced
-        ? 'Normal — Sel baterai Li-Po baru stabil tanpa beban proteksi BMS.'
+        ? pickLang(
+            lang,
+            'Normal — Sel bateri Li-Po baharu stabil tanpa beban perlindungan BMS.',
+            'Normal — Sel baterai Li-Po baru stabil tanpa beban proteksi BMS.',
+            'Normal — New Li-Po cell stable without BMS protection draw.',
+          )
         : ctx.batteryDisconnected
-          ? 'Dingin karena konektor baterai telah diputus dengan aman.'
-          : 'Hangat abnormal (48.2°C) pada papan proteksi BMS akibat sel baterai drop 2.08V.',
+          ? pickLang(
+              lang,
+              'Sejuk kerana penyambung bateri telah diputuskan dengan selamat.',
+              'Dingin karena konektor baterai telah diputus dengan aman.',
+              'Cool because battery FPC connector is safely unplugged.',
+            )
+          : pickLang(
+              lang,
+              'Hangat abnormal (48.2°C) pada papan perlindungan BMS akibat sel jatuh 2.08V.',
+              'Hangat abnormal (48.2°C) pada papan proteksi BMS akibat sel baterai drop 2.08V.',
+              'Abnormally warm (48.2°C) on BMS protection strip due to degraded 2.08V cell.',
+            ),
     );
     setReading(
       'sm_mainboard',
       pmicTemp,
       !usbClean
-        ? 'PMIC menghangat (56.4°C) karena terus mencoba negosiasi pengisian daya yang bocor.'
-        : 'Normal — Suhu kerja SoC & PMIC stabil.',
+        ? pickLang(
+            lang,
+            'PMIC menghangat (56.4°C) kerana terus mencuba rundingan pengecasan yang bocor.',
+            'PMIC menghangat (56.4°C) karena terus mencoba negosiasi pengisian daya yang bocor.',
+            'PMIC running warm (56.4°C) due to repeated leaky charging handshakes.',
+          )
+        : pickLang(
+            lang,
+            'Normal — Suhu kerja SoC & PMIC stabil.',
+            'Normal — Suhu kerja SoC & PMIC stabil.',
+            'Normal — Snapdragon SoC & PMIC temperatures nominal.',
+          ),
     );
     setReading(
       'sm_backcover',
       !usbClean ? 33.8 : 27.1,
-      'Panel kaca belakang memantulkan sebagian radiasi IR. Buka penutup belakang untuk melihat hotspot PCB langsung!',
+      pickLang(
+        lang,
+        'Panel kaca belakang memantul sebahagian sinar IR. Buka penutup untuk lihat hotspot PCB!',
+        'Panel kaca belakang memantulkan sebagian radiasi IR. Buka penutup belakang untuk melihat hotspot PCB langsung!',
+        'Rear glass reflects IR radiation. Remove the back panel to inspect direct PCB hotspots!',
+      ),
       !isRemoved('sm_backcover'),
     );
-    setReading('sm_screws', 26.2, 'Sekrup logam dalam suhu ruang.');
+    setReading('sm_screws', 26.2, pickLang(lang, 'Skru logam pada suhu bilik.', 'Sekrup logam dalam suhu ruang.', 'Metal screws at room temperature.'));
+  } else if (ctx.deviceId === 'smartphone_4g') {
+    const usbClean = ctx.cleanedParts.has('s4g_usb_board') || ctx.repairedParts.has('s4g_usb_board');
+    const batReplaced = ctx.repairedParts.has('s4g_battery');
+
+    const usbTemp = usbClean ? 30.9 : 81.2 + hardBoost;
+    const batTemp = batReplaced ? (ctx.poweredOn ? 34.2 : 29.4) : ctx.batteryDisconnected ? 28.5 : 46.5 + hardBoost * 0.6;
+    const pmicTemp = !usbClean || !batReplaced ? 58.5 + hardBoost : ctx.poweredOn ? 38.4 : 32.5;
+
+    addHotspot('s4g_usb_board', 0.0, 0.15, 1.34, usbTemp, 0.42);
+    addHotspot('s4g_mainboard', 0.34, 0.16, -0.88, pmicTemp, 0.39);
+    addHotspot('s4g_battery', -0.32, 0.16, 0.1, batTemp, 0.44);
+
+    setReading(
+      's4g_usb_board',
+      usbTemp,
+      usbClean
+        ? pickLang(
+            lang,
+            'Normal (30.9°C) — Pin Micro-USB bersih daripada oksida & litar VBUS stabil.',
+            'Normal (30.9°C) — Pin Micro-USB bersih dari oksida & jalur VBUS stabil.',
+            'Normal (30.9°C) — Micro-USB pins clean with zero VBUS current leakage.',
+          )
+        : pickLang(
+            lang,
+            'HOTSPOT 81.2°C! Kerak kakisan pada port Micro-USB & laluan VBUS menyebabkan haba melampau.',
+            'HOTSPOT 81.2°C! Kerak korosi di port Micro-USB & jalur VBUS memicu panas berlebih saat dicas.',
+            'HOTSPOT 81.2°C! Oxidation inside Micro-USB pins creates high VBUS resistance & intense heat.',
+          ),
+    );
+    setReading(
+      's4g_battery',
+      batTemp,
+      batReplaced
+        ? pickLang(
+            lang,
+            'Normal — Bateri Li-Ion 4000mAh baharu stabil tanpa beban litar BMS.',
+            'Normal — Baterai Li-Ion 4000mAh baru stabil tanpa beban proteksi BMS.',
+            'Normal — Fresh 4000mAh Li-Ion cell stable without BMS fault load.',
+          )
+        : ctx.batteryDisconnected
+          ? pickLang(
+              lang,
+              'Sejuk kerana penyambung bateri telah dicabut dengan selamat.',
+              'Dingin karena konektor baterai telah dilepas dengan aman.',
+              'Cool because battery FPC connector is safely unplugged.',
+            )
+          : pickLang(
+              lang,
+              'Hangat abnormal (46.5°C) di jalur BMS bateri 4G akibat sel jatuh ke 2.18V.',
+              'Hangat abnormal (46.5°C) di jalur BMS baterai 4G akibat sel drop ke 2.18V.',
+              'Abnormally warm (46.5°C) along 4G battery BMS strip from deep-discharged 2.18V cell.',
+            ),
+    );
+    setReading(
+      's4g_mainboard',
+      pmicTemp,
+      !usbClean
+        ? pickLang(
+            lang,
+            'PMIC & penguat isyarat 4G PA hangat (58.5°C) akibat voltan VBUS yang bocor.',
+            'PMIC & penguat sinyal 4G PA hangat (58.5°C) akibat tegangan VBUS bocor.',
+            'PMIC & 4G RF PA shield running warm (58.5°C) from leaky VBUS charging path.',
+          )
+        : pickLang(
+            lang,
+            'Normal — Suhu kerja SoC Helio & modul RF 4G LTE stabil.',
+            'Normal — Suhu kerja SoC Helio & modul RF 4G LTE stabil.',
+            'Normal — 4G Helio SoC & LTE RF transceiver temperatures nominal.',
+          ),
+    );
+    setReading(
+      's4g_backcover',
+      !usbClean ? 34.4 : 26.8,
+      pickLang(
+        lang,
+        'Penutup polikarbonat menutup haba papan litar. Tanggalkan penutup belakang dahulu!',
+        'Penutup polikarbonat menghalangi pancaran IR. Buka backcover terlebih dahulu!',
+        'Polycarbonate back shell blocks direct IR sightline. Unclip the rear cover first!',
+      ),
+      !isRemoved('s4g_backcover'),
+    );
+    setReading('s4g_screws', 26.0, pickLang(lang, 'Skru Phillips #000 pada suhu bilik.', 'Sekrup Phillips #000 suhu ruang.', 'Phillips #000 screws at room temperature.'));
+  } else if (ctx.deviceId === 'smartphone_ios') {
+    const flexClean = ctx.cleanedParts.has('ios_charge_flex') || ctx.repairedParts.has('ios_charge_flex');
+    const batReplaced = ctx.repairedParts.has('ios_battery');
+
+    const flexTemp = flexClean ? 30.8 : 83.4 + hardBoost;
+    const batTemp = batReplaced ? (ctx.poweredOn ? 34.8 : 29.5) : ctx.batteryDisconnected ? 28.2 : 49.8 + hardBoost * 0.6;
+    const boardTemp = !flexClean || !batReplaced ? 61.2 + hardBoost : ctx.poweredOn ? 41.0 : 32.8;
+
+    addHotspot('ios_charge_flex', 0.0, 0.14, 1.32, flexTemp, 0.44);
+    addHotspot('ios_mainboard', 0.38, 0.16, -0.78, boardTemp, 0.39);
+    addHotspot('ios_battery', -0.24, 0.16, 0.15, batTemp, 0.45);
+
+    setReading(
+      'ios_charge_flex',
+      flexTemp,
+      flexClean
+        ? pickLang(
+            lang,
+            'Normal (30.8°C) — Pin port pengecas iPhone bersih tanpa pengoksidaan.',
+            'Normal (30.8°C) — Pin port charger iPhone bersih tanpa oksidasi.',
+            'Normal (30.8°C) — iPhone charging port pins clean with zero oxidation.',
+          )
+        : pickLang(
+            lang,
+            'HOTSPOT 83.4°C! Pengoksidaan lembap pada port flex menahan laluan VBUS & membebankan IC Hydra.',
+            'HOTSPOT 83.4°C! Oksidasi lembap pada port flex menahan jalur VBUS & membebani IC Hydra/U2.',
+            'HOTSPOT 83.4°C! Moisture oxidation on charge flex pins pulls VBUS low & stresses Hydra U2.',
+          ),
+    );
+    setReading(
+      'ios_battery',
+      batTemp,
+      batReplaced
+        ? pickLang(
+            lang,
+            'Normal — Sel L-Shape baharu sihat (3.96V) dan stabil.',
+            'Normal — Sel L-Shape baru sehat (3.96V) dan stabil.',
+            'Normal — New L-Shape Li-Ion cell stable at 3.96V.',
+          )
+        : ctx.batteryDisconnected
+          ? pickLang(
+              lang,
+              'Sejuk kerana soket FPC bateri telah dicabut dengan selamat.',
+              'Dingin karena soket FPC baterai telah dicabut dengan aman.',
+              'Cool with battery FPC connector safely unplugged.',
+            )
+          : pickLang(
+              lang,
+              'Hangat abnormal (49.8°C) di bahagian BMS bateri L-Shape akibat sel drop 2.14V.',
+              'Hangat abnormal (49.8°C) di bagian BMS baterai L-Shape akibat sel drop 2.14V.',
+              'Abnormally warm (49.8°C) on L-Shape BMS strip from degraded 2.14V cell.',
+            ),
+    );
+    setReading(
+      'ios_mainboard',
+      boardTemp,
+      !flexClean
+        ? pickLang(
+            lang,
+            'IC Hydra U2 / PMIC pada sandwich board hangat (61.2°C) akibat kebocoran VBUS.',
+            'IC Hydra U2 / PMIC pada sandwich board hangat (61.2°C) akibat kebocoran VBUS.',
+            'Hydra U2 / PMIC on stacked logic board running hot (61.2°C) from VBUS leak.',
+          )
+        : pickLang(
+            lang,
+            'Normal — Suhu papan logik bertindih A17 Pro stabil.',
+            'Normal — Suhu sandwich logic board A17 Pro stabil.',
+            'Normal — Stacked A17 Pro logic board temperatures nominal.',
+          ),
+    );
+    setReading(
+      'ios_display',
+      !flexClean ? 34.1 : 27.0,
+      pickLang(
+        lang,
+        'Kaca Ceramic Shield skrin OLED memantulkan sinar IR. Buka skrin hadapan dahulu!',
+        'Kaca Ceramic Shield layar OLED memantulkan radiasi IR. Buka layar depan dahulu!',
+        'OLED Ceramic Shield glass reflects IR. Lift the front display assembly first!',
+      ),
+      !isRemoved('ios_display'),
+    );
+    setReading(
+      'ios_shield',
+      !flexClean ? 39.2 : 28.1,
+      pickLang(
+        lang,
+        'Plat keluli EMI menyebarkan pantulan haba. Tanggalkan plat untuk imbasan tepat!',
+        'Pelat baja EMI memantulkan panas secara samar. Lepas pelat EMI untuk pindai akurat!',
+        'Stainless EMI cowling reflects IR. Remove the shield plate for direct board scanning!',
+      ),
+      !isRemoved('ios_shield'),
+    );
+    setReading('ios_screws', 26.1, pickLang(lang, 'Skru Pentalobe pada suhu bilik.', 'Sekrup Pentalobe suhu ruang.', 'Pentalobe screws at room temperature.'));
   } else if (ctx.deviceId === 'laptop') {
     const fanClean = ctx.cleanedParts.has('lp_fan');
     const dieClean = ctx.cleanedParts.has('lp_cpu_die');
@@ -270,31 +490,31 @@ export function computeThermalSnapshot(ctx: ThermalSimulationContext): ComputedT
       'lp_cpu_die',
       cpuTemp,
       pasteApplied
-        ? 'Normal — Pasta termal baru menyalurkan panas CPU ke heatsink secara optimal.'
-        : 'OVERHEAT KRITIS (98.4°C)! Pasta termal kering menyebabkan panas terjebak di die CPU/GPU.',
+        ? pickLang(lang, 'Normal — Pes termal baharu menyalurkan haba CPU ke heatsink secara optimum.', 'Normal — Pasta termal baru menyalurkan panas CPU ke heatsink secara optimal.', 'Normal — Fresh thermal compound transfers CPU heat efficiently.')
+        : pickLang(lang, 'LAMPAU PANAS KRITIKAL (98.4°C)! Pes termal kering memerangkap haba pada die CPU/GPU.', 'OVERHEAT KRITIS (98.4°C)! Pasta termal kering menyebabkan panas terjebak di die CPU/GPU.', 'CRITICAL OVERHEAT (98.4°C)! Dried paste traps heat directly on CPU/GPU silicon.'),
     );
     setReading(
       'lp_heatsink',
       hsTemp,
       pasteApplied
-        ? 'Suhu pipa tembaga merata & sehat.'
-        : 'Sirip tembaga sangat panas (72.8°C) karena aliran udara pembuangan tersumbat debu.',
+        ? pickLang(lang, 'Suhu paip kuprum sekata & sihat.', 'Suhu pipa tembaga merata & sehat.', 'Copper heatpipe temperature uniform and healthy.')
+        : pickLang(lang, 'Sirip kuprum sangat panas (72.8°C) kerana aliran udara tersumbat habuk.', 'Sirip tembaga sangat panas (72.8°C) karena aliran udara pembuangan tersumbat debu.', 'Copper fins running hot (72.8°C) with exhaust airflow blocked by lint.'),
     );
     setReading(
       'lp_fan',
       fanTemp,
       fanClean
-        ? 'Normal — Motor kipas berputar bebas tanpa hambatan debu.'
-        : 'Motor kipas hangat (58.6°C) karena bilah kipas tertahan gumpalan debu.',
+        ? pickLang(lang, 'Normal — Motor kipas berpusing bebas tanpa halangan habuk.', 'Normal — Motor kipas berputar bebas tanpa hambatan debu.', 'Normal — Blower motor spins freely with clean blades.')
+        : pickLang(lang, 'Motor kipas hangat (58.6°C) kerana bilah kipas tersekat gumpalan habuk.', 'Motor kipas hangat (58.6°C) karena bilah kipas tertahan gumpalan debu.', 'Fan hub warm (58.6°C) as dust buildup stalls blades.'),
     );
-    setReading('lp_battery', 30.4, 'Suhu baterai 3-cell dalam batas normal.');
+    setReading('lp_battery', 30.4, pickLang(lang, 'Suhu bateri 3-cell dalam julat normal.', 'Suhu baterai 3-cell dalam batas normal.', '3-cell battery temperature within normal range.'));
     setReading(
       'lp_cover',
       pasteApplied ? 29.4 : 44.2,
-      'Penutup aluminium menyebarkan panas secara samar. Buka tutup bawah untuk pembacaan IR akurat pada die CPU.',
+      pickLang(lang, 'Penutup aluminium menyebarkan haba secara kabur. Buka penutup bawah untuk imbasan tepat.', 'Penutup aluminium menyebarkan panas secara samar. Buka tutup bawah untuk pembacaan IR akurat pada die CPU.', 'Aluminum bottom case diffuses IR heat. Remove cover for accurate CPU die reading.'),
       !isRemoved('lp_cover'),
     );
-    setReading('lp_screws', 26.4, 'Sekrup sasis suhu ruang.');
+    setReading('lp_screws', 26.4, pickLang(lang, 'Skru casis pada suhu bilik.', 'Sekrup sasis suhu ruang.', 'Chassis screws at ambient temperature.'));
   } else if (ctx.deviceId === 'psu') {
     const capsFixed = ctx.repairedParts.has('psu_out_caps');
     const fuseFixed = ctx.repairedParts.has('psu_fuse');
@@ -312,31 +532,31 @@ export function computeThermalSnapshot(ctx: ThermalSimulationContext): ComputedT
       'psu_out_caps',
       capTemp,
       capsFixed
-        ? 'Normal (34.4°C) — Elco output baru memiliki ESR rendah dan tetap dingin.'
-        : 'HOTSPOT 84.5°C! Elco kembung mengalami ESR tinggi & kebocoran arus riak yang memanaskan bodinya.',
+        ? pickLang(lang, 'Normal (34.4°C) — Elco output baharu ber-ESR rendah & kekal sejuk.', 'Normal (34.4°C) — Elco output baru memiliki ESR rendah dan tetap dingin.', 'Normal (34.4°C) — New low-ESR output elcos run cool.')
+        : pickLang(lang, 'HOTSPOT 84.5°C! Elco kembung ber-ESR tinggi & membocorkan arus riak.', 'HOTSPOT 84.5°C! Elco kembung mengalami ESR tinggi & kebocoran arus riak yang memanaskan bodinya.', 'HOTSPOT 84.5°C! Bulged elco has high ESR & ripple heating.'),
     );
     setReading(
       'psu_hv_cap',
       hvTemp,
       ctx.hvDischarged
-        ? 'Aman (26.6°C) — Kapasitor primer 400V sudah dikosongkan.'
-        : 'Resistor bleeder hangat (41.2°C) — Menandakan masih ada muatan 308V DC tersimpan di Elco 400V!',
+        ? pickLang(lang, 'Selamat (26.6°C) — Kapasitor primer 400V sudah dinyahcas.', 'Aman (26.6°C) — Kapasitor primer 400V sudah dikosongkan.', 'Safe (26.6°C) — 400V bulk capacitor safely discharged.')
+        : pickLang(lang, 'Perintang bleeder hangat (41.2°C) — Masih ada muatan 308V DC pada elco 400V!', 'Resistor bleeder hangat (41.2°C) — Menandakan masih ada muatan 308V DC tersimpan di Elco 400V!', 'Bleeder resistor warm (41.2°C) — Lethal 308V DC charge remains stored!'),
     );
     setReading(
       'psu_fuse',
       fuseTemp,
       fuseFixed
-        ? 'Normal — Sekring 250V 5A menghantarkan arus stabil.'
-        : 'Dingin (25.8°C) — Sekring putus total (Open Circuit), tidak ada arus lewat.',
+        ? pickLang(lang, 'Normal — Fius 250V 5A menghantar arus stabil.', 'Normal — Sekring 250V 5A menghantarkan arus stabil.', 'Normal — 250V 5A fuse conducting steadily.')
+        : pickLang(lang, 'Sejuk (25.8°C) — Fius putus total (Open Circuit), tiada arus mengalir.', 'Dingin (25.8°C) — Sekring putus total (Open Circuit), tidak ada arus lewat.', 'Cold (25.8°C) — Blown open-circuit fuse, zero current flow.'),
     );
-    setReading('psu_pcb', pcbTemp, 'Area trafo switching & bridge rectifier dalam suhu operasional.');
+    setReading('psu_pcb', pcbTemp, pickLang(lang, 'Kawasan pengubah switching & rectifier dalam julat operasi.', 'Area trafo switching & bridge rectifier dalam suhu operasional.', 'Switching transformer & rectifier section at operating temp.'));
     setReading(
       'psu_cover',
       28.5,
-      'Casing baja memblokir radiasi IR PCB. Buka tutup baja untuk memindai Elco & trafo.',
+      pickLang(lang, 'Casing keluli menyekat sinar IR PCB. Buka penutup keluli dahulu.', 'Casing baja memblokir radiasi IR PCB. Buka tutup baja untuk memindai Elco & trafo.', 'Steel housing blocks IR view. Remove steel cover to scan elcos & transformer.'),
       !isRemoved('psu_cover'),
     );
-    setReading('psu_screws', 25.9, 'Sekrup casing suhu ruang.');
+    setReading('psu_screws', 25.9, pickLang(lang, 'Skru penutup suhu bilik.', 'Sekrup casing suhu ruang.', 'Case screws at room temperature.'));
   } else if (ctx.deviceId === 'monitor') {
     const ledFixed = ctx.repairedParts.has('mon_led_strip');
 
@@ -352,26 +572,25 @@ export function computeThermalSnapshot(ctx: ThermalSimulationContext): ComputedT
       'mon_led_strip',
       ledTemp,
       ledFixed
-        ? 'Normal (40.8°C) — Ke-12 manik LED menyala seimbang dengan suhu merata.'
-        : 'HOTSPOT 76.4°C pada Manik LED #4 yang terbakar & memicu putusnya rangkaian seri strip backlight!',
+        ? pickLang(lang, 'Normal (40.8°C) — Kesemua 12 manik LED menyala sekata.', 'Normal (40.8°C) — Ke-12 manik LED menyala seimbang dengan suhu merata.', 'Normal (40.8°C) — All 12 LEDs shine evenly at balanced temp.')
+        : pickLang(lang, 'HOTSPOT 76.4°C pada Manik LED #4 yang hangus & memutuskan litar siri!', 'HOTSPOT 76.4°C pada Manik LED #4 yang terbakar & memicu putusnya rangkaian seri strip backlight!', 'HOTSPOT 76.4°C at burned LED #4 opening the series backlight string!'),
     );
     setReading(
       'mon_driver_board',
       driverTemp,
       ledFixed
-        ? 'Normal (42.5°C) — IC Driver Backlight menyuplai arus konstan stabil.'
-        : 'IC Boost Driver LIPS panas (71.8°C) karena terus mencoba menaikkan tegangan proteksi akibat strip LED putus.',
+        ? pickLang(lang, 'Normal (42.5°C) — IC Pemacu Backlight membekal arus stabil.', 'Normal (42.5°C) — IC Driver Backlight menyuplai arus konstan stabil.', 'Normal (42.5°C) — LED boost driver supplying steady current.')
+        : pickLang(lang, 'IC Boost Pemacu LIPS panas (71.8°C) kerana terus mencuba menyalakan jalur LED putus.', 'IC Boost Driver LIPS panas (71.8°C) karena terus mencoba menaikkan tegangan proteksi akibat strip LED putus.', 'LIPS boost driver running hot (71.8°C) retrying against open LED string.'),
     );
-    setReading('mon_tcon', tconTemp, 'Normal — IC Scaler HDMI & T-Con bekerja normal.');
+    setReading('mon_tcon', tconTemp, pickLang(lang, 'Normal — IC Scaler HDMI & T-Con beroperasi normal.', 'Normal — IC Scaler HDMI & T-Con bekerja normal.', 'Normal — HDMI scaler & T-Con controller normal.'));
     setReading(
       'mon_cover',
       27.8,
-      'Penutup plastik ABS memblokir pandangan termal board LIPS & strip LED.',
+      pickLang(lang, 'Penutup plastik ABS menghalang pandangan termal papan LIPS & jalur LED.', 'Penutup plastik ABS memblokir pandangan termal board LIPS & strip LED.', 'ABS rear cover blocks IR view of LIPS & LED backlight strip.'),
       !isRemoved('mon_cover'),
     );
-    setReading('mon_screws', 25.8, 'Sekrup belakang suhu ruang.');
+    setReading('mon_screws', 25.8, pickLang(lang, 'Skru belakang suhu bilik.', 'Sekrup belakang suhu ruang.', 'Rear screws at ambient temperature.'));
   } else {
-    // AMPLIFIER AUDIO HI-FI
     const icReflowed = ctx.repairedParts.has('amp_ic_solder');
     const potCleaned = ctx.cleanedParts.has('amp_pot');
 
@@ -387,36 +606,35 @@ export function computeThermalSnapshot(ctx: ThermalSimulationContext): ComputedT
       'amp_ic_solder',
       icTemp,
       icReflowed
-        ? 'Normal (45.6°C) — Solderan solid, panas tersalur rapi ke heatsink tanpa osilasi.'
-        : 'HOTSPOT 91.2°C! Solderan pin ground retak (cold joint) membuat IC TDA2030 berosilasi dan bocor DC offset tinggi!',
+        ? pickLang(lang, 'Normal (45.6°C) — Pateri kukuh, haba disalur kemas ke heatsink tanpa ayunan.', 'Normal (45.6°C) — Solderan solid, panas tersalur rapi ke heatsink tanpa osilasi.', 'Normal (45.6°C) — Solid solder joints transfer heat cleanly with zero oscillation.')
+        : pickLang(lang, 'HOTSPOT 91.2°C! Pateri pin ground retak menyebabkan IC TDA2030 berayun & DC offset tinggi!', 'HOTSPOT 91.2°C! Solderan pin ground retak (cold joint) membuat IC TDA2030 berosilasi dan bocor DC offset tinggi!', 'HOTSPOT 91.2°C! Cracked ground pin joint causes TDA2030 oscillation & DC offset!'),
     );
     setReading(
       'amp_pot',
       potTemp,
       potCleaned
-        ? 'Normal — Lintasan karbon potensiometer bersih.'
-        : 'Sedikit hangat (36.4°C) akibat resistansi kontak debu oksidasi.',
+        ? pickLang(lang, 'Normal — Trek karbon potensiometer bersih.', 'Normal — Lintasan karbon potensiometer bersih.', 'Normal — Carbon potentiometer track clean.')
+        : pickLang(lang, 'Sedikit hangat (36.4°C) akibat rintangan sentuhan habuk pengoksidaan.', 'Sedikit hangat (36.4°C) akibat resistansi kontak debu oksidasi.', 'Slightly warm (36.4°C) from oxidized contact resistance.'),
     );
     setReading(
       'amp_filter_caps',
       capTemp,
       ctx.hvDischarged
-        ? 'Aman — Kapasitor suplai 4700µF sudah di-discharge.'
-        : 'Masih tersimpan muatan ±24.6V DC — wajib discharge sebelum menyolder!',
+        ? pickLang(lang, 'Selamat — Kapasitor bekalan 4700µF sudah dinyahcas.', 'Aman — Kapasitor suplai 4700µF sudah di-discharge.', 'Safe — 4700µF supply filter caps discharged.')
+        : pickLang(lang, 'Masih menyimpan cas ±24.6V DC — wajib nyahcas sebelum memateri!', 'Masih tersimpan muatan ±24.6V DC — wajib discharge sebelum menyolder!', 'Still holds ±24.6V DC — must discharge before soldering!'),
     );
     setReading(
       'amp_cover',
       28.2,
-      'Pelat aluminium memblokir pembacaan IR langsung ke IC TDA2030.',
+      pickLang(lang, 'Plat aluminium menyekat bacaan IR terus ke IC TDA2030.', 'Pelat aluminium memblokir pembacaan IR langsung ke IC TDA2030.', 'Aluminum cover blocks direct IR reading of TDA2030 IC.'),
       !isRemoved('amp_cover'),
     );
-    setReading('amp_screws', 25.7, 'Sekrup pelat belakang suhu ruang.');
+    setReading('amp_screws', 25.7, pickLang(lang, 'Skru plat belakang suhu bilik.', 'Sekrup pelat belakang suhu ruang.', 'Panel screws at ambient temperature.'));
   }
 
-  // Fallback for any part not explicitly set
   for (const partId of Object.keys(deviceCase.parts)) {
     if (!partReadings.has(partId)) {
-      setReading(partId, ambientTempC, 'Komponen dalam suhu ruang normal.');
+      setReading(partId, ambientTempC, pickLang(lang, 'Komponen dalam suhu bilik normal.', 'Komponen dalam suhu ruang normal.', 'Component at normal room temperature.'));
     }
   }
 

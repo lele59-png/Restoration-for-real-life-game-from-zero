@@ -1,8 +1,10 @@
 import { AlertTriangle, CheckCircle2, Flame, ShieldAlert, Thermometer } from 'lucide-react';
-import { ThermalPalette, ThermalProbeState } from '../types/repair';
+import { getUiText } from '../i18n/translations';
+import { AppLanguage, ThermalPalette, ThermalProbeState } from '../types/repair';
 
 interface ThermalCameraWidgetProps {
   probe: ThermalProbeState;
+  language?: AppLanguage;
   onPaletteChange: (palette: ThermalPalette) => void;
 }
 
@@ -19,35 +21,40 @@ const PALETTES: Array<{ id: ThermalPalette; label: string; gradient: string }> =
   },
   {
     id: 'arctic',
-    label: 'Arktik',
+    label: 'Arctic',
     gradient: 'linear-gradient(90deg, #071438 0%, #0a73a6 30%, #2ed1b8 58%, #fad638 82%, #fa3d2e 100%)',
   },
 ];
 
-export function ThermalCameraWidget({ probe, onPaletteChange }: ThermalCameraWidgetProps) {
+export function ThermalCameraWidget({
+  probe,
+  language = 'ms',
+  onPaletteChange,
+}: ThermalCameraWidgetProps) {
+  const tw = getUiText(language).hud.thermalWidget;
   const activePalette = PALETTES.find((p) => p.id === probe.palette) ?? PALETTES[0];
 
   const statusMeta =
     probe.status === 'hotspot'
       ? {
-          text: 'HOTSPOT / SHORT',
+          text: tw.hotspotBadge,
           color: 'text-red-400',
           Icon: Flame,
         }
       : probe.status === 'cover_blocked'
         ? {
-            text: 'TERHALANG CASING',
+            text: tw.blockedBadge,
             color: 'text-amber-300',
             Icon: ShieldAlert,
           }
         : probe.status === 'warm'
           ? {
-              text: 'HANGAT ABNORMAL',
+              text: tw.warmBadge,
               color: 'text-amber-300',
               Icon: AlertTriangle,
             }
           : {
-              text: 'SUHU NORMAL',
+              text: tw.normalBadge,
               color: 'text-emerald-300',
               Icon: CheckCircle2,
             };
@@ -55,16 +62,16 @@ export function ThermalCameraWidget({ probe, onPaletteChange }: ThermalCameraWid
   const StatusIcon = statusMeta.Icon;
 
   return (
-    <div className="w-60 sm:w-68 rounded-xl border border-orange-500/45 bg-[#10141f]/96 p-2.5 shadow-xl text-slate-100 pointer-events-auto">
+    <div className="w-52 @[640px]:w-68 rounded-xl border border-orange-500/45 bg-[#10141f]/96 p-2 @[640px]:p-2.5 shadow-xl text-slate-100 pointer-events-auto">
       <div className="flex items-center justify-between mb-1.5">
         <div className="flex items-center gap-1.5">
           <Thermometer className="h-3.5 w-3.5 text-orange-400" />
           <span className="font-display text-[11px] font-bold tracking-wide text-orange-300">
-            KAMERA TERMAL IR
+            {tw.title}
           </span>
         </div>
         <span className="font-mono-tabular text-[10px] font-semibold text-slate-300">
-          MAX {probe.maxBoardTempC.toFixed(1)}°C
+          {tw.maxTemp.toUpperCase()} {probe.maxBoardTempC.toFixed(1)}°C
         </span>
       </div>
 
@@ -83,7 +90,7 @@ export function ThermalCameraWidget({ probe, onPaletteChange }: ThermalCameraWid
           </span>
         </div>
         <div className="truncate text-[10px] font-medium text-slate-300">
-          {probe.partName ? probe.partName : 'Arahkan kursor / klik PCB untuk spot suhu'}
+          {probe.partName ? probe.partName : tw.prompt}
         </div>
       </div>
 
@@ -92,7 +99,7 @@ export function ThermalCameraWidget({ probe, onPaletteChange }: ThermalCameraWid
         <div
           className="h-2 w-full rounded-sm border border-slate-700"
           style={{ background: activePalette.gradient }}
-          aria-label="Skala warna suhu inframerah"
+          aria-label={tw.paletteLabel}
         />
         <div className="flex items-center justify-between font-mono-tabular text-[9px] text-slate-400">
           <span>{probe.ambientTempC.toFixed(0)}°C</span>

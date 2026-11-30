@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Maximize2, Smartphone } from 'lucide-react';
-import { DEVICE_CASES, TOOL_INFO } from './data/devices';
+import { TOOL_INFO } from './data/devices';
 import { RepairSceneEngine } from './engine/RepairSceneEngine';
 import { DeviceSelectScreen } from './components/DeviceSelectScreen';
 import { DifficultyModal } from './components/DifficultyModal';
@@ -19,13 +18,18 @@ import {
   SPARE_PART_MAP,
 } from './data/spareParts';
 import {
+  getLocalizedDeviceCase,
+  getLocalizedSparePart,
+} from './i18n/deviceLocalization';
+import { getDifficultyProfiles, getUiText } from './i18n/translations';
+import {
+  AppLanguage,
   CameraPreset,
   CareerProgress,
   DEFAULT_REPAIR_SETTINGS,
   DeviceId,
   DevicePowerState,
   DeviceTechnicianNotebook,
-  DIFFICULTY_PROFILES,
   MultimeterMode,
   MultimeterProbeState,
   PartSpec,
@@ -52,6 +56,124 @@ const JOURNAL_STORAGE_KEY = 'rfz_repair_journal_v1';
 const INVENTORY_STORAGE_KEY = 'rfz_spare_parts_inventory_v1';
 const MAX_JOURNAL_SESSIONS = 15;
 
+const VALID_DEVICE_IDS: DeviceId[] = [
+  'smartphone_android',
+  'smartphone_4g',
+  'smartphone_ios',
+  'laptop',
+  'psu',
+  'monitor',
+  'amplifier',
+];
+
+function migrateDeviceId(rawId: unknown): DeviceId {
+  if (rawId === 'smartphone') return 'smartphone_android';
+  if (typeof rawId === 'string' && VALID_DEVICE_IDS.includes(rawId as DeviceId)) {
+    return rawId as DeviceId;
+  }
+  return 'smartphone_android';
+}
+
+const APP_MISC_TEXT: Record<
+  AppLanguage,
+  {
+    fsExited: string;
+    fsExitFailed: string;
+    fsLocked: string;
+    fsActive: string;
+    fsBlocked: string;
+    manualSnapshotToast: string;
+    txServiceTitle: (name: string) => string;
+    txServiceDetail: (base: string, bonus: string | null) => string;
+    txConsumeTitle: (name: string) => string;
+    txConsumeDetail: (dev: string, qty: number) => string;
+    txBuyTitle: (name: string) => string;
+    txBuyBulk: (qty: number) => string;
+    txBuySingle: (qty: number) => string;
+    txRestockTitle: (count: number) => string;
+    txRestockDetail: (pcs: number) => string;
+    txRestockOk: (cost: string) => string;
+    txRestockInsufficient: string;
+    txManualTitle: (name: string) => string;
+    txManualDetail: (qty: number) => string;
+    txGrantTitle: string;
+    txGrantDetail: string;
+  }
+> = {
+  ms: {
+    fsExited: 'Keluar daripada mod skrin penuh.',
+    fsExitFailed: 'Tidak dapat keluar daripada mod skrin penuh.',
+    fsLocked: 'Skrin penuh landskap dikunci.',
+    fsActive: 'Mod skrin penuh aktif.',
+    fsBlocked: 'Pelayar/iframe ini tidak membenarkan mod skrin penuh automatik.',
+    manualSnapshotToast: 'Foto 3D disimpan ke Jurnal servis.',
+    txServiceTitle: (name) => `Pendapatan Servis · ${name}`,
+    txServiceDetail: (base, bonus) =>
+      bonus ? `Upah ${base} + Bonus K3 ${bonus}` : `Upah ${base}`,
+    txConsumeTitle: (name) => `Guna ${name}`,
+    txConsumeDetail: (dev, qty) => `${dev} · Baki stok ${qty} pcs`,
+    txBuyTitle: (name) => `Beli ${name}`,
+    txBuyBulk: (qty) => `Pek borong ${qty} pcs`,
+    txBuySingle: (qty) => `Belian satuan (${qty} pcs)`,
+    txRestockTitle: (count) => `Isi Stok Minimum (${count} jenis)`,
+    txRestockDetail: (pcs) => `Menambah ${pcs} komponen ke had stok minimum rak bengkel`,
+    txRestockOk: (cost) => `Semua stok minimum diisi (${cost}).`,
+    txRestockInsufficient: 'Baki dana bengkel tidak cukup untuk mengisi semua stok minimum.',
+    txManualTitle: (name) => `Guna Manual · ${name}`,
+    txManualDetail: (qty) => `Direkod keluar daripada rak bengkel (baki ${qty} pcs)`,
+    txGrantTitle: 'Dana Bantuan Kecemasan Bengkel',
+    txGrantDetail: 'Tambahan modal pusingan untuk isi semula stok komponen servis',
+  },
+  id: {
+    fsExited: 'Keluar dari mode layar penuh.',
+    fsExitFailed: 'Tidak dapat keluar dari mode layar penuh.',
+    fsLocked: 'Layar penuh lanskap dikunci.',
+    fsActive: 'Mode layar penuh aktif.',
+    fsBlocked: 'Browser/iframe ini tidak mengizinkan mode layar penuh otomatis.',
+    manualSnapshotToast: 'Foto 3D disimpan ke Jurnal servis.',
+    txServiceTitle: (name) => `Pendapatan Servis · ${name}`,
+    txServiceDetail: (base, bonus) =>
+      bonus ? `Jasa ${base} + Bonus K3 ${bonus}` : `Jasa ${base}`,
+    txConsumeTitle: (name) => `Pakai ${name}`,
+    txConsumeDetail: (dev, qty) => `${dev} · Sisa stok ${qty} pcs`,
+    txBuyTitle: (name) => `Beli ${name}`,
+    txBuyBulk: (qty) => `Paket grosir ${qty} pcs`,
+    txBuySingle: (qty) => `Pembelian satuan (${qty} pcs)`,
+    txRestockTitle: (count) => `Restock Stok Minimum (${count} jenis)`,
+    txRestockDetail: (pcs) => `Mengisi ${pcs} komponen ke batas stok minimum rak bengkel`,
+    txRestockOk: (cost) => `Seluruh stok minimum diisi (${cost}).`,
+    txRestockInsufficient: 'Saldo bengkel tidak cukup untuk restock seluruh stok minimum.',
+    txManualTitle: (name) => `Pemakaian Manual · ${name}`,
+    txManualDetail: (qty) => `Dicatat keluar dari rak bengkel (sisa ${qty} pcs)`,
+    txGrantTitle: 'Modal Kerja Bengkel Tanpa Bunga',
+    txGrantDetail: 'Tambahan dana darurat untuk restock komponen servis',
+  },
+  en: {
+    fsExited: 'Exited fullscreen mode.',
+    fsExitFailed: 'Unable to exit fullscreen mode.',
+    fsLocked: 'Landscape fullscreen locked.',
+    fsActive: 'Fullscreen mode active.',
+    fsBlocked: 'This browser/iframe restricts automatic fullscreen.',
+    manualSnapshotToast: '3D snapshot saved to Repair Journal.',
+    txServiceTitle: (name) => `Service Payout · ${name}`,
+    txServiceDetail: (base, bonus) =>
+      bonus ? `Fee ${base} + Safety Bonus ${bonus}` : `Fee ${base}`,
+    txConsumeTitle: (name) => `Used ${name}`,
+    txConsumeDetail: (dev, qty) => `${dev} · ${qty} pcs left`,
+    txBuyTitle: (name) => `Bought ${name}`,
+    txBuyBulk: (qty) => `Bulk bundle ${qty} pcs`,
+    txBuySingle: (qty) => `Single purchase (${qty} pcs)`,
+    txRestockTitle: (count) => `Restock Minimums (${count} types)`,
+    txRestockDetail: (pcs) => `Replenished ${pcs} spare parts to minimum shelf stock`,
+    txRestockOk: (cost) => `All minimum shelves restocked (${cost}).`,
+    txRestockInsufficient: 'Insufficient workshop balance to restock all minimum thresholds.',
+    txManualTitle: (name) => `Manual Stock Use · ${name}`,
+    txManualDetail: (qty) => `Logged out from workshop shelf (${qty} pcs left)`,
+    txGrantTitle: 'Zero-Interest Workshop Grant',
+    txGrantDetail: 'Emergency working capital for spare part restocking',
+  },
+};
+
 function loadInventory(): SparePartsInventoryState {
   try {
     const raw = localStorage.getItem(INVENTORY_STORAGE_KEY);
@@ -75,7 +197,11 @@ function loadJournalSessions(): RepairJournalSession[] {
     const raw = localStorage.getItem(JOURNAL_STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as RepairJournalSession[]) : [];
+    if (!Array.isArray(parsed)) return [];
+    return (parsed as RepairJournalSession[]).map((s) => ({
+      ...s,
+      deviceId: migrateDeviceId(s.deviceId),
+    }));
   } catch {
     return [];
   }
@@ -123,7 +249,15 @@ function loadAllNotebooks(): Partial<Record<DeviceId, DeviceTechnicianNotebook>>
   try {
     const raw = localStorage.getItem(NOTES_STORAGE_KEY);
     if (!raw) return {};
-    return JSON.parse(raw) as Partial<Record<DeviceId, DeviceTechnicianNotebook>>;
+    const parsed = JSON.parse(raw) as Record<string, DeviceTechnicianNotebook>;
+    const migrated: Partial<Record<DeviceId, DeviceTechnicianNotebook>> = {};
+    for (const [k, val] of Object.entries(parsed)) {
+      const targetKey = migrateDeviceId(k);
+      if (!migrated[targetKey]) {
+        migrated[targetKey] = val;
+      }
+    }
+    return migrated;
   } catch {
     return {};
   }
@@ -135,6 +269,10 @@ function loadSettings(): RepairSettings {
     if (!raw) return { ...DEFAULT_REPAIR_SETTINGS };
     const p = JSON.parse(raw) as Partial<RepairSettings>;
     return {
+      language:
+        p.language === 'ms' || p.language === 'id' || p.language === 'en'
+          ? p.language
+          : DEFAULT_REPAIR_SETTINGS.language,
       graphicsQuality:
         p.graphicsQuality === 'low' || p.graphicsQuality === 'medium' || p.graphicsQuality === 'high'
           ? p.graphicsQuality
@@ -173,9 +311,24 @@ function loadCareer(): CareerProgress {
   try {
     const raw = localStorage.getItem(CAREER_STORAGE_KEY);
     if (!raw) return { completedDevices: {}, totalRepairs: 0 };
-    const p = JSON.parse(raw) as Partial<CareerProgress>;
+    const p = JSON.parse(raw) as {
+      completedDevices?: Record<
+        string,
+        { completedAt: string; bestTimeSec: number; safetyMistakes: number }
+      >;
+      totalRepairs?: number;
+    };
+    const migratedCompleted: CareerProgress['completedDevices'] = {};
+    if (p.completedDevices) {
+      for (const [key, record] of Object.entries(p.completedDevices)) {
+        const targetId = migrateDeviceId(key);
+        if (!migratedCompleted[targetId]) {
+          migratedCompleted[targetId] = record;
+        }
+      }
+    }
     return {
-      completedDevices: p.completedDevices ?? {},
+      completedDevices: migratedCompleted,
       totalRepairs: typeof p.totalRepairs === 'number' ? p.totalRepairs : 0,
     };
   } catch {
@@ -188,7 +341,7 @@ export default function App() {
   const engineRef = useRef<RepairSceneEngine | null>(null);
 
   const [inWorkbench, setInWorkbench] = useState(false);
-  const [activeDeviceId, setActiveDeviceId] = useState<DeviceId>('smartphone');
+  const [activeDeviceId, setActiveDeviceId] = useState<DeviceId>('smartphone_android');
   const [difficulty, setDifficulty] = useState<RepairDifficulty>(() => loadDifficulty());
   const [pendingDeviceId, setPendingDeviceId] = useState<DeviceId | null>(null);
   const [settings, setSettings] = useState<RepairSettings>(() => loadSettings());
@@ -221,10 +374,6 @@ export default function App() {
   const [dockCollapsed, setDockCollapsed] = useState(false);
   const [contextLost, setContextLost] = useState(false);
 
-  const [isPortrait, setIsPortrait] = useState(() =>
-    typeof window !== 'undefined' ? window.innerHeight > window.innerWidth : false,
-  );
-  const [portraitDismissed, setPortraitDismissed] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
 
   const [currentStepIndex, setCurrentStepIndex] = useState(0);
@@ -244,28 +393,34 @@ export default function App() {
     reading: null,
     timestamp: 0,
   });
-  const [thermalProbe, setThermalProbe] = useState<ThermalProbeState>({
-    partId: null,
-    partName: null,
-    spotTempC: 25.4,
-    maxBoardTempC: 25.4,
-    ambientTempC: 25.4,
-    status: 'normal',
-    diagnosis: 'Arahkan kursor ke komponen PCB untuk memindai suhu inframerah.',
-    palette: 'ironbow',
-    timestamp: 0,
+  const [thermalProbe, setThermalProbe] = useState<ThermalProbeState>(() => {
+    const uiInit = getUiText(loadSettings().language);
+    return {
+      partId: null,
+      partName: null,
+      spotTempC: 25.4,
+      maxBoardTempC: 25.4,
+      ambientTempC: 25.4,
+      status: 'normal',
+      diagnosis: uiInit.hud.thermalWidget.prompt,
+      palette: 'ironbow',
+      timestamp: 0,
+    };
   });
-  const [powerState, setPowerState] = useState<DevicePowerState>({
-    deviceId: 'smartphone',
-    chargePercent: 7,
-    voltageDisplay: '2.08 V',
-    sourceLabel: 'Baterai Li-Po 3.85V (Soak)',
-    powerRole: 'battery',
-    isConnected: true,
-    isCritical: true,
-    severity: 'critical',
-    statusLabel: 'KRITIS · TERHUBUNG',
-    warningMessage: 'Daya kritis (7% · 2.08V) & konektor masih aktif! Putus dengan Safety K3 (3).',
+  const [powerState, setPowerState] = useState<DevicePowerState>(() => {
+    const uiInit = getUiText(loadSettings().language);
+    return {
+      deviceId: 'smartphone_android',
+      chargePercent: 7,
+      voltageDisplay: '2.08 V',
+      sourceLabel: uiInit.engine.powerState.androidSource,
+      powerRole: 'battery',
+      isConnected: true,
+      isCritical: true,
+      severity: 'critical',
+      statusLabel: uiInit.engine.powerState.batDropStatus,
+      warningMessage: uiInit.engine.powerState.batWarningPhone,
+    };
   });
 
   const [telemetry, setTelemetry] = useState<PerformanceTelemetry>({
@@ -285,10 +440,17 @@ export default function App() {
   const difficultyRef = useRef<RepairDifficulty>(difficulty);
   const activeJournalSessionIdRef = useRef<string | null>(null);
   const inventoryRef = useRef<SparePartsInventoryState>(inventory);
+  const settingsRef = useRef<RepairSettings>(settings);
 
   activeDeviceRef.current = activeDeviceId;
   difficultyRef.current = difficulty;
   inventoryRef.current = inventory;
+  settingsRef.current = settings;
+
+  // Keep document <html lang="..."> synced with selected language
+  useEffect(() => {
+    document.documentElement.lang = settings.language;
+  }, [settings.language]);
 
   const updateInventory = useCallback(
     (updater: (prev: SparePartsInventoryState) => SparePartsInventoryState) => {
@@ -314,7 +476,7 @@ export default function App() {
     [],
   );
 
-  // Track viewport orientation & fullscreen state cleanly
+  // Track fullscreen state cleanly (always-landscape CSS stage handles portrait viewports automatically)
   useEffect(() => {
     const getFullscreenEl = () => {
       const doc = document as Document & {
@@ -331,30 +493,26 @@ export default function App() {
       );
     };
 
-    const checkOrientation = () => {
-      const portrait = window.innerHeight > window.innerWidth;
-      setIsPortrait(portrait);
-      if (!portrait) {
-        setPortraitDismissed(false);
-      }
+    const syncFullscreen = () => {
       setIsFullscreen(Boolean(getFullscreenEl()));
     };
 
-    checkOrientation();
-    window.addEventListener('resize', checkOrientation);
-    window.addEventListener('orientationchange', checkOrientation);
-    document.addEventListener('fullscreenchange', checkOrientation);
-    document.addEventListener('webkitfullscreenchange', checkOrientation);
+    syncFullscreen();
+    window.addEventListener('resize', syncFullscreen);
+    window.addEventListener('orientationchange', syncFullscreen);
+    document.addEventListener('fullscreenchange', syncFullscreen);
+    document.addEventListener('webkitfullscreenchange', syncFullscreen);
     return () => {
-      window.removeEventListener('resize', checkOrientation);
-      window.removeEventListener('orientationchange', checkOrientation);
-      document.removeEventListener('fullscreenchange', checkOrientation);
-      document.removeEventListener('webkitfullscreenchange', checkOrientation);
+      window.removeEventListener('resize', syncFullscreen);
+      window.removeEventListener('orientationchange', syncFullscreen);
+      document.removeEventListener('fullscreenchange', syncFullscreen);
+      document.removeEventListener('webkitfullscreenchange', syncFullscreen);
     };
   }, []);
 
   const handleEnterFullscreenLandscape = useCallback(
     async (forceEnter = false) => {
+      const misc = APP_MISC_TEXT[settingsRef.current.language] ?? APP_MISC_TEXT.ms;
       const doc = document as Document & {
         webkitFullscreenElement?: Element | null;
         mozFullScreenElement?: Element | null;
@@ -374,7 +532,6 @@ export default function App() {
         unlock?: () => void;
       };
 
-      // Toggle exit if already in fullscreen and not forced from portrait prompt
       if (currentFs && !forceEnter) {
         try {
           orientationApi?.unlock?.();
@@ -386,9 +543,9 @@ export default function App() {
           else if (doc.webkitExitFullscreen) await doc.webkitExitFullscreen();
           else if (doc.mozCancelFullScreen) await doc.mozCancelFullScreen();
           else if (doc.msExitFullscreen) await doc.msExitFullscreen();
-          showToast('info', 'Keluar dari mode skrin penuh.');
+          showToast('info', misc.fsExited);
         } catch {
-          showToast('warning', 'Tidak dapat keluar dari mode skrin penuh.');
+          showToast('warning', misc.fsExitFailed);
         }
         return;
       }
@@ -459,34 +616,10 @@ export default function App() {
       window.dispatchEvent(new Event('resize'));
       window.setTimeout(() => {
         window.dispatchEvent(new Event('resize'));
-        const stillPortrait = window.innerHeight > window.innerWidth;
-
-        if (stillPortrait) {
-          // Never trap the user on the portrait modal if browser/iframe blocks auto-rotation
-          setPortraitDismissed(true);
-          if (fullscreenEntered) {
-            showToast(
-              'warning',
-              'Skrin penuh aktif, tetapi browser ini tidak menyokong kunci orientasi automatik. Sila putar peranti ke landskap.',
-            );
-          } else {
-            showToast(
-              'warning',
-              'Browser/iframe ini menyekat skrin penuh & kunci orientasi automatik. Putar peranti secara manual atau teruskan paparan ini.',
-            );
-          }
-        } else if (fullscreenEntered) {
-          showToast(
-            'success',
-            orientationLocked
-              ? 'Skrin penuh landskap dikunci.'
-              : 'Mode skrin penuh aktif.',
-          );
+        if (fullscreenEntered) {
+          showToast('success', orientationLocked ? misc.fsLocked : misc.fsActive);
         } else {
-          showToast(
-            'warning',
-            'Browser/iframe ini tidak membenarkan mode skrin penuh automatik.',
-          );
+          showToast('warning', misc.fsBlocked);
         }
       }, 140);
     },
@@ -496,6 +629,7 @@ export default function App() {
   // Save settings
   const handleSettingsChange = useCallback((next: RepairSettings) => {
     setSettings(next);
+    settingsRef.current = next;
     try {
       localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(next));
     } catch {
@@ -542,9 +676,12 @@ export default function App() {
       },
       onPowerTestComplete: () => {
         setPowerTestOpen(true);
+        const lang = settingsRef.current.language;
+        const misc = APP_MISC_TEXT[lang] ?? APP_MISC_TEXT.ms;
         const elapsedSec = Math.max(1, Math.round((Date.now() - sessionStartRef.current) / 1000));
         const mistakes = engine.getSafetyMistakes();
         const completedDevice = activeDeviceRef.current;
+        const localizedCase = getLocalizedDeviceCase(completedDevice, lang);
         const payout = computeServicePayout(
           completedDevice,
           difficultyRef.current,
@@ -556,11 +693,11 @@ export default function App() {
           const tx: SparePartTransaction = {
             id: `tx_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
             kind: 'reward',
-            title: `Pendapatan Servis · ${DEVICE_CASES[completedDevice].name}`,
-            detail:
-              payout.safetyBonus > 0
-                ? `Jasa ${formatRupiah(payout.basePay)} + Bonus K3 ${formatRupiah(payout.safetyBonus)}`
-                : `Jasa ${formatRupiah(payout.basePay)}`,
+            title: misc.txServiceTitle(localizedCase.name),
+            detail: misc.txServiceDetail(
+              formatRupiah(payout.basePay),
+              payout.safetyBonus > 0 ? formatRupiah(payout.safetyBonus) : null,
+            ),
             amountDelta: payout.totalEarned,
             timestamp: new Date().toISOString(),
           };
@@ -592,6 +729,8 @@ export default function App() {
         });
       },
       onConsumeSparePart: (req) => {
+        const lang = settingsRef.current.language;
+        const misc = APP_MISC_TEXT[lang] ?? APP_MISC_TEXT.ms;
         const sparePartId = getRequiredSparePartForStep(
           req.deviceId,
           req.actionKind,
@@ -600,7 +739,8 @@ export default function App() {
         if (!sparePartId) {
           return { ok: true, sparePartId: null };
         }
-        const item = SPARE_PART_MAP[sparePartId];
+        const item = getLocalizedSparePart(SPARE_PART_MAP[sparePartId], lang);
+        const deviceName = getLocalizedDeviceCase(req.deviceId, lang).name;
         const curEntry = inventoryRef.current.stock[sparePartId];
         if (!curEntry || curEntry.quantity <= 0) {
           return {
@@ -616,8 +756,8 @@ export default function App() {
           const tx: SparePartTransaction = {
             id: `tx_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
             kind: 'consume',
-            title: `Pakai ${item.name}`,
-            detail: `${DEVICE_CASES[req.deviceId].name} · Sisa stok ${nextQty} pcs`,
+            title: misc.txConsumeTitle(item.name),
+            detail: misc.txConsumeDetail(deviceName, nextQty),
             amountDelta: 0,
             stockDelta: { partId: sparePartId, qty: -1 },
             timestamp: new Date().toISOString(),
@@ -644,14 +784,17 @@ export default function App() {
         };
       },
       onSparePartShortage: (partId, partName, unitPrice) => {
-        setShortageNotice({ partId, partName, unitPrice });
-        showToast(
-          'warning',
-          `Stok ${partName} habis! Beli di Inventori sebelum memasang ke komponen 3D.`,
-        );
+        const lang = settingsRef.current.language;
+        const ui = getUiText(lang);
+        const localizedName = getLocalizedSparePart(SPARE_PART_MAP[partId], lang)?.name ?? partName;
+        setShortageNotice({ partId, partName: localizedName, unitPrice });
+        showToast('warning', ui.appToasts.partMissingToast(localizedName));
       },
       onJournalMilestone: (event) => {
+        const lang = settingsRef.current.language;
+        const misc = APP_MISC_TEXT[lang] ?? APP_MISC_TEXT.ms;
         const currentDevice = activeDeviceRef.current;
+        const localizedCase = getLocalizedDeviceCase(currentDevice, lang);
         const currentDiff = difficultyRef.current;
         const elapsedSec = Math.max(0, Math.round((Date.now() - sessionStartRef.current) / 1000));
         const entry: RepairJournalEntry = {
@@ -667,7 +810,7 @@ export default function App() {
           const newSession: RepairJournalSession = {
             id: newSessionId,
             deviceId: currentDevice,
-            deviceName: DEVICE_CASES[currentDevice].name,
+            deviceName: localizedCase.name,
             difficulty: currentDiff,
             startedAt: event.timestamp,
             completedAt: null,
@@ -698,7 +841,7 @@ export default function App() {
               {
                 id: fallbackId,
                 deviceId: currentDevice,
-                deviceName: DEVICE_CASES[currentDevice].name,
+                deviceName: localizedCase.name,
                 difficulty: currentDiff,
                 startedAt: event.timestamp,
                 completedAt:
@@ -743,7 +886,7 @@ export default function App() {
         });
 
         if (event.milestoneKind === 'manual_snapshot') {
-          showToast('success', 'Foto 3D disimpan ke Jurnal servis.');
+          showToast('success', misc.manualSnapshotToast);
         }
       },
       onContextLost: (lost) => setContextLost(lost),
@@ -943,18 +1086,22 @@ export default function App() {
 
   const handleBuySparePart = useCallback(
     (partId: SparePartId, quantity: number, price: number, isBulk = false) => {
-      const item = SPARE_PART_MAP[partId];
-      if (!item || inventoryRef.current.balance < price) {
-        showToast('warning', 'Saldo bengkel tidak cukup untuk membeli komponen ini.');
+      const lang = settingsRef.current.language;
+      const ui = getUiText(lang);
+      const misc = APP_MISC_TEXT[lang] ?? APP_MISC_TEXT.ms;
+      const rawItem = SPARE_PART_MAP[partId];
+      if (!rawItem || inventoryRef.current.balance < price) {
+        showToast('warning', ui.appToasts.insufficientFundsToast);
         return;
       }
+      const item = getLocalizedSparePart(rawItem, lang);
       updateInventory((prev) => {
         const cur = prev.stock[partId];
         const tx: SparePartTransaction = {
           id: `tx_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
           kind: 'purchase',
-          title: `Beli ${item.name}`,
-          detail: isBulk ? `Paket grosir ${quantity} pcs` : `Pembelian satuan (${quantity} pcs)`,
+          title: misc.txBuyTitle(item.name),
+          detail: isBulk ? misc.txBuyBulk(quantity) : misc.txBuySingle(quantity),
           amountDelta: -price,
           stockDelta: { partId, qty: quantity },
           timestamp: new Date().toISOString(),
@@ -973,12 +1120,14 @@ export default function App() {
         };
       });
       setShortageNotice((cur) => (cur?.partId === partId ? null : cur));
-      showToast('success', `Stok +${quantity} ${item.name} ditambahkan (${formatRupiah(price)}).`);
+      showToast('success', ui.appToasts.purchasedToast(quantity, item.name, formatRupiah(price)));
     },
     [showToast, updateInventory],
   );
 
   const handleRestockAllMinimum = useCallback(() => {
+    const lang = settingsRef.current.language;
+    const misc = APP_MISC_TEXT[lang] ?? APP_MISC_TEXT.ms;
     const cur = inventoryRef.current;
     const needed: Array<{ partId: SparePartId; addQty: number; cost: number }> = [];
     let totalCost = 0;
@@ -996,7 +1145,7 @@ export default function App() {
     }
     if (needed.length === 0) return;
     if (cur.balance < totalCost) {
-      showToast('warning', 'Saldo bengkel tidak cukup untuk restock seluruh stok minimum.');
+      showToast('warning', misc.txRestockInsufficient);
       return;
     }
 
@@ -1013,8 +1162,8 @@ export default function App() {
       const tx: SparePartTransaction = {
         id: `tx_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         kind: 'purchase',
-        title: `Restock Stok Minimum (${needed.length} jenis)`,
-        detail: `Mengisi ${totalPcs} komponen ke batas stok minimum rak bengkel`,
+        title: misc.txRestockTitle(needed.length),
+        detail: misc.txRestockDetail(totalPcs),
         amountDelta: -totalCost,
         timestamp: new Date().toISOString(),
       };
@@ -1026,12 +1175,14 @@ export default function App() {
       };
     });
     setShortageNotice(null);
-    showToast('success', `Seluruh stok minimum diisi (${formatRupiah(totalCost)}).`);
+    showToast('success', misc.txRestockOk(formatRupiah(totalCost)));
   }, [showToast, updateInventory]);
 
   const handleAdjustManualUse = useCallback(
     (partId: SparePartId) => {
-      const item = SPARE_PART_MAP[partId];
+      const lang = settingsRef.current.language;
+      const misc = APP_MISC_TEXT[lang] ?? APP_MISC_TEXT.ms;
+      const item = getLocalizedSparePart(SPARE_PART_MAP[partId], lang);
       const cur = inventoryRef.current.stock[partId];
       if (!cur || cur.quantity <= 0) return;
       updateInventory((prev) => {
@@ -1040,8 +1191,8 @@ export default function App() {
         const tx: SparePartTransaction = {
           id: `tx_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
           kind: 'adjust',
-          title: `Pemakaian Manual · ${item.name}`,
-          detail: `Dicatat keluar dari rak bengkel (sisa ${nextQty} pcs)`,
+          title: misc.txManualTitle(item.name),
+          detail: misc.txManualDetail(nextQty),
           amountDelta: 0,
           stockDelta: { partId, qty: -1 },
           timestamp: new Date().toISOString(),
@@ -1080,12 +1231,15 @@ export default function App() {
   );
 
   const handleClaimEmergencyGrant = useCallback(() => {
+    const lang = settingsRef.current.language;
+    const ui = getUiText(lang);
+    const misc = APP_MISC_TEXT[lang] ?? APP_MISC_TEXT.ms;
     updateInventory((prev) => {
       const tx: SparePartTransaction = {
         id: `tx_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         kind: 'grant',
-        title: 'Modal Kerja Bengkel Tanpa Bunga',
-        detail: 'Tambahan dana darurat untuk restock komponen servis',
+        title: misc.txGrantTitle,
+        detail: misc.txGrantDetail,
         amountDelta: EMERGENCY_WORKSHOP_GRANT,
         timestamp: new Date().toISOString(),
       };
@@ -1095,7 +1249,7 @@ export default function App() {
         transactions: [tx, ...prev.transactions].slice(0, 60),
       };
     });
-    showToast('success', `Dana modal +${formatRupiah(EMERGENCY_WORKSHOP_GRANT)} diterima.`);
+    showToast('success', ui.appToasts.emergencyGrantToast(formatRupiah(EMERGENCY_WORKSHOP_GRANT)));
   }, [showToast, updateInventory]);
 
   const handleUpdateNotebook = useCallback(
@@ -1113,13 +1267,15 @@ export default function App() {
     [activeDeviceId],
   );
 
-  const activeDeviceCase = DEVICE_CASES[activeDeviceId];
+  const lang = settings.language;
+  const diffProfiles = getDifficultyProfiles(lang);
+  const activeDeviceCase = getLocalizedDeviceCase(activeDeviceId, lang);
   const activeNotebook = notebooks[activeDeviceId] ?? createEmptyNotebook();
   const activeJournalSession =
     journalSessions.find((s) => s.id === activeJournalSessionId) ?? null;
 
   return (
-    <div className="relative h-dvh w-full overflow-hidden bg-[#0b0f17]">
+    <div className="landscape-stage-force bg-[#0b0f17]">
       {/* Isolated WebGL Canvas Mount */}
       {inWorkbench && <div ref={canvasMountRef} className="fixed inset-0 z-0" />}
 
@@ -1133,6 +1289,7 @@ export default function App() {
           inventory={inventory}
           isFullscreen={isFullscreen}
           onSelectDevice={handleRequestDeviceService}
+          onChangeLanguage={(language) => handleSettingsChange({ ...settings, language })}
           onOpenDifficulty={() => {
             setPendingDeviceId(null);
             setDifficultyOpen(true);
@@ -1185,7 +1342,7 @@ export default function App() {
           notesOpen={notesOpen}
           notebook={activeNotebook}
           mistakeCount={mistakeCount}
-          maxMistakes={DIFFICULTY_PROFILES[difficulty].maxMistakes}
+          maxMistakes={diffProfiles[difficulty].maxMistakes}
           repairFailed={repairFailed}
           failureReason={failureReason}
           powerState={powerState}
@@ -1243,47 +1400,15 @@ export default function App() {
         />
       )}
 
-      {/* Portrait Orientation Prompt Overlay (Guides to Landscape Mode) */}
-      {isPortrait && !portraitDismissed && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0b0f17]/96 p-6 text-center">
-          <div className="max-w-sm rounded-xl border border-slate-700 bg-[#111824] p-6 space-y-4 shadow-2xl">
-            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-xl bg-amber-500/15 text-amber-400">
-              <Smartphone className="h-8 w-8 rotate-90" />
-            </div>
-            <div className="space-y-1.5">
-              <h2 className="font-display text-lg font-bold text-slate-100">
-                Putar ke Mode Landskap
-              </h2>
-              <p className="text-xs text-slate-300 leading-relaxed">
-                Meja servis 3D dirancang untuk tampilan mendatar (landskap) agar seluruh komponen
-                PCB dan alat ukur muat penuh di skrin.
-              </p>
-            </div>
-            <div className="flex flex-col gap-2">
-              <button
-                onClick={() => handleEnterFullscreenLandscape(true)}
-                className="flex w-full items-center justify-center gap-2 rounded-lg bg-amber-500 px-4 py-2.5 text-xs font-bold text-slate-950 hover:bg-amber-400 transition-colors"
-              >
-                <Maximize2 className="h-4 w-4" />
-                Kunci Skrin Penuh Landskap
-              </button>
-              <button
-                onClick={() => setPortraitDismissed(true)}
-                className="w-full rounded-lg border border-slate-700 bg-slate-800/80 px-4 py-2 text-xs font-semibold text-slate-300 hover:bg-slate-700 transition-colors"
-              >
-                Tetap Lanjutkan
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* Difficulty Selection Modal (Easy / Normal / Hard) */}
       <DifficultyModal
         open={difficultyOpen}
         difficulty={difficulty}
-        pendingDeviceName={pendingDeviceId ? DEVICE_CASES[pendingDeviceId].name : null}
+        pendingDeviceName={
+          pendingDeviceId ? getLocalizedDeviceCase(pendingDeviceId, lang).name : null
+        }
         inWorkbench={inWorkbench}
+        language={lang}
         onSelectDifficulty={handleDifficultyChange}
         onConfirmStart={handleConfirmDifficultyStart}
         onClose={() => {
@@ -1292,7 +1417,7 @@ export default function App() {
         }}
       />
 
-      {/* FPS & Graphics Settings Modal */}
+      {/* FPS, Graphics & Language Settings Modal */}
       <SettingsModal
         open={settingsOpen}
         settings={settings}
@@ -1305,6 +1430,7 @@ export default function App() {
       <RealLifeGuideModal
         open={guideOpen}
         deviceCase={activeDeviceCase}
+        language={lang}
         onClose={() => setGuideOpen(false)}
       />
 
@@ -1315,6 +1441,7 @@ export default function App() {
         activeDeviceId={journalFocusDevice ?? (inWorkbench ? activeDeviceId : null)}
         activeSessionId={activeJournalSessionId}
         inWorkbench={inWorkbench}
+        language={lang}
         onCaptureManualSnapshot={handleCaptureManualSnapshot}
         onDeleteSession={handleDeleteJournalSession}
         onClearDeviceSessions={handleClearJournalDevice}
@@ -1327,6 +1454,7 @@ export default function App() {
         inventory={inventory}
         focusDeviceId={inventoryFocusDevice ?? (inWorkbench ? activeDeviceId : null)}
         highlightedPartId={inventoryHighlightPart}
+        language={lang}
         onBuyPart={handleBuySparePart}
         onRestockAllMinimum={handleRestockAllMinimum}
         onAdjustManualUse={handleAdjustManualUse}

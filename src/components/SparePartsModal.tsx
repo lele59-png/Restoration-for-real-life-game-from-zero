@@ -14,7 +14,6 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
-import { DEVICE_CASES } from '../data/devices';
 import {
   EMERGENCY_WORKSHOP_GRANT,
   formatRupiah,
@@ -22,7 +21,10 @@ import {
   SPARE_PART_CATALOG,
   SPARE_PART_CATEGORIES,
 } from '../data/spareParts';
+import { getLocalizedDeviceCase, getLocalizedSparePart } from '../i18n/deviceLocalization';
+import { getUiText } from '../i18n/translations';
 import {
+  AppLanguage,
   DeviceId,
   SparePartCategory,
   SparePartId,
@@ -34,6 +36,7 @@ interface SparePartsModalProps {
   inventory: SparePartsInventoryState;
   focusDeviceId: DeviceId | null;
   highlightedPartId: SparePartId | null;
+  language?: AppLanguage;
   onBuyPart: (partId: SparePartId, quantity: number, price: number, isBulk?: boolean) => void;
   onRestockAllMinimum: () => void;
   onAdjustManualUse: (partId: SparePartId) => void;
@@ -47,6 +50,7 @@ export function SparePartsModal({
   inventory,
   focusDeviceId,
   highlightedPartId,
+  language = 'ms',
   onBuyPart,
   onRestockAllMinimum,
   onAdjustManualUse,
@@ -57,6 +61,9 @@ export function SparePartsModal({
   const [viewMode, setViewMode] = useState<'catalog' | 'ledger'>('catalog');
   const [categoryFilter, setCategoryFilter] = useState<SparePartCategory | 'all'>('all');
   const [onlyFocusDevice, setOnlyFocusDevice] = useState(false);
+
+  const sp = getUiText(language).sparePartsModal;
+  const closeLabel = getUiText(language).guideModal.closeBtn;
 
   useEffect(() => {
     if (!open) return;
@@ -128,54 +135,45 @@ export function SparePartsModal({
 
   if (!open) return null;
 
-  const focusDeviceName = focusDeviceId ? DEVICE_CASES[focusDeviceId].name : null;
+  const focusDeviceName = focusDeviceId
+    ? getLocalizedDeviceCase(focusDeviceId, language).name
+    : null;
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3 sm:p-5"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-2 @[640px]:p-4"
       role="dialog"
       aria-modal="true"
-      aria-label="Inventori Spare Part dan Toko Komponen"
+      aria-label={sp.title}
     >
-      <div className="flex h-full max-h-[90dvh] w-full max-w-5xl flex-col overflow-hidden rounded-xl border border-slate-700 bg-[#0e141f] text-slate-100 shadow-2xl">
+      <div className="flex max-h-full w-full max-w-5xl flex-col overflow-hidden rounded-xl border border-slate-700 bg-[#0e141f] text-slate-100 shadow-2xl">
         {/* Header */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 px-4 py-3 shrink-0">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-amber-500/15 text-amber-400 shrink-0">
-              <Package className="h-4.5 w-4.5" />
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-3.5 py-2.5 @[640px]:px-4 @[640px]:py-3 shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="flex h-8 w-8 @[640px]:h-9 @[640px]:w-9 items-center justify-center rounded-lg bg-amber-500/15 text-amber-400 shrink-0">
+              <Package className="h-4 w-4 @[640px]:h-4.5 @[640px]:w-4.5" />
             </div>
             <div className="min-w-0">
-              <h2 className="font-display text-base sm:text-lg font-bold leading-tight truncate">
-                Inventori Spare Part &amp; Toko Komponen
+              <h2 className="font-display text-sm @[640px]:text-lg font-bold leading-tight truncate">
+                {sp.title}
               </h2>
               <div className="flex flex-wrap items-center gap-x-2 text-[11px] text-slate-400">
-                <span>Kelola stok kapasitor, resistor, sekring, dan bahan solder</span>
-                {stockSummary.outCount > 0 && (
-                  <>
-                    <span aria-hidden="true">·</span>
-                    <span className="text-red-300 font-semibold font-mono-tabular">
-                      {stockSummary.outCount} Habis
-                    </span>
-                  </>
-                )}
-                {stockSummary.lowCount > 0 && (
-                  <>
-                    <span aria-hidden="true">·</span>
-                    <span className="text-amber-300 font-semibold font-mono-tabular">
-                      {stockSummary.lowCount} Menipis
-                    </span>
-                  </>
+                <span className="truncate">{sp.subtitle}</span>
+                {(stockSummary.outCount > 0 || stockSummary.lowCount > 0) && (
+                  <span className="text-amber-300 font-semibold font-mono-tabular">
+                    · {stockSummary.outCount + stockSummary.lowCount} {sp.lowStockLabel}
+                  </span>
                 )}
               </div>
             </div>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            <div className="flex items-center gap-2 rounded-lg border border-slate-700 bg-[#121a28] px-3 py-1.5">
+            <div className="flex items-center gap-2 rounded-lg border border-slate-700 bg-[#121a28] px-2.5 py-1 @[640px]:px-3 @[640px]:py-1.5">
               <Coins className="h-4 w-4 text-amber-400 shrink-0" />
               <div className="text-right">
-                <div className="text-[10px] text-slate-400 leading-none">Saldo Bengkel</div>
-                <div className="font-mono-tabular text-xs sm:text-sm font-bold text-amber-300 leading-tight">
+                <div className="text-[10px] text-slate-400 leading-none">{sp.balanceLabel}</div>
+                <div className="font-mono-tabular text-xs @[640px]:text-sm font-bold text-amber-300 leading-tight">
                   {formatRupiah(inventory.balance)}
                 </div>
               </div>
@@ -185,24 +183,24 @@ export function SparePartsModal({
               <button
                 onClick={onClaimEmergencyGrant}
                 className="flex items-center gap-1.5 rounded-lg border border-emerald-500/50 bg-emerald-500/15 px-3 py-2 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/25 transition-colors whitespace-nowrap shrink-0"
-                title="Klaim pinjaman modal kerja tanpa bunga agar bengkel tidak kehabisan dana"
+                title={sp.grantTooltip}
               >
                 <Plus className="h-3.5 w-3.5" />
-                <span>Modal +{formatRupiah(EMERGENCY_WORKSHOP_GRANT)}</span>
+                <span>{sp.grantBtn} (+{formatRupiah(EMERGENCY_WORKSHOP_GRANT)})</span>
               </button>
             )}
 
             <button
               onClick={onClose}
               className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white transition-colors"
-              aria-label="Tutup inventori"
+              aria-label={closeLabel}
             >
               <X className="h-5 w-5" />
             </button>
           </div>
         </div>
 
-        {/* Sub-Toolbar: View Switcher + Filters + Batch Restock */}
+        {/* Sub-Toolbar */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-[#0b1018] px-4 py-2 shrink-0">
           <div className="flex items-center gap-1 rounded-lg bg-[#131b29] p-1">
             <button
@@ -213,7 +211,7 @@ export function SparePartsModal({
                   : 'text-slate-300 hover:text-white'
               }`}
             >
-              Katalog &amp; Stok ({SPARE_PART_CATALOG.length})
+              {sp.tabCatalog} ({SPARE_PART_CATALOG.length})
             </button>
             <button
               onClick={() => setViewMode('ledger')}
@@ -223,7 +221,7 @@ export function SparePartsModal({
                   : 'text-slate-300 hover:text-white'
               }`}
             >
-              Riwayat Mutasi ({inventory.transactions.length})
+              {sp.tabHistory} ({inventory.transactions.length})
             </button>
           </div>
 
@@ -239,7 +237,7 @@ export function SparePartsModal({
                   }`}
                 >
                   <Filter className="h-3.5 w-3.5" />
-                  <span>Butuh untuk {focusDeviceName.split(' ')[0]}</span>
+                  <span>{focusDeviceName.split(' ')[0]}</span>
                 </button>
               )}
 
@@ -252,11 +250,6 @@ export function SparePartsModal({
                       ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
                       : 'border-slate-800 bg-slate-900 text-slate-500 cursor-not-allowed'
                   }`}
-                  title={
-                    inventory.balance < stockSummary.restockCost
-                      ? 'Saldo belum cukup untuk mengisi seluruh stok minimum'
-                      : 'Beli semua komponen yang stoknya di bawah batas minimum'
-                  }
                 >
                   <ShoppingBag className="h-3.5 w-3.5" />
                   <span>
@@ -268,7 +261,7 @@ export function SparePartsModal({
           )}
         </div>
 
-        {/* Category Filter Tabs (Catalog view only) */}
+        {/* Category Filter Tabs */}
         {viewMode === 'catalog' && (
           <div className="flex items-center gap-1.5 overflow-x-auto border-b border-slate-800/80 bg-[#0d131d] px-4 py-2 shrink-0">
             <button
@@ -279,7 +272,7 @@ export function SparePartsModal({
                   : 'border-slate-800 bg-[#131b29] text-slate-300 hover:bg-slate-800'
               }`}
             >
-              Semua Kategori
+              {sp.allCategories}
             </button>
             {SPARE_PART_CATEGORIES.map((cat) => (
               <button
@@ -291,7 +284,7 @@ export function SparePartsModal({
                     : 'border-slate-800 bg-[#131b29] text-slate-300 hover:bg-slate-800'
                 }`}
               >
-                {cat}
+                {sp.categoryLabels[cat] ?? cat}
               </button>
             ))}
           </div>
@@ -299,213 +292,180 @@ export function SparePartsModal({
 
         {/* Main Body */}
         {viewMode === 'catalog' ? (
-          <div className="flex-1 min-h-0 overflow-y-auto p-3.5 sm:p-4">
-            {highlightedPartId && (
-              <div className="mb-3 flex items-center justify-between gap-3 rounded-xl border border-amber-500/50 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-100">
-                <div className="flex items-center gap-2 min-w-0">
-                  <AlertTriangle className="h-4 w-4 text-amber-400 shrink-0" />
-                  <span>
-                    Komponen yang disorot di bawah habis di rak bengkel. Beli minimal 1 unit untuk
-                    melanjutkan perbaikan 3D.
-                  </span>
-                </div>
-              </div>
-            )}
+          <div className="flex-1 min-h-0 overflow-y-auto p-2.5 @[640px]:p-3.5">
+            <div className="grid grid-cols-1 @[560px]:grid-cols-2 gap-2.5 @[640px]:gap-3">
+              {filteredItems.map((rawItem) => {
+                const item = getLocalizedSparePart(rawItem, language);
+                const entry = inventory.stock[item.id] ?? {
+                  quantity: item.defaultStock,
+                  minThreshold: item.defaultMinStock,
+                  totalUsed: 0,
+                };
+                const isHighlighted = item.id === highlightedPartId;
+                const neededForFocus = deviceRequiredMap.get(item.id) ?? 0;
+                const isOut = entry.quantity === 0;
+                const isLow = entry.quantity > 0 && entry.quantity < entry.minThreshold;
+                const canAffordOne = inventory.balance >= item.unitPrice;
+                const canAffordBulk = inventory.balance >= item.bulkPrice;
 
-            {filteredItems.length === 0 ? (
-              <div className="flex flex-col items-center justify-center py-12 text-center gap-2 text-slate-400">
-                <Package className="h-8 w-8 text-slate-600" />
-                <div className="text-sm font-semibold text-slate-200">
-                  Tidak ada komponen di filter ini
-                </div>
-                <button
-                  onClick={() => {
-                    setCategoryFilter('all');
-                    setOnlyFocusDevice(false);
-                  }}
-                  className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-700"
-                >
-                  Tampilkan Semua Komponen
-                </button>
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                {filteredItems.map((item) => {
-                  const entry = inventory.stock[item.id] ?? {
-                    quantity: item.defaultStock,
-                    minThreshold: item.defaultMinStock,
-                    totalUsed: 0,
-                  };
-                  const isHighlighted = item.id === highlightedPartId;
-                  const neededForFocus = deviceRequiredMap.get(item.id) ?? 0;
-                  const isOut = entry.quantity === 0;
-                  const isLow = entry.quantity > 0 && entry.quantity < entry.minThreshold;
-                  const canAffordOne = inventory.balance >= item.unitPrice;
-                  const canAffordBulk = inventory.balance >= item.bulkPrice;
+                const StatusIcon = isOut ? XCircle : isLow ? AlertTriangle : CheckCircle2;
+                const statusTextClass = isOut
+                  ? 'text-red-300'
+                  : isLow
+                    ? 'text-amber-300'
+                    : 'text-emerald-300';
 
-                  const StatusIcon = isOut ? XCircle : isLow ? AlertTriangle : CheckCircle2;
-                  const statusLabel = isOut ? 'Habis' : isLow ? 'Menipis' : 'Stok Siap';
-                  const statusTextClass = isOut
-                    ? 'text-red-300'
-                    : isLow
-                      ? 'text-amber-300'
-                      : 'text-emerald-300';
-
-                  return (
-                    <article
-                      key={item.id}
-                      className={`flex flex-col justify-between gap-3 rounded-xl border p-3.5 transition-colors ${
-                        isHighlighted
-                          ? 'border-amber-400 bg-[#171d2c]'
-                          : isOut
-                            ? 'border-red-500/35 bg-[#14141d]'
-                            : 'border-slate-800 bg-[#111824]'
-                      }`}
-                    >
-                      <div className="space-y-1.5">
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <h3 className="font-display text-sm font-bold text-slate-100 leading-snug">
-                              {item.name}
-                            </h3>
-                            <div className="flex flex-wrap items-center gap-x-1.5 text-[11px] text-slate-400 font-mono-tabular">
-                              <span>{item.sku}</span>
-                              <span aria-hidden="true">·</span>
-                              <span className="font-sans">{item.category}</span>
-                              {neededForFocus > 0 && focusDeviceName && (
-                                <>
-                                  <span aria-hidden="true">·</span>
-                                  <span className="font-sans text-sky-300 font-semibold">
-                                    Butuh {neededForFocus}x ({focusDeviceName.split(' ')[0]})
-                                  </span>
-                                </>
-                              )}
-                            </div>
-                          </div>
-
-                          <div
-                            className={`flex items-center gap-1 text-xs font-semibold shrink-0 ${statusTextClass}`}
-                          >
-                            <StatusIcon className="h-3.5 w-3.5" />
-                            <span>{statusLabel}</span>
+                return (
+                  <article
+                    key={item.id}
+                    className={`flex flex-col justify-between gap-3 rounded-xl border p-3.5 transition-colors ${
+                      isHighlighted
+                        ? 'border-amber-400 bg-[#171d2c]'
+                        : isOut
+                          ? 'border-red-500/35 bg-[#14141d]'
+                          : 'border-slate-800 bg-[#111824]'
+                    }`}
+                  >
+                    <div className="space-y-1.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <h3 className="font-display text-sm font-bold text-slate-100 leading-snug">
+                            {item.name}
+                          </h3>
+                          <div className="flex flex-wrap items-center gap-x-1.5 text-[11px] text-slate-400 font-mono-tabular">
+                            <span>{item.sku}</span>
+                            <span aria-hidden="true">·</span>
+                            <span className="font-sans">{sp.categoryLabels[item.category] ?? item.category}</span>
+                            {neededForFocus > 0 && focusDeviceName && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span className="font-sans text-sky-300 font-semibold">
+                                  {neededForFocus}× ({focusDeviceName.split(' ')[0]})
+                                </span>
+                              </>
+                            )}
                           </div>
                         </div>
 
-                        <div className="text-[11px] font-mono-tabular text-slate-300">
-                          {item.specs}
-                        </div>
-                        <p className="text-[11px] text-slate-400 leading-relaxed">
-                          {item.usageSummary}
-                        </p>
-                        <div className="text-[11px] text-slate-400">
-                          Perangkat:{' '}
-                          <span className="text-slate-200">
-                            {item.compatibleDevices
-                              .map((id) => DEVICE_CASES[id].name.split(' ')[0])
-                              .join(' · ')}
-                          </span>
+                        <div
+                          className={`flex items-center gap-1 text-xs font-semibold shrink-0 ${statusTextClass}`}
+                        >
+                          <StatusIcon className="h-3.5 w-3.5" />
                         </div>
                       </div>
 
-                      {/* Stock Tracking & Purchase Controls */}
-                      <div className="space-y-2.5 border-t border-slate-800/90 pt-2.5">
-                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                          <div className="flex items-center gap-3 font-mono-tabular">
-                            <div>
-                              <span className="text-slate-400">Stok: </span>
-                              <span
-                                className={`font-bold ${
-                                  isOut
-                                    ? 'text-red-300'
-                                    : isLow
-                                      ? 'text-amber-300'
-                                      : 'text-slate-100'
-                                }`}
-                              >
-                                {entry.quantity} pcs
-                              </span>
-                            </div>
-                            <span className="text-slate-600" aria-hidden="true">
-                              ·
+                      <div className="text-[11px] font-mono-tabular text-slate-300">
+                        {item.specs}
+                      </div>
+                      <p className="text-[11px] text-slate-400 leading-relaxed">
+                        {item.usageSummary}
+                      </p>
+                      <div className="text-[11px] text-slate-400">
+                        {sp.compatiblePrefix}{' '}
+                        <span className="text-slate-200">
+                          {item.compatibleDevices
+                            .map((id) => getLocalizedDeviceCase(id, language).name.split(' ')[0])
+                            .join(' · ')}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Stock Tracking & Purchase Controls */}
+                    <div className="space-y-2.5 border-t border-slate-800/90 pt-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <div className="flex items-center gap-3 font-mono-tabular">
+                          <div>
+                            <span className="text-slate-400">{sp.stockLabel} </span>
+                            <span
+                              className={`font-bold ${
+                                isOut
+                                  ? 'text-red-300'
+                                  : isLow
+                                    ? 'text-amber-300'
+                                    : 'text-slate-100'
+                              }`}
+                            >
+                              {entry.quantity} pcs
                             </span>
-                            <div className="text-slate-400">
-                              Terpakai: <span className="text-slate-200">{entry.totalUsed}</span>
-                            </div>
                           </div>
+                          <span className="text-slate-600" aria-hidden="true">
+                            ·
+                          </span>
+                          <div className="text-slate-400">
+                            {sp.usedLabel} <span className="text-slate-200">{entry.totalUsed}</span>
+                          </div>
+                        </div>
 
-                          <div className="flex items-center gap-2">
-                            <div
-                              className="flex items-center gap-1 text-[11px] text-slate-400"
-                              title="Batas pengingat stok minimum"
-                            >
-                              <span>Min:</span>
-                              <button
-                                onClick={() =>
-                                  onUpdateMinThreshold(item.id, Math.max(0, entry.minThreshold - 1))
-                                }
-                                className="flex h-6 w-6 items-center justify-center rounded border border-slate-700 bg-[#161f30] text-slate-300 hover:bg-slate-700"
-                                aria-label={`Kurangi batas minimum ${item.name}`}
-                              >
-                                <Minus className="h-3 w-3" />
-                              </button>
-                              <span className="w-5 text-center font-mono-tabular text-slate-200">
-                                {entry.minThreshold}
-                              </span>
-                              <button
-                                onClick={() =>
-                                  onUpdateMinThreshold(item.id, Math.min(20, entry.minThreshold + 1))
-                                }
-                                className="flex h-6 w-6 items-center justify-center rounded border border-slate-700 bg-[#161f30] text-slate-300 hover:bg-slate-700"
-                                aria-label={`Tambah batas minimum ${item.name}`}
-                              >
-                                <Plus className="h-3 w-3" />
-                              </button>
-                            </div>
-
+                        <div className="flex items-center gap-2">
+                          <div className="flex items-center gap-1 text-[11px] text-slate-400">
+                            <span>{sp.minLabel}</span>
                             <button
-                              onClick={() => onAdjustManualUse(item.id)}
-                              disabled={entry.quantity === 0}
-                              className="rounded border border-slate-700 bg-[#161f30] px-2 py-1 text-[11px] font-medium text-slate-300 hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap"
-                              title="Catat pemakaian manual di meja servis (-1 stok)"
+                              onClick={() =>
+                                onUpdateMinThreshold(item.id, Math.max(0, entry.minThreshold - 1))
+                              }
+                              className="flex h-6 w-6 items-center justify-center rounded border border-slate-700 bg-[#161f30] text-slate-300 hover:bg-slate-700"
+                              aria-label="-"
                             >
-                              Pakai -1
+                              <Minus className="h-3 w-3" />
+                            </button>
+                            <span className="w-5 text-center font-mono-tabular text-slate-200">
+                              {entry.minThreshold}
+                            </span>
+                            <button
+                              onClick={() =>
+                                onUpdateMinThreshold(item.id, Math.min(20, entry.minThreshold + 1))
+                              }
+                              className="flex h-6 w-6 items-center justify-center rounded border border-slate-700 bg-[#161f30] text-slate-300 hover:bg-slate-700"
+                              aria-label="+"
+                            >
+                              <Plus className="h-3 w-3" />
                             </button>
                           </div>
-                        </div>
-
-                        <div className="grid grid-cols-2 gap-2">
-                          <button
-                            onClick={() => onBuyPart(item.id, 1, item.unitPrice, false)}
-                            disabled={!canAffordOne}
-                            className={`flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-xs font-bold transition-colors ${
-                              canAffordOne
-                                ? 'bg-amber-500 text-slate-950 hover:bg-amber-400'
-                                : 'border border-slate-800 bg-slate-900 text-slate-500 cursor-not-allowed'
-                            }`}
-                          >
-                            <span>Beli 1 pcs</span>
-                            <span className="font-mono-tabular">{formatRupiah(item.unitPrice)}</span>
-                          </button>
 
                           <button
-                            onClick={() => onBuyPart(item.id, item.bulkQty, item.bulkPrice, true)}
-                            disabled={!canAffordBulk}
-                            className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs font-semibold transition-colors ${
-                              canAffordBulk
-                                ? 'border-slate-600 bg-[#182235] text-slate-100 hover:bg-slate-700'
-                                : 'border-slate-800 bg-slate-900 text-slate-500 cursor-not-allowed'
-                            }`}
+                            onClick={() => onAdjustManualUse(item.id)}
+                            disabled={entry.quantity === 0}
+                            className="rounded border border-slate-700 bg-[#161f30] px-2 py-1 text-[11px] font-medium text-slate-300 hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap"
                           >
-                            <span>Paket {item.bulkQty}</span>
-                            <span className="font-mono-tabular">{formatRupiah(item.bulkPrice)}</span>
+                            -1
                           </button>
                         </div>
                       </div>
-                    </article>
-                  );
-                })}
-              </div>
-            )}
+
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          onClick={() => onBuyPart(item.id, 1, item.unitPrice, false)}
+                          disabled={!canAffordOne}
+                          className={`flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-xs font-bold transition-colors ${
+                            canAffordOne
+                              ? 'bg-amber-500 text-slate-950 hover:bg-amber-400'
+                              : 'border border-slate-800 bg-slate-900 text-slate-500 cursor-not-allowed'
+                          }`}
+                        >
+                          <span>{sp.buyOne}</span>
+                          <span className="font-mono-tabular">{formatRupiah(item.unitPrice)}</span>
+                        </button>
+
+                        <button
+                          onClick={() => onBuyPart(item.id, item.bulkQty, item.bulkPrice, true)}
+                          disabled={!canAffordBulk}
+                          className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs font-semibold transition-colors ${
+                            canAffordBulk
+                              ? 'border-slate-600 bg-[#182235] text-slate-100 hover:bg-slate-700'
+                              : 'border-slate-800 bg-slate-900 text-slate-500 cursor-not-allowed'
+                          }`}
+                        >
+                          <span>
+                            {sp.buyBulk} {item.bulkQty}
+                          </span>
+                          <span className="font-mono-tabular">{formatRupiah(item.bulkPrice)}</span>
+                        </button>
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
           </div>
         ) : (
           /* Ledger / Mutation History View */
@@ -513,13 +473,7 @@ export function SparePartsModal({
             {inventory.transactions.length === 0 ? (
               <div className="flex flex-col items-center justify-center py-12 text-center gap-2 text-slate-400">
                 <Wrench className="h-8 w-8 text-slate-600" />
-                <div className="text-sm font-semibold text-slate-200">
-                  Belum Ada Mutasi Stok atau Transaksi
-                </div>
-                <p className="max-w-md text-xs text-slate-400">
-                  Pembelian komponen, pemakaian spare part selama servis 3D, dan pendapatan jasa
-                  servis akan tercatat otomatis di sini.
-                </p>
+                <div className="text-sm font-semibold text-slate-200">{sp.noHistory}</div>
               </div>
             ) : (
               <div className="rounded-xl border border-slate-800 bg-[#111824] divide-y divide-slate-800">
@@ -553,7 +507,7 @@ export function SparePartsModal({
                           <div className="font-semibold text-slate-100 truncate">{tx.title}</div>
                           <div className="text-[11px] text-slate-400 truncate">
                             {tx.detail} ·{' '}
-                            {new Date(tx.timestamp).toLocaleTimeString('id-ID', {
+                            {new Date(tx.timestamp).toLocaleTimeString([], {
                               hour: '2-digit',
                               minute: '2-digit',
                             })}
