@@ -11,6 +11,7 @@ import {
   Layers,
   Maximize2,
   MonitorCog,
+  NotebookPen,
   Power,
   ShieldCheck,
   Wrench,
@@ -19,6 +20,7 @@ import { TOOL_INFO } from '../data/devices';
 import {
   CameraPreset,
   DeviceCase,
+  DeviceTechnicianNotebook,
   MultimeterMode,
   MultimeterProbeState,
   PartSpec,
@@ -27,6 +29,7 @@ import {
   ToolId,
 } from '../types/repair';
 import { MultimeterWidget } from './MultimeterWidget';
+import { TechnicianNotesPanel } from './TechnicianNotesPanel';
 
 interface WorkbenchHudProps {
   deviceCase: DeviceCase;
@@ -43,12 +46,16 @@ interface WorkbenchHudProps {
   telemetry: PerformanceTelemetry;
   settings: RepairSettings;
   contextLost: boolean;
+  notesOpen: boolean;
+  notebook: DeviceTechnicianNotebook;
   onSelectTool: (tool: ToolId) => void;
   onMultimeterModeChange: (mode: MultimeterMode) => void;
   onExplodedChange: (val: number) => void;
   onCameraPreset: (preset: CameraPreset) => void;
   onRunPowerTest: () => void;
   onToggleDock: () => void;
+  onToggleNotes: () => void;
+  onUpdateNotebook: (next: DeviceTechnicianNotebook) => void;
   onOpenSettings: () => void;
   onOpenGuide: () => void;
   onEnterFullscreenLandscape: () => void;
@@ -81,12 +88,16 @@ export function WorkbenchHud({
   telemetry,
   settings,
   contextLost,
+  notesOpen,
+  notebook,
   onSelectTool,
   onMultimeterModeChange,
   onExplodedChange,
   onCameraPreset,
   onRunPowerTest,
   onToggleDock,
+  onToggleNotes,
+  onUpdateNotebook,
   onOpenSettings,
   onOpenGuide,
   onEnterFullscreenLandscape,
@@ -94,6 +105,7 @@ export function WorkbenchHud({
   onRestartDevice,
   onClosePowerTest,
 }: WorkbenchHudProps) {
+  const totalNoteCount = notebook.faultyParts.length + notebook.repairSequence.length;
   const totalSteps = deviceCase.steps.length;
   const activeStep = deviceCase.steps[currentStepIndex] ?? null;
   const isCompleted = currentStepIndex >= totalSteps;
@@ -158,6 +170,18 @@ export function WorkbenchHud({
               title="Skrin Penuh Landskap"
             >
               <Maximize2 className="h-3.5 w-3.5 text-emerald-400" />
+            </button>
+            <button
+              onClick={onToggleNotes}
+              className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                notesOpen
+                  ? 'border-red-500/60 bg-red-500/20 text-red-100'
+                  : 'border-slate-700 bg-slate-800/90 text-slate-200 hover:bg-slate-700'
+              }`}
+              title="Buku Catatan Teknisi (N)"
+            >
+              <NotebookPen className="h-3.5 w-3.5 text-red-400" />
+              <span>Catatan{totalNoteCount > 0 ? ` (${totalNoteCount})` : ''}</span>
             </button>
             <button
               onClick={onOpenGuide}
@@ -252,7 +276,7 @@ export function WorkbenchHud({
         </div>
 
         {/* Digital Multimeter Live Panel (Bottom-Right when Tool 4 active) */}
-        <div className="ml-auto">
+        <div className={`ml-auto transition-transform ${notesOpen ? 'md:mr-[388px]' : ''}`}>
           {currentTool === 'multimeter' && (
             <MultimeterWidget
               mode={multimeterMode}
@@ -431,6 +455,17 @@ export function WorkbenchHud({
           </div>
         </div>
       )}
+
+      {/* DIGITAL TECHNICIAN NOTEBOOK DRAWER */}
+      <TechnicianNotesPanel
+        open={notesOpen}
+        deviceCase={deviceCase}
+        notebook={notebook}
+        selectedPart={selectedPart}
+        multimeterProbe={multimeterProbe}
+        onUpdateNotebook={onUpdateNotebook}
+        onClose={onToggleNotes}
+      />
     </div>
   );
 }

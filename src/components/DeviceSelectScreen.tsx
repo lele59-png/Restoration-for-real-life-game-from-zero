@@ -47,7 +47,7 @@ export function DeviceSelectScreen({
       <header className="safe-px flex items-center justify-between gap-3 border-b border-slate-800/90 py-2.5 max-w-7xl w-full mx-auto shrink-0">
         <div className="flex items-center gap-3 min-w-0">
           <div className="font-display text-base sm:text-lg font-bold tracking-wide text-slate-100 whitespace-nowrap shrink-0">
-            Bengkel Elektronika 3D
+            restoration from <span className="text-red-500">zer0</span>
           </div>
           <span className="hidden md:inline text-xs text-slate-400 truncate">
             Selesai {completedCount}/{DEVICE_LIST.length} · Total Servis {career.totalRepairs}

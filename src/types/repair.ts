@@ -143,3 +143,27 @@ export interface CareerProgress {
   completedDevices: Partial<Record<DeviceId, { completedAt: string; bestTimeSec: number; safetyMistakes: number }>>;
   totalRepairs: number;
 }
+
+export type PartNoteStatus = 'rusak' | 'cek' | 'diperbaiki';
+
+export interface FaultyPartNote {
+  id: string;
+  partName: string;
+  observation: string;
+  status: PartNoteStatus;
+  createdAt: string;
+}
+
+export interface RepairOrderNote {
+  id: string;
+  text: string;
+  done: boolean;
+}
+
+export interface DeviceTechnicianNotebook {
+  faultyParts: FaultyPartNote[];
+  repairSequence: RepairOrderNote[];
+  memo: string;
+  updatedAt: string;
+}
+

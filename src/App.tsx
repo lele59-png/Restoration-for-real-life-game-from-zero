@@ -11,6 +11,7 @@ import {
   CareerProgress,
   DEFAULT_REPAIR_SETTINGS,
   DeviceId,
+  DeviceTechnicianNotebook,
   MultimeterMode,
   MultimeterProbeState,
   PartSpec,
@@ -21,6 +22,26 @@ import {
 
 const SETTINGS_STORAGE_KEY = 'bengkel_elektronika_settings_v1';
 const CAREER_STORAGE_KEY = 'bengkel_elektronika_career_v1';
+const NOTES_STORAGE_KEY = 'rfz_technician_notes_v1';
+
+function createEmptyNotebook(): DeviceTechnicianNotebook {
+  return {
+    faultyParts: [],
+    repairSequence: [],
+    memo: '',
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+function loadAllNotebooks(): Partial<Record<DeviceId, DeviceTechnicianNotebook>> {
+  try {
+    const raw = localStorage.getItem(NOTES_STORAGE_KEY);
+    if (!raw) return {};
+    return JSON.parse(raw) as Partial<Record<DeviceId, DeviceTechnicianNotebook>>;
+  } catch {
+    return {};
+  }
+}
 
 function loadSettings(): RepairSettings {
   try {
@@ -84,9 +105,13 @@ export default function App() {
   const [activeDeviceId, setActiveDeviceId] = useState<DeviceId>('smartphone');
   const [settings, setSettings] = useState<RepairSettings>(() => loadSettings());
   const [career, setCareer] = useState<CareerProgress>(() => loadCareer());
+  const [notebooks, setNotebooks] = useState<Partial<Record<DeviceId, DeviceTechnicianNotebook>>>(() =>
+    loadAllNotebooks(),
+  );
 
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
+  const [notesOpen, setNotesOpen] = useState(false);
   const [powerTestOpen, setPowerTestOpen] = useState(false);
   const [dockCollapsed, setDockCollapsed] = useState(false);
   const [contextLost, setContextLost] = useState(false);
@@ -232,11 +257,21 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [inWorkbench]);
 
-  // Keyboard shortcuts in workbench (1-6 tools, H dock toggle, R reset camera)
+  // Keyboard shortcuts in workbench (1-6 tools, H dock toggle, R reset camera, N notebook)
   useEffect(() => {
     if (!inWorkbench) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (settingsOpen || guideOpen) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
       const toolMatch = TOOL_INFO.find((t) => t.key === e.key);
       if (toolMatch) {
         setCurrentTool(toolMatch.id);
@@ -245,6 +280,8 @@ export default function App() {
       }
       if (e.key === 'h' || e.key === 'H') {
         setDockCollapsed((c) => !c);
+      } else if (e.key === 'n' || e.key === 'N') {
+        setNotesOpen((n) => !n);
       } else if (e.key === 'r' || e.key === 'R') {
         engineRef.current?.setCameraPreset('overview');
       }
@@ -299,7 +336,23 @@ export default function App() {
     handleSelectDevice(activeDeviceId);
   }, [activeDeviceId, handleSelectDevice]);
 
+  const handleUpdateNotebook = useCallback(
+    (nextNotebook: DeviceTechnicianNotebook) => {
+      setNotebooks((prev) => {
+        const updated = { ...prev, [activeDeviceId]: nextNotebook };
+        try {
+          localStorage.setItem(NOTES_STORAGE_KEY, JSON.stringify(updated));
+        } catch {
+          // ignore storage quota
+        }
+        return updated;
+      });
+    },
+    [activeDeviceId],
+  );
+
   const activeDeviceCase = DEVICE_CASES[activeDeviceId];
+  const activeNotebook = notebooks[activeDeviceId] ?? createEmptyNotebook();
 
   return (
     <div className="relative h-dvh w-full overflow-hidden bg-[#0b0f17]">
@@ -335,17 +388,22 @@ export default function App() {
           telemetry={telemetry}
           settings={settings}
           contextLost={contextLost}
+          notesOpen={notesOpen}
+          notebook={activeNotebook}
           onSelectTool={handleSelectTool}
           onMultimeterModeChange={handleMultimeterModeChange}
           onExplodedChange={handleExplodedChange}
           onCameraPreset={handleCameraPreset}
           onRunPowerTest={handleRunPowerTest}
           onToggleDock={() => setDockCollapsed((c) => !c)}
+          onToggleNotes={() => setNotesOpen((n) => !n)}
+          onUpdateNotebook={handleUpdateNotebook}
           onOpenSettings={() => setSettingsOpen(true)}
           onOpenGuide={() => setGuideOpen(true)}
           onEnterFullscreenLandscape={handleEnterFullscreenLandscape}
           onBackToMenu={() => {
             setPowerTestOpen(false);
+            setNotesOpen(false);
             setInWorkbench(false);
           }}
           onRestartDevice={handleRestartDevice}
