@@ -19,7 +19,7 @@ jobs:
     env:
       APP_VERSION_CODE: ${{ github.run_number }}
       APP_VERSION_NAME: "1.0.${{ github.run_number }}"
-      APK_NAME: "Tokyo-Zer0-drift-1.0.${{ github.run_number }}.apk"
+      APK_NAME: "Restoration-for-real-life-game-from-zero-1.0.${{ github.run_number }}.apk"
 
     steps:
       - name: Checkout
@@ -57,8 +57,8 @@ jobs:
             cp -r android-res/* android/app/src/main/res/
           fi
           if [ -f android/app/src/main/res/values/strings.xml ]; then
-            sed -i -E 's|<string name="app_name">[^<]*</string>|<string name="app_name">Tokyo Zer0 drift</string>|' android/app/src/main/res/values/strings.xml
-            sed -i -E 's|<string name="title_activity_main">[^<]*</string>|<string name="title_activity_main">Tokyo Zer0 drift</string>|' android/app/src/main/res/values/strings.xml
+            sed -i -E 's|<string name="app_name">[^<]*</string>|<string name="app_name">Restoration for Real Life Game from Zero</string>|' android/app/src/main/res/values/strings.xml
+            sed -i -E 's|<string name="title_activity_main">[^<]*</string>|<string name="title_activity_main">Restoration for Real Life Game from Zero</string>|' android/app/src/main/res/values/strings.xml
           fi
 
       - name: Set versionCode & versionName
@@ -108,7 +108,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ env.APP_VERSION_NAME }}
-          name: Tokyo Zer0 drift ${{ env.APP_VERSION_NAME }}
+          name: Restoration for Real Life Game from Zero ${{ env.APP_VERSION_NAME }}
           files: ${{ env.APK_NAME }}
           make_latest: true
           body: |
