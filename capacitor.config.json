@@ -1,0 +1,8 @@
+{
+  "appId": "com.zer0.toujedrift",
+  "appName": "Tokyo Zer0 drift",
+  "webDir": "dist",
+  "android": {
+    "backgroundColor": "#080a0f"
+  }
+}

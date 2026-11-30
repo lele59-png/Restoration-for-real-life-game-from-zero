@@ -1,0 +1,116 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-apk
+  cancel-in-progress: true
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      APP_VERSION_CODE: ${{ github.run_number }}
+      APP_VERSION_NAME: "1.0.${{ github.run_number }}"
+      APK_NAME: "Tokyo-Zer0-drift-1.0.${{ github.run_number }}.apk"
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Setup JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Install dependencies
+        run: bun install
+
+      - name: Build web app
+        run: bun run build
+
+      - name: Create Android project (hanya jika belum ada)
+        run: |
+          if [ ! -d android ]; then
+            bunx cap add android
+          fi
+
+      - name: Sync web assets ke Android
+        run: bunx cap sync android
+
+      - name: Pasang ikon & nama APK rasmi
+        run: |
+          if [ -d android-res ]; then
+            cp -r android-res/* android/app/src/main/res/
+          fi
+          if [ -f android/app/src/main/res/values/strings.xml ]; then
+            sed -i -E 's|<string name="app_name">[^<]*</string>|<string name="app_name">Tokyo Zer0 drift</string>|' android/app/src/main/res/values/strings.xml
+            sed -i -E 's|<string name="title_activity_main">[^<]*</string>|<string name="title_activity_main">Tokyo Zer0 drift</string>|' android/app/src/main/res/values/strings.xml
+          fi
+
+      - name: Set versionCode & versionName
+        run: |
+          sed -i -E "s/versionCode [0-9]+/versionCode $APP_VERSION_CODE/" android/app/build.gradle
+          sed -i -E "s/versionName \"[^\"]*\"/versionName \"$APP_VERSION_NAME\"/" android/app/build.gradle
+          grep -E "versionCode|versionName" android/app/build.gradle
+
+      - name: Build APK (unsigned)
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
+
+      - name: Sign APK
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          STORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          echo "Guna build-tools: $BT"
+          OUT=android/app/build/outputs/apk/release
+          UNSIGNED=$(ls "$OUT"/*-unsigned.apk | head -1)
+
+          echo "$KEYSTORE_B64" | base64 -d > release.jks
+          "$BT/zipalign" -f -p 4 "$UNSIGNED" aligned.apk
+          "$BT/apksigner" sign \
+            --ks release.jks \
+            --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass env:STORE_PASS \
+            --key-pass env:KEY_PASS \
+            --out "$APK_NAME" \
+            aligned.apk
+
+          rm -f release.jks aligned.apk
+          ls -l "$APK_NAME"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.APK_NAME }}
+          path: ${{ env.APK_NAME }}
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ env.APP_VERSION_NAME }}
+          name: Tokyo Zer0 drift ${{ env.APP_VERSION_NAME }}
+          files: ${{ env.APK_NAME }}
+          make_latest: true
+          body: |
+            Build #${{ github.run_number }} dari commit ${{ github.sha }}.
+            Untuk kemas kini, pasang APK ini terus atas versi lama (tak perlu uninstall).

@@ -1,0 +1,6 @@
+{
+  "name": "Touge Drift Jepun 3D",
+  "description": "Permainan drift kereta 3D berlatarkan laluan gunung Touge di Jepun dengan kereta ikonik JDM.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
