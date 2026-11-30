@@ -42,6 +42,60 @@ export const DEFAULT_REPAIR_SETTINGS: RepairSettings = {
   soundEnabled: true,
 };
 
+export type RepairDifficulty = 'easy' | 'normal' | 'hard';
+
+export interface DifficultyProfile {
+  id: RepairDifficulty;
+  name: string;
+  badge: string;
+  tagline: string;
+  maxMistakes: number;
+  showTargetHighlights: boolean;
+  multiFaultDiagnostics: boolean;
+  strictSafetyMode: 'forgiving' | 'standard' | 'strict';
+  faultSummary: string;
+  safetySummary: string;
+}
+
+export const DIFFICULTY_PROFILES: Record<RepairDifficulty, DifficultyProfile> = {
+  easy: {
+    id: 'easy',
+    name: 'Mudah (Easy)',
+    badge: 'Pemula',
+    tagline: 'Latihan terpandu dengan toleransi kesalahan tinggi dan amaran lembut.',
+    maxMistakes: 8,
+    showTargetHighlights: true,
+    multiFaultDiagnostics: false,
+    strictSafetyMode: 'forgiving',
+    faultSummary: 'Kerusakan tunggal standar dengan panduan komponen yang disorot biru.',
+    safetySummary: 'Batas 8 kesalahan; salah pilih komponen multimeter/inspeksi tidak langsung dihukum.',
+  },
+  normal: {
+    id: 'normal',
+    name: 'Normal',
+    badge: 'Standar',
+    tagline: 'Simulasi bengkel nyata seimbang dengan prosedur K3 lengkap.',
+    maxMistakes: 5,
+    showTargetHighlights: true,
+    multiFaultDiagnostics: false,
+    strictSafetyMode: 'standard',
+    faultSummary: 'Pola kerusakan standar bengkel dengan pembacaan multimeter & termal nyata.',
+    safetySummary: 'Batas 5 kesalahan; pelanggaran putus baterai / discharge 400V langsung dihitung.',
+  },
+  hard: {
+    id: 'hard',
+    name: 'Sulit (Hard)',
+    badge: 'Ahli K3',
+    tagline: 'Kerusakan multi-komponen, panas ekstrem, tanpa sorotan target, & K3 ketat.',
+    maxMistakes: 3,
+    showTargetHighlights: false,
+    multiFaultDiagnostics: true,
+    strictSafetyMode: 'strict',
+    faultSummary: 'Diagnosa multi-komponen (cek jalur primer & sekunder) + hotspot termal lebih tinggi.',
+    safetySummary: 'Batas 3 kesalahan; tanpa sorotan target biru, wajib ESD, & larangan sentuh sebelum casing dibuka.',
+  },
+};
+
 export interface MultimeterReading {
   display: string;
   unit: string;
@@ -79,6 +133,7 @@ export type StepActionKind =
   | 'safety_esd'
   | 'safety_discharge'
   | 'disconnect_battery'
+  | 'reconnect_battery'
   | 'unscrew'
   | 'remove_cover'
   | 'measure_multimeter'
@@ -154,6 +209,19 @@ export interface ThermalProbeState {
   timestamp: number;
 }
 
+export interface DevicePowerState {
+  deviceId: DeviceId;
+  chargePercent: number;
+  voltageDisplay: string;
+  sourceLabel: string;
+  powerRole: 'battery' | 'capacitor_hv';
+  isConnected: boolean;
+  isCritical: boolean;
+  severity: 'critical' | 'warning' | 'isolated' | 'healthy';
+  statusLabel: string;
+  warningMessage: string | null;
+}
+
 export interface CareerProgress {
   completedDevices: Partial<Record<DeviceId, { completedAt: string; bestTimeSec: number; safetyMistakes: number }>>;
   totalRepairs: number;
@@ -180,5 +248,121 @@ export interface DeviceTechnicianNotebook {
   repairSequence: RepairOrderNote[];
   memo: string;
   updatedAt: string;
+}
+
+export interface RepairHint {
+  stepIndex: number;
+  stepTitle: string;
+  level: 'subtle' | 'detailed';
+  suggestion: string;
+  detailNote?: string;
+  focusCategory?: string;
+  suggestedTool?: ToolId;
+  suggestedMultimeterMode?: MultimeterMode;
+  targetPartId?: string | null;
+  timestamp: number;
+}
+
+export type JournalMilestoneKind =
+  | 'session_start'
+  | 'safety_secured'
+  | 'teardown'
+  | 'diagnosis'
+  | 'repair_action'
+  | 'reassembly'
+  | 'power_test_pass'
+  | 'power_test_fail'
+  | 'manual_snapshot';
+
+export interface RepairJournalMilestoneEvent {
+  stepIndex: number;
+  stepTitle: string;
+  milestoneKind: JournalMilestoneKind;
+  summary: string;
+  toolLabel: string;
+  screenshotDataUrl: string | null;
+  timestamp: string;
+}
+
+export interface RepairJournalEntry extends RepairJournalMilestoneEvent {
+  id: string;
+  elapsedSec: number;
+}
+
+export interface RepairJournalSession {
+  id: string;
+  deviceId: DeviceId;
+  deviceName: string;
+  difficulty: RepairDifficulty;
+  startedAt: string;
+  completedAt: string | null;
+  outcome: 'in_progress' | 'completed' | 'failed';
+  safetyMistakes: number;
+  mistakeCount: number;
+  entries: RepairJournalEntry[];
+}
+
+export type SparePartCategory =
+  | 'Kapasitor & Fuse'
+  | 'Resistor & SMD'
+  | 'Baterai & Display'
+  | 'Termal & Solder';
+
+export type SparePartId =
+  | 'part_lipo_battery'
+  | 'part_led_strip'
+  | 'part_elco_cap'
+  | 'part_hv_cap'
+  | 'part_glass_fuse'
+  | 'part_resistor_ceramic'
+  | 'part_resistor_smd'
+  | 'part_thermal_paste'
+  | 'part_ipa_cleaner'
+  | 'part_solder_flux';
+
+export interface SparePartCatalogItem {
+  id: SparePartId;
+  sku: string;
+  name: string;
+  category: SparePartCategory;
+  specs: string;
+  unitPrice: number;
+  bulkQty: number;
+  bulkPrice: number;
+  defaultStock: number;
+  defaultMinStock: number;
+  compatibleDevices: DeviceId[];
+  usageSummary: string;
+}
+
+export interface SparePartStockEntry {
+  quantity: number;
+  minThreshold: number;
+  totalUsed: number;
+}
+
+export interface SparePartTransaction {
+  id: string;
+  kind: 'purchase' | 'consume' | 'reward' | 'grant' | 'adjust';
+  title: string;
+  detail: string;
+  amountDelta: number;
+  stockDelta?: { partId: SparePartId; qty: number };
+  timestamp: string;
+}
+
+export interface SparePartsInventoryState {
+  balance: number;
+  stock: Record<SparePartId, SparePartStockEntry>;
+  transactions: SparePartTransaction[];
+}
+
+export interface ServicePayoutSummary {
+  deviceId: DeviceId;
+  basePay: number;
+  difficultyMultiplier: number;
+  safetyBonus: number;
+  totalEarned: number;
+  newBalance: number;
 }
 

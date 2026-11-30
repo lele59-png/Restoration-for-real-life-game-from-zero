@@ -4,16 +4,25 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
   CameraPreset,
   DeviceId,
+  DevicePowerState,
+  DIFFICULTY_PROFILES,
+  JournalMilestoneKind,
   MultimeterMode,
   MultimeterProbeState,
   PartSpec,
   PerformanceTelemetry,
+  RepairDifficulty,
+  RepairHint,
+  RepairJournalMilestoneEvent,
   RepairSettings,
+  RepairStep,
+  SparePartId,
+  StepActionKind,
   ThermalPalette,
   ThermalProbeState,
   ToolId,
 } from '../types/repair';
-import { DEVICE_CASES } from '../data/devices';
+import { DEVICE_CASES, TOOL_INFO } from '../data/devices';
 import { buildDeviceModel, BuiltDeviceAssembly } from './deviceModels';
 import { createESDMatTexture } from './textures';
 import { RepairParticleSystem } from './particles';
@@ -39,11 +48,25 @@ export interface EngineCallbacks {
   onPartSelected: (part: PartSpec | null) => void;
   onMultimeterProbe: (probe: MultimeterProbeState) => void;
   onThermalProbe: (probe: ThermalProbeState) => void;
+  onPowerStateChange: (power: DevicePowerState) => void;
   onStepCompleted: (nextStepIndex: number) => void;
   onFeedbackToast: (tone: 'info' | 'success' | 'warning' | 'danger', message: string) => void;
   onMistake: (count: number, reason: string) => void;
   onRepairFailed: (reason: string) => void;
   onPowerTestComplete: () => void;
+  onJournalMilestone: (event: RepairJournalMilestoneEvent) => void;
+  onConsumeSparePart?: (req: {
+    deviceId: DeviceId;
+    stepId: string;
+    actionKind: StepActionKind;
+    targetPartId: string;
+  }) => {
+    ok: boolean;
+    sparePartId: SparePartId | null;
+    sparePartName?: string;
+    unitPrice?: number;
+  };
+  onSparePartShortage?: (partId: SparePartId, partName: string, unitPrice: number) => void;
   onContextLost: (lost: boolean) => void;
 }
 
@@ -66,6 +89,7 @@ export class RepairSceneEngine {
   private isSoftwareGl = false;
   private gpuName = 'WebGL2 GPU';
   private settings: RepairSettings;
+  private difficulty: RepairDifficulty = 'normal';
 
   private deviceId: DeviceId = 'smartphone';
   private assembly: BuiltDeviceAssembly | null = null;
@@ -85,8 +109,9 @@ export class RepairSceneEngine {
   private poweredOn = false;
   private safetyMistakes = 0;
   private mistakeCount = 0;
-  private readonly maxMistakes = 5;
+  private maxMistakes = 5;
   private repairFailed = false;
+  private paidConsumableSteps = new Set<string>();
 
   // Thermal Camera state
   private thermalPalette: ThermalPalette = 'ironbow';
@@ -98,6 +123,13 @@ export class RepairSceneEngine {
 
   private hoveredPartId: string | null = null;
   private selectedPartId: string | null = null;
+  private hintPulsePartId: string | null = null;
+  private hintPulseUntilTs = 0;
+
+  // Journal screenshot capture & session token
+  private screenshotCanvas: HTMLCanvasElement | null = null;
+  private journalSessionToken = 0;
+  private journalTimers: number[] = [];
 
   // Camera transition state
   private camTransitionActive = false;
@@ -120,16 +152,19 @@ export class RepairSceneEngine {
     container: HTMLElement,
     initialDevice: DeviceId,
     initialSettings: RepairSettings,
+    initialDifficulty: RepairDifficulty,
     callbacks: EngineCallbacks,
   ) {
     this.container = container;
     this.deviceId = initialDevice;
     this.settings = { ...initialSettings };
+    this.difficulty = initialDifficulty;
+    this.maxMistakes = DIFFICULTY_PROFILES[initialDifficulty].maxMistakes;
     this.callbacks = callbacks;
 
     this.detectSoftwareGl();
     this.initScene();
-    this.loadDevice(initialDevice);
+    this.loadDevice(initialDevice, initialDifficulty);
     this.applySettings(this.settings);
     this.bindEvents();
     this.startLoop();
@@ -282,7 +317,7 @@ export class RepairSceneEngine {
     }
   }
 
-  public loadDevice(deviceId: DeviceId): void {
+  public loadDevice(deviceId: DeviceId, nextDifficulty?: RepairDifficulty): void {
     this.setThermalViewActive(false);
     this.disposeThermalMaterials();
 
@@ -291,6 +326,11 @@ export class RepairSceneEngine {
       this.assembly.dispose();
       this.assembly = null;
     }
+
+    if (nextDifficulty) {
+      this.difficulty = nextDifficulty;
+    }
+    this.maxMistakes = DIFFICULTY_PROFILES[this.difficulty].maxMistakes;
 
     this.deviceId = deviceId;
     this.currentStepIndex = 0;
@@ -304,13 +344,24 @@ export class RepairSceneEngine {
     this.mistakeCount = 0;
     this.repairFailed = false;
     this.completedSubTargets.clear();
+    this.paidConsumableSteps.clear();
     this.hoveredPartId = null;
     this.selectedPartId = null;
+    this.hintPulsePartId = null;
+    this.hintPulseUntilTs = 0;
     this.explodedTarget = 0;
     this.explodedCurrent = 0;
     this.currentTool = 'inspect';
     this.toolRig.setTool('inspect');
+    this.syncToolRigSubMode();
     this.toolRig.setHoverPoint(null);
+    repairAudio.setActiveToolLoop('inspect');
+    repairAudio.setToolHoverActive(false, null);
+    repairAudio.setPoweredFanActive(false, deviceId);
+
+    this.clearJournalTimers();
+    this.journalSessionToken++;
+    const deviceCase = DEVICE_CASES[deviceId];
 
     const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
     this.assembly = buildDeviceModel(deviceId, maxAniso, this.isSoftwareGl);
@@ -322,6 +373,16 @@ export class RepairSceneEngine {
     this.callbacks.onPartHover(null);
     this.callbacks.onMistake(0, '');
     this.callbacks.onStepCompleted(0);
+    this.emitPowerState();
+
+    this.scheduleJournalMilestone(
+      'session_start',
+      0,
+      'Pemeriksaan Awal Perangkat',
+      deviceCase.realLifeSymptom,
+      'Inspeksi',
+      160,
+    );
   }
 
   public applySettings(next: RepairSettings): void {
@@ -362,9 +423,21 @@ export class RepairSceneEngine {
   }
 
   public setTool(tool: ToolId): void {
+    const changed = this.currentTool !== tool;
     this.currentTool = tool;
     this.toolRig.setTool(tool);
+    this.syncToolRigSubMode();
     this.setThermalViewActive(tool === 'thermal_cam');
+    repairAudio.unlock();
+    if (changed) {
+      repairAudio.playToolSelect(tool);
+    }
+    repairAudio.setActiveToolLoop(tool);
+  }
+
+  private syncToolRigSubMode(): void {
+    const step = DEVICE_CASES[this.deviceId]?.steps[this.currentStepIndex];
+    this.toolRig.setThermalSubMode(step?.actionKind === 'apply_thermal' ? 'paste' : 'clean');
   }
 
   public setThermalPalette(palette: ThermalPalette): void {
@@ -380,6 +453,10 @@ export class RepairSceneEngine {
   }
 
   public setMultimeterMode(mode: MultimeterMode): void {
+    if (this.multimeterMode !== mode) {
+      repairAudio.unlock();
+      repairAudio.playMultimeterDialClick();
+    }
     this.multimeterMode = mode;
   }
 
@@ -410,6 +487,261 @@ export class RepairSceneEngine {
     return this.safetyMistakes;
   }
 
+  public requestHint(level: 'subtle' | 'detailed' = 'subtle'): RepairHint {
+    repairAudio.unlock();
+    repairAudio.playHintChime();
+
+    const deviceCase = DEVICE_CASES[this.deviceId];
+    const step = deviceCase.steps[this.currentStepIndex];
+
+    if (this.repairFailed) {
+      return {
+        stepIndex: this.currentStepIndex,
+        stepTitle: 'Perbaikan Terhenti',
+        level,
+        suggestion:
+          'Komponen mengalami litar pintas. Mulai ulang servis pada perangkat ini dan prioritaskan langkah K3 sejak awal.',
+        timestamp: Date.now(),
+      };
+    }
+
+    if (!step) {
+      this.hintPulsePartId = null;
+      this.hintPulseUntilTs = 0;
+      return {
+        stepIndex: this.currentStepIndex,
+        stepTitle: 'Perbaikan Selesai',
+        level,
+        suggestion:
+          'Seluruh rangkaian perbaikan untuk perangkat ini sudah tuntas. Anda bebas memeriksa komponen atau mencoba perangkat lain.',
+        timestamp: Date.now(),
+      };
+    }
+
+    const effectiveTargets = this.getEffectiveStepTargets(step);
+    const remainingTargets = effectiveTargets.filter((id) => !this.completedSubTargets.has(id));
+    const nextTargetId = remainingTargets[0] ?? effectiveTargets[0] ?? null;
+    const nextPart = nextTargetId ? deviceCase.parts[nextTargetId] ?? null : null;
+
+    if (nextTargetId && step.actionKind !== 'power_test') {
+      this.hintPulsePartId = nextTargetId;
+      this.hintPulseUntilTs = performance.now() + 4500;
+    } else {
+      this.hintPulsePartId = null;
+      this.hintPulseUntilTs = 0;
+    }
+
+    const requiredToolMeta = TOOL_INFO.find((t) => t.id === step.requiredTool);
+    const toolLabel = requiredToolMeta
+      ? `${requiredToolMeta.shortName} (${requiredToolMeta.key})`
+      : step.requiredTool;
+    const modeLabels: Record<MultimeterMode, string> = {
+      dc_volts: 'DC Volts (V⎓)',
+      resistance: 'Resistance (Ω)',
+      continuity: 'Continuity / Buzzer (🔊)',
+      capacitance: 'Capacitance (µF)',
+    };
+
+    const layerNote =
+      nextPart && !nextPart.isScrew && !nextPart.isCover && this.explodedCurrent < 0.12
+        ? 'Geser slider "Lapisan 3D" jika komponen tertutup lapisan atas.'
+        : undefined;
+
+    // 1. Power test step
+    if (step.actionKind === 'power_test') {
+      return {
+        stepIndex: this.currentStepIndex,
+        stepTitle: step.title,
+        level,
+        suggestion:
+          level === 'subtle'
+            ? 'Semua perbaikan internal dan penutupan casing sudah beres — saatnya memverifikasi suplai daya dan fungsi sistem dari dock bawah.'
+            : 'Tekan tombol hijau "Uji Nyala" di pojok kanan bawah dock untuk menjalankan verifikasi akhir.',
+        detailNote: step.realLifeTip,
+        focusCategory: nextPart?.category,
+        suggestedTool: step.requiredTool,
+        targetPartId: null,
+        timestamp: Date.now(),
+      };
+    }
+
+    // 2. Hard-mode safety prerequisites check
+    if (
+      this.difficulty === 'hard' &&
+      !this.isDeviceCoverRemoved() &&
+      step.actionKind !== 'unscrew' &&
+      step.actionKind !== 'remove_cover' &&
+      step.actionKind !== 'safety_esd' &&
+      step.actionKind !== 'reinstall_cover' &&
+      step.actionKind !== 'fasten_screws' &&
+      step.actionKind !== 'reconnect_battery'
+    ) {
+      return {
+        stepIndex: this.currentStepIndex,
+        stepTitle: step.title,
+        level,
+        suggestion:
+          level === 'subtle'
+            ? 'Sebelum menyentuh komponen dalam di mode Sulit, pastikan seluruh sekrup dan penutup casing luar sudah dibuka lebih dulu.'
+            : `Buka pengunci casing dan angkat penutup menggunakan ${toolLabel}.`,
+        focusCategory: 'Casing & Sekrup',
+        suggestedTool: step.requiredTool,
+        targetPartId: nextTargetId,
+        timestamp: Date.now(),
+      };
+    }
+
+    if (
+      this.difficulty === 'hard' &&
+      !this.esdProtected &&
+      step.actionKind !== 'unscrew' &&
+      step.actionKind !== 'remove_cover' &&
+      step.actionKind !== 'safety_esd' &&
+      step.actionKind !== 'disconnect_battery' &&
+      step.actionKind !== 'safety_discharge' &&
+      step.actionKind !== 'reconnect_battery' &&
+      step.actionKind !== 'reinstall_cover' &&
+      step.actionKind !== 'fasten_screws'
+    ) {
+      return {
+        stepIndex: this.currentStepIndex,
+        stepTitle: step.title,
+        level,
+        suggestion:
+          level === 'subtle'
+            ? 'Di mode Sulit, jangan sentuh PCB/IC sebelum tubuh terlindungi dari muatan elektrostatik.'
+            : 'Aktifkan gelang ESD terlebih dahulu memakai Safety K3 (3) pada bodi/casing sebelum menyentuh PCB.',
+        focusCategory: 'Keselamatan & Daya',
+        suggestedTool: 'safety',
+        targetPartId: nextTargetId,
+        timestamp: Date.now(),
+      };
+    }
+
+    // 3. Wrong tool currently selected
+    if (this.currentTool !== step.requiredTool) {
+      const actionRationales: Record<string, string> = {
+        safety_esd:
+          'Langkah logis pertama adalah mengamankan PCB sensitif dari listrik statis sebelum pembongkaran dimulai.',
+        safety_discharge:
+          'Masih ada muatan tegangan sisa di kapasitor daya — amankan dulu sebelum menyentuh atau mengukur komponen lain.',
+        disconnect_battery:
+          'Prioritas utama setelah casing terbuka adalah memutus jalur daya baterai agar motherboard tidak mengalami korsleting.',
+        unscrew:
+          'Lepaskan pengunci mekanis casing secara berurutan agar penutup tidak tertekuk saat diangkat.',
+        remove_cover:
+          'Angkat lapisan penutup atau rakitan pelindung yang menghalangi akses ke bagian dalam perangkat.',
+        measure_multimeter:
+          'Sebelum mengganti komponen, verifikasi terlebih dahulu kondisi elektriknya memakai alat ukur.',
+        clean_thermal:
+          'Area target tampak teroksidasi atau tertutup kerak/debu lama — bersihkan dulu dengan cairan pembersih elektronik.',
+        apply_thermal:
+          'Permukaan die prosesor sudah bersih; oleskan pasta termal baru sebelum memasang kembali pendingin.',
+        desolder_replace:
+          'Hasil diagnosa menunjukkan komponen rusak secara permanen dan perlu dilepas serta diganti dengan solder.',
+        reflow_solder:
+          'Sambungan timah pada kaki komponen kritis mengalami retak halus — panaskan ulang dengan flux agar solid.',
+        reconnect_battery:
+          'Semua perbaikan board selesai — sambungkan kembali konektor daya baterai dengan spudger sebelum menutup casing.',
+        reinstall_cover:
+          'Pekerjaan internal telah selesai — posisikan kembali pelindung fisik atau rakitan pendingin ke dudukan chassis.',
+        fasten_screws:
+          'Penutup casing sudah duduk pas — kencangkan seluruh sekrup pengunci secara merata sebelum uji daya.',
+      };
+
+      const subtleLine =
+        actionRationales[step.actionKind] ??
+        'Pertimbangkan untuk mengganti ke alat yang sesuai untuk langkah ini.';
+      const categoryClue = nextPart
+        ? ` Fokus di area ${nextPart.category}.`
+        : '';
+
+      return {
+        stepIndex: this.currentStepIndex,
+        stepTitle: step.title,
+        level,
+        suggestion:
+          level === 'subtle'
+            ? `${subtleLine}${categoryClue}`
+            : `Pilih alat ${toolLabel}${
+                step.requiredMultimeterMode
+                  ? ` pada mode ${modeLabels[step.requiredMultimeterMode]}`
+                  : ''
+              }, lalu klik ${nextPart?.name ?? 'komponen target'}.`,
+        detailNote:
+          level === 'detailed'
+            ? step.realLifeTip
+            : layerNote ?? 'Perhatikan komponen yang berdenyut halus pada model 3D.',
+        focusCategory: nextPart?.category,
+        suggestedTool: step.requiredTool,
+        suggestedMultimeterMode: step.requiredMultimeterMode,
+        targetPartId: nextTargetId,
+        timestamp: Date.now(),
+      };
+    }
+
+    // 4. Right tool is multimeter, check dial selector mode
+    if (
+      step.actionKind === 'measure_multimeter' &&
+      step.requiredMultimeterMode &&
+      this.multimeterMode !== step.requiredMultimeterMode
+    ) {
+      const modeReasons: Record<MultimeterMode, string> = {
+        dc_volts: 'mengukur ada tidaknya tegangan suplai DC (Volt)',
+        resistance: 'membaca nilai hambatan kumparan atau jalur resistor (Ohm)',
+        continuity: 'memastikan jalur atau sekring tersambung utuh atau putus (Buzzer)',
+        capacitance: 'menilai apakah kapasitas riil elco masih sesuai rating (µF)',
+      };
+
+      return {
+        stepIndex: this.currentStepIndex,
+        stepTitle: step.title,
+        level,
+        suggestion:
+          level === 'subtle'
+            ? `Multimeter sudah di tangan, tetapi selektor dial belum cocok untuk ${modeReasons[step.requiredMultimeterMode]}.`
+            : `Putar selektor Multimeter ke mode ${modeLabels[step.requiredMultimeterMode]}, lalu ukur ${nextPart?.name ?? 'komponen target'}.`,
+        detailNote: level === 'detailed' ? step.realLifeTip : layerNote,
+        focusCategory: nextPart?.category,
+        suggestedTool: 'multimeter',
+        suggestedMultimeterMode: step.requiredMultimeterMode,
+        targetPartId: nextTargetId,
+        timestamp: Date.now(),
+      };
+    }
+
+    // 5. Right tool (& multimeter mode) is already active — guide toward the next remaining component
+    const remainingCount = remainingTargets.length;
+    const multiNote =
+      remainingCount > 1
+        ? ` Masih ada ${remainingCount} bagian untuk diperiksa di langkah ini.`
+        : '';
+    const symptomClue = nextPart?.faultSymptom
+      ? ` Ciri khasnya: ${nextPart.faultSymptom}`
+      : nextPart?.functionDesc
+        ? ` Perannya: ${nextPart.functionDesc}`
+        : '';
+
+    return {
+      stepIndex: this.currentStepIndex,
+      stepTitle: step.title,
+      level,
+      suggestion:
+        level === 'subtle'
+          ? `Alat sudah tepat! Periksa bagian kategori ${nextPart?.category ?? 'target'} yang kini berdenyut halus di papan 3D.${multiNote}`
+          : `Klik "${nextPart?.name ?? 'komponen target'}" menggunakan ${toolLabel}.${symptomClue}`,
+      detailNote:
+        level === 'detailed'
+          ? step.realLifeTip
+          : layerNote ?? (nextPart?.faultSymptom ? `Gejala visual: ${nextPart.faultSymptom}` : undefined),
+      focusCategory: nextPart?.category,
+      suggestedTool: step.requiredTool,
+      suggestedMultimeterMode: step.requiredMultimeterMode,
+      targetPartId: nextTargetId,
+      timestamp: Date.now(),
+    };
+  }
+
   public runPowerTest(): void {
     if (this.repairFailed) return;
     const deviceCase = DEVICE_CASES[this.deviceId];
@@ -434,10 +766,124 @@ export class RepairSceneEngine {
     });
 
     repairAudio.playPowerOnChime();
+    repairAudio.setPoweredFanActive(true, this.deviceId);
+    const completedStepIndex = this.currentStepIndex;
     this.currentStepIndex++;
     this.refreshThermalSnapshot();
+    this.emitPowerState();
     this.callbacks.onStepCompleted(this.currentStepIndex);
     this.callbacks.onPowerTestComplete();
+
+    this.scheduleJournalMilestone(
+      'power_test_pass',
+      completedStepIndex,
+      currentStep.title,
+      deviceCase.powerTestResult.summary,
+      'Uji Nyala',
+      260,
+    );
+  }
+
+  public captureThumbnail(): string | null {
+    if (this.disposed || !this.renderer || !this.scene || !this.camera) return null;
+    try {
+      this.renderer.render(this.scene, this.camera);
+      const src = this.renderer.domElement;
+      if (!src.width || !src.height) return null;
+
+      if (!this.screenshotCanvas) {
+        this.screenshotCanvas = document.createElement('canvas');
+        this.screenshotCanvas.width = 420;
+        this.screenshotCanvas.height = 236;
+      }
+
+      const dst = this.screenshotCanvas;
+      const ctx = dst.getContext('2d');
+      if (!ctx) return null;
+
+      // Center-crop / cover into crisp 16:9 thumbnail
+      const targetW = dst.width;
+      const targetH = dst.height;
+      const srcAspect = src.width / src.height;
+      const dstAspect = targetW / targetH;
+      let sx = 0;
+      let sy = 0;
+      let sw = src.width;
+      let sh = src.height;
+
+      if (srcAspect > dstAspect) {
+        sw = Math.round(src.height * dstAspect);
+        sx = Math.round((src.width - sw) / 2);
+      } else {
+        sh = Math.round(src.width / dstAspect);
+        sy = Math.round((src.height - sh) / 2);
+      }
+
+      ctx.fillStyle = '#0b0f17';
+      ctx.fillRect(0, 0, targetW, targetH);
+      ctx.drawImage(src, sx, sy, sw, sh, 0, 0, targetW, targetH);
+      return dst.toDataURL('image/jpeg', 0.74);
+    } catch {
+      return null;
+    }
+  }
+
+  public captureManualSnapshot(): void {
+    repairAudio.unlock();
+    repairAudio.playThermalShutter();
+    const deviceCase = DEVICE_CASES[this.deviceId];
+    const step = deviceCase.steps[this.currentStepIndex];
+    const toolMeta = TOOL_INFO.find((t) => t.id === this.currentTool);
+    const selected = this.selectedPartId ? deviceCase.parts[this.selectedPartId] : null;
+    const stepTitle = step ? `Snapshot · ${step.title}` : 'Snapshot · Inspeksi Akhir';
+    const summary = selected
+      ? `Dokumentasi visual komponen ${selected.name}.`
+      : `Foto meja servis 3D pada langkah ${Math.min(this.currentStepIndex + 1, deviceCase.steps.length)}/${deviceCase.steps.length}.`;
+
+    this.scheduleJournalMilestone(
+      'manual_snapshot',
+      this.currentStepIndex,
+      stepTitle,
+      summary,
+      toolMeta?.shortName ?? 'Kamera',
+      0,
+    );
+  }
+
+  private clearJournalTimers(): void {
+    this.journalTimers.forEach((id) => window.clearTimeout(id));
+    this.journalTimers = [];
+  }
+
+  private scheduleJournalMilestone(
+    milestoneKind: JournalMilestoneKind,
+    stepIndex: number,
+    stepTitle: string,
+    summary: string,
+    toolLabel: string,
+    delayMs = 0,
+  ): void {
+    const token = this.journalSessionToken;
+    const emit = () => {
+      if (this.disposed || token !== this.journalSessionToken) return;
+      const screenshotDataUrl = this.captureThumbnail();
+      this.callbacks.onJournalMilestone({
+        stepIndex,
+        stepTitle,
+        milestoneKind,
+        summary,
+        toolLabel,
+        screenshotDataUrl,
+        timestamp: new Date().toISOString(),
+      });
+    };
+
+    if (delayMs <= 0) {
+      emit();
+      return;
+    }
+    const timerId = window.setTimeout(emit, delayMs);
+    this.journalTimers.push(timerId);
   }
 
   private bindEvents(): void {
@@ -449,7 +895,14 @@ export class RepairSceneEngine {
     dom.addEventListener('webglcontextlost', this.onContextLost);
     dom.addEventListener('webglcontextrestored', this.onContextRestored);
     window.addEventListener('resize', this.onResize);
+    window.addEventListener('orientationchange', this.onDelayedResize);
+    document.addEventListener('fullscreenchange', this.onDelayedResize);
   }
+
+  private onDelayedResize = (): void => {
+    this.onResize();
+    window.setTimeout(this.onResize, 120);
+  };
 
   private onContextLost = (e: Event): void => {
     e.preventDefault();
@@ -489,6 +942,7 @@ export class RepairSceneEngine {
   }
 
   private onPointerDown = (e: PointerEvent): void => {
+    repairAudio.unlock();
     this.pointerDownX = e.clientX;
     this.pointerDownY = e.clientY;
   };
@@ -501,11 +955,12 @@ export class RepairSceneEngine {
     const hit = this.pickPart(e);
     this.toolRig.setHoverPoint(hit ? hit.point : null);
     const nextHover = hit ? hit.partId : null;
+    const hoverSpec = nextHover ? DEVICE_CASES[this.deviceId].parts[nextHover] ?? null : null;
+    repairAudio.setToolHoverActive(Boolean(hit), hoverSpec?.category ?? null);
     if (nextHover !== this.hoveredPartId) {
       this.hoveredPartId = nextHover;
       this.renderer.domElement.style.cursor = nextHover ? 'crosshair' : 'grab';
-      const spec = nextHover ? DEVICE_CASES[this.deviceId].parts[nextHover] ?? null : null;
-      this.callbacks.onPartHover(spec);
+      this.callbacks.onPartHover(hoverSpec);
       if (this.thermalActive && nextHover) {
         this.emitThermalProbe(nextHover);
       }
@@ -514,6 +969,7 @@ export class RepairSceneEngine {
 
   private onPointerLeave = (): void => {
     this.toolRig.setHoverPoint(null);
+    repairAudio.setToolHoverActive(false);
     if (this.hoveredPartId !== null) {
       this.hoveredPartId = null;
       this.renderer.domElement.style.cursor = 'grab';
@@ -544,18 +1000,29 @@ export class RepairSceneEngine {
 
     if (this.mistakeCount >= this.maxMistakes) {
       this.repairFailed = true;
+      repairAudio.stopAllLoops();
       this.particles.emit(sparkPos, 'spark', 34);
       this.particles.emit(sparkPos, 'smoke', 24);
       this.toolRig.triggerAction('spark_fail', sparkPos);
       repairAudio.playShortCircuitPop();
       this.callbacks.onMistake(this.mistakeCount, reason);
       this.callbacks.onRepairFailed(reason);
+      this.emitPowerState();
+      this.scheduleJournalMilestone(
+        'power_test_fail',
+        this.currentStepIndex,
+        'Litar Pintas — Perbaikan Gagal',
+        reason,
+        TOOL_INFO.find((t) => t.id === this.currentTool)?.shortName ?? 'Workbench',
+        120,
+      );
       return;
     }
 
     this.particles.emit(sparkPos, 'spark', 16);
     this.toolRig.triggerAction('spark_fail', sparkPos);
     repairAudio.playErrorBuzz();
+    this.emitPowerState();
     this.callbacks.onMistake(this.mistakeCount, reason);
     this.callbacks.onFeedbackToast(
       'danger',
@@ -574,13 +1041,14 @@ export class RepairSceneEngine {
     this.callbacks.onPartSelected(partSpec);
 
     const step = deviceCase.steps[this.currentStepIndex];
+    const effectiveTargets = step ? this.getEffectiveStepTargets(step) : [];
 
     // 0. Thermal Camera IR scanning (non-contact, always safe!)
     if (this.currentTool === 'thermal_cam') {
       this.toolRig.triggerAction('scan', hitPoint);
-      repairAudio.playThermalScanTick();
       this.refreshThermalSnapshot();
       const probe = this.emitThermalProbe(partId);
+      repairAudio.playThermalScanTick(probe?.status ?? 'normal', probe?.spotTempC ?? 32);
       if (probe) {
         if (probe.status === 'cover_blocked') {
           this.callbacks.onFeedbackToast('warning', probe.diagnosis);
@@ -596,6 +1064,38 @@ export class RepairSceneEngine {
           );
         }
       }
+      return;
+    }
+
+    // Strict Hard Mode: touching internal parts while casing cover is still closed
+    if (
+      this.difficulty === 'hard' &&
+      !partSpec.isScrew &&
+      !partSpec.isCover &&
+      !this.isDeviceCoverRemoved() &&
+      !(this.currentTool === 'safety' && step?.actionKind === 'safety_esd') &&
+      this.currentTool !== 'inspect'
+    ) {
+      this.safetyMistakes++;
+      this.registerMistake(
+        hitPoint,
+        'Mode Sulit: Casing masih tertutup! Buka sekrup & penutup casing lebih dulu sebelum menyentuh komponen dalam.',
+      );
+      return;
+    }
+
+    // Hard Mode: allow activating ESD wrist strap proactively with Safety K3 on casing/screws
+    if (
+      this.difficulty === 'hard' &&
+      this.currentTool === 'safety' &&
+      !this.esdProtected &&
+      step?.actionKind !== 'safety_esd' &&
+      (partSpec.isCover || partSpec.isScrew)
+    ) {
+      this.esdProtected = true;
+      this.toolRig.triggerAction('discharge', hitPoint);
+      repairAudio.playEsdSnap();
+      this.callbacks.onFeedbackToast('info', 'Gelang ESD aktif — proteksi anti-statis siap.');
       return;
     }
 
@@ -624,7 +1124,11 @@ export class RepairSceneEngine {
           : partSpec.readings.healthy;
       const reading = readingSet[this.multimeterMode];
 
-      repairAudio.playMultimeterBeep(reading.isBeep);
+      repairAudio.playMultimeterProbe({
+        mode: this.multimeterMode,
+        reading,
+        part: partSpec,
+      });
       this.callbacks.onMultimeterProbe({
         mode: this.multimeterMode,
         partName: partSpec.name,
@@ -636,13 +1140,28 @@ export class RepairSceneEngine {
       if (
         step &&
         step.actionKind === 'measure_multimeter' &&
-        step.targetPartIds.includes(partId)
+        effectiveTargets.includes(partId)
       ) {
         if (
           !step.requiredMultimeterMode ||
           step.requiredMultimeterMode === this.multimeterMode
         ) {
-          this.advanceStep(`Pengukuran ${partSpec.name} selesai: ${reading.display} ${reading.unit}.`);
+          if (this.completedSubTargets.has(partId)) {
+            this.callbacks.onFeedbackToast(
+              'info',
+              `${partSpec.name} sudah diukur (${reading.display} ${reading.unit}). Lanjutkan ke komponen target berikutnya.`,
+            );
+          } else {
+            this.markSubTargetOrAdvance(
+              partId,
+              `Pengukuran ${partSpec.name} selesai: ${reading.display} ${reading.unit}.`,
+            );
+          }
+        } else if (this.difficulty === 'easy') {
+          this.callbacks.onFeedbackToast(
+            'warning',
+            `Tips Mudah: Putar selektor Multimeter ke ${step.requiredMultimeterMode.replace('_', ' ').toUpperCase()} untuk ${partSpec.name}.`,
+          );
         } else {
           this.registerMistake(
             hitPoint,
@@ -650,15 +1169,23 @@ export class RepairSceneEngine {
           );
         }
       } else if (step && step.actionKind === 'measure_multimeter') {
-        this.registerMistake(
-          hitPoint,
-          `Komponen target pengukuran salah (${partSpec.name}). Ukur komponen yang disorot biru.`,
-        );
+        if (this.difficulty === 'easy') {
+          this.callbacks.onFeedbackToast(
+            'info',
+            `Bacaan ${partSpec.name}: ${reading.display} ${reading.unit}. Ukur komponen yang disorot biru.`,
+          );
+        } else {
+          this.registerMistake(
+            hitPoint,
+            `Komponen target pengukuran salah (${partSpec.name}). Ukur komponen yang disorot atau sesuai diagnosa.`,
+          );
+        }
       }
       return;
     }
 
     if (!step) {
+      repairAudio.playPartInspect(partSpec, this.deviceId);
       this.callbacks.onFeedbackToast('info', `${partSpec.name}: Perbaikan perangkat ini telah selesai.`);
       return;
     }
@@ -671,6 +1198,13 @@ export class RepairSceneEngine {
       step.actionKind !== 'unscrew' &&
       step.actionKind !== 'remove_cover'
     ) {
+      if (this.difficulty === 'easy' && this.currentTool === 'inspect') {
+        this.callbacks.onFeedbackToast(
+          'warning',
+          'Tips K3 (Mudah): Kapasitor tegangan tinggi belum di-discharge! Pakai Safety K3 (3) dulu.',
+        );
+        return;
+      }
       this.safetyMistakes++;
       this.registerMistake(
         hitPoint,
@@ -689,6 +1223,13 @@ export class RepairSceneEngine {
       step.actionKind !== 'remove_cover' &&
       step.actionKind !== 'safety_esd'
     ) {
+      if (this.difficulty === 'easy' && this.currentTool === 'inspect') {
+        this.callbacks.onFeedbackToast(
+          'warning',
+          'Tips K3 (Mudah): Putuskan konektor baterai lebih dulu dengan Safety K3 (3) sebelum menyentuh board lain.',
+        );
+        return;
+      }
       this.safetyMistakes++;
       this.registerMistake(
         hitPoint,
@@ -697,11 +1238,31 @@ export class RepairSceneEngine {
       return;
     }
 
+    // Hard Mode: touching exposed PCB/IC without ESD protection
+    if (
+      this.difficulty === 'hard' &&
+      !this.esdProtected &&
+      !partSpec.isScrew &&
+      !partSpec.isCover &&
+      step.actionKind !== 'safety_esd' &&
+      step.actionKind !== 'disconnect_battery' &&
+      step.actionKind !== 'safety_discharge' &&
+      this.currentTool !== 'safety'
+    ) {
+      this.safetyMistakes++;
+      this.registerMistake(
+        hitPoint,
+        'PELANGGARAN K3 (Mode Sulit): Sentuhan tanpa proteksi ESD! Aktifkan Safety K3 (3) terlebih dahulu.',
+      );
+      return;
+    }
+
     // 3. Check if user selected wrong tool or wrong target for current step
     if (this.currentTool !== step.requiredTool) {
       // Allow pure visual inspection on non-target parts without penalty
-      if (this.currentTool === 'inspect' && !step.targetPartIds.includes(partId)) {
+      if (this.currentTool === 'inspect' && !effectiveTargets.includes(partId)) {
         this.toolRig.triggerAction('pry', hitPoint);
+        repairAudio.playPartInspect(partSpec, this.deviceId);
         this.callbacks.onFeedbackToast(
           'info',
           `Inspeksi ${partSpec.name}. Pilih ${DEVICE_CASES[this.deviceId].steps[this.currentStepIndex].title} dengan alat yang sesuai.`,
@@ -715,18 +1276,19 @@ export class RepairSceneEngine {
       return;
     }
 
-    if (!step.targetPartIds.includes(partId)) {
+    if (!effectiveTargets.includes(partId)) {
       if (this.currentTool === 'inspect') {
         this.toolRig.triggerAction('pry', hitPoint);
+        repairAudio.playPartInspect(partSpec, this.deviceId);
         this.callbacks.onFeedbackToast(
           'info',
-          `Kamu mengklik ${partSpec.name}. Fokus ke target langkah yang disorot biru.`,
+          `Kamu mengklik ${partSpec.name}. Fokus ke komponen target langkah ini.`,
         );
         return;
       }
       this.registerMistake(
         hitPoint,
-        `Komponen salah (${partSpec.name}) untuk "${step.title}". Klik komponen target yang disorot biru.`,
+        `Komponen salah (${partSpec.name}) untuk "${step.title}".`,
       );
       return;
     }
@@ -736,109 +1298,518 @@ export class RepairSceneEngine {
       case 'safety_esd':
         this.esdProtected = true;
         this.toolRig.triggerAction('discharge', hitPoint);
-        repairAudio.playCoverSnap();
+        repairAudio.playEsdSnap();
         this.advanceStep('Gelang anti-statis ESD aktif — motherboard aman dari listrik statis.');
         break;
 
       case 'safety_discharge':
+        this.esdProtected = true;
         this.hvDischarged = true;
         this.toolRig.triggerAction('discharge', hitPoint);
-        repairAudio.playDischargeSnap();
+        repairAudio.playDischargeSnap(this.deviceId);
         this.particles.emit(hitPoint, 'spark', 14);
         this.advanceStep('Muatan kapasitor tegangan tinggi berhasil dikosongkan ke < 0.2V DC!');
         break;
 
       case 'disconnect_battery':
+        this.esdProtected = true;
         this.batteryDisconnected = true;
         partNode.onVisualRepair?.('clean');
         this.toolRig.triggerAction('pry', hitPoint);
-        repairAudio.playCoverSnap();
+        repairAudio.playCoverSnap(this.deviceId, 'connector');
         this.advanceStep('Konektor baterai terputus dengan aman — arus ke motherboard terisolasi.');
         break;
 
       case 'unscrew':
         partNode.targetRemoved = 1;
         this.toolRig.triggerAction('spin', hitPoint);
-        repairAudio.playScrewTurn();
+        repairAudio.playScrewTurn('loosen', this.deviceId);
         this.advanceStep(`${partSpec.name} dilepas dan ditata rapi di wadah magnet ESD.`);
         break;
 
       case 'remove_cover':
         partNode.targetRemoved = 1;
         this.toolRig.triggerAction('pry', hitPoint);
-        repairAudio.playCoverSnap();
+        repairAudio.playCoverSnap(this.deviceId, partId === 'lp_heatsink' ? 'heatsink' : 'cover');
         this.markSubTargetOrAdvance(partId, `${partSpec.name} berhasil diangkat.`);
         break;
 
-      case 'clean_thermal':
+      case 'clean_thermal': {
+        if (this.completedSubTargets.has(partId)) {
+          this.callbacks.onFeedbackToast(
+            'info',
+            `${partSpec.name} sudah dibersihkan. Lanjutkan ke target berikutnya di langkah ini.`,
+          );
+          break;
+        }
+        if (!this.paidConsumableSteps.has(step.id) && this.callbacks.onConsumeSparePart) {
+          const res = this.callbacks.onConsumeSparePart({
+            deviceId: this.deviceId,
+            stepId: step.id,
+            actionKind: step.actionKind,
+            targetPartId: partId,
+          });
+          if (!res.ok && res.sparePartId && res.sparePartName) {
+            repairAudio.playErrorBuzz();
+            this.callbacks.onSparePartShortage?.(
+              res.sparePartId,
+              res.sparePartName,
+              res.unitPrice ?? 0,
+            );
+            return;
+          }
+          this.paidConsumableSteps.add(step.id);
+        }
         this.cleanedParts.add(partId);
         partNode.onVisualRepair?.('clean');
         this.toolRig.triggerAction('brush', hitPoint);
-        repairAudio.playBrushClean();
+        repairAudio.playBrushClean(partSpec.category);
         this.markSubTargetOrAdvance(partId, `${partSpec.name} bersih dari debu & kerak dengan IPA 99%.`);
         break;
+      }
 
-      case 'apply_thermal':
+      case 'apply_thermal': {
+        if (this.callbacks.onConsumeSparePart) {
+          const res = this.callbacks.onConsumeSparePart({
+            deviceId: this.deviceId,
+            stepId: step.id,
+            actionKind: step.actionKind,
+            targetPartId: partId,
+          });
+          if (!res.ok && res.sparePartId && res.sparePartName) {
+            repairAudio.playErrorBuzz();
+            this.callbacks.onSparePartShortage?.(
+              res.sparePartId,
+              res.sparePartName,
+              res.unitPrice ?? 0,
+            );
+            return;
+          }
+        }
         this.repairedParts.add(partId);
         partNode.onVisualRepair?.('repaired');
         this.toolRig.triggerAction('brush', hitPoint);
-        repairAudio.playCoverSnap();
+        repairAudio.playThermalPasteApply();
         this.advanceStep('Pasta termal baru dioleskan merata di atas die prosesor!');
         break;
+      }
 
       case 'desolder_replace':
-      case 'reflow_solder':
+      case 'reflow_solder': {
+        if (this.completedSubTargets.has(partId)) {
+          this.callbacks.onFeedbackToast(
+            'info',
+            `${partSpec.name} sudah dikerjakan. Lanjutkan ke komponen target berikutnya.`,
+          );
+          break;
+        }
+        if (this.callbacks.onConsumeSparePart) {
+          const res = this.callbacks.onConsumeSparePart({
+            deviceId: this.deviceId,
+            stepId: step.id,
+            actionKind: step.actionKind,
+            targetPartId: partId,
+          });
+          if (!res.ok && res.sparePartId && res.sparePartName) {
+            repairAudio.playErrorBuzz();
+            this.callbacks.onSparePartShortage?.(
+              res.sparePartId,
+              res.sparePartName,
+              res.unitPrice ?? 0,
+            );
+            return;
+          }
+        }
         this.repairedParts.add(partId);
         partNode.onVisualRepair?.('repaired');
         if (partId === 'sm_battery') {
-          this.batteryDisconnected = false;
+          // Keep battery FPC connector physically unplugged until reconnect_battery step
+          partNode.onVisualRepair?.('clean');
         }
         this.toolRig.triggerAction('solder', hitPoint);
-        repairAudio.playSolderSizzle();
+        repairAudio.playSolderAction(step.actionKind, partSpec);
         this.particles.emit(hitPoint, 'smoke', 18);
-        this.markSubTargetOrAdvance(partId, `${partSpec.name} selesai disolder dengan timah rapi.`);
+        this.markSubTargetOrAdvance(
+          partId,
+          partId === 'sm_battery'
+            ? 'Sel baterai baru terpasang rapi di kompartemen (konektor FPC masih dilepas demi K3).'
+            : `${partSpec.name} selesai disolder dengan timah rapi.`,
+        );
+        break;
+      }
+
+      case 'reconnect_battery':
+        this.batteryDisconnected = false;
+        partNode.onVisualRepair?.('repaired');
+        this.toolRig.triggerAction('pry', hitPoint);
+        repairAudio.playCoverSnap(this.deviceId, 'connector');
+        this.advanceStep(`${partSpec.name} tersambung kembali dengan klik soket yang solid.`);
         break;
 
       case 'reinstall_cover':
         partNode.targetRemoved = 0;
-        // Also bring screws back cleanly when cover returns
-        this.assembly?.parts.forEach((p, id) => {
-          if (deviceCase.parts[id]?.isScrew) {
-            p.targetRemoved = 0;
-          }
-        });
-        if (this.deviceId === 'laptop') {
-          this.assembly?.parts.get('lp_battery')?.onVisualRepair?.('repaired');
-        }
+        this.toolRig.triggerAction('pry', hitPoint);
+        repairAudio.playCoverSnap(
+          this.deviceId,
+          partId === 'lp_heatsink' ? 'heatsink' : 'cover',
+        );
+        this.markSubTargetOrAdvance(partId, `${partSpec.name} terpasang pas di dudukannya.`);
+        break;
+
+      case 'fasten_screws':
+        partNode.targetRemoved = 0;
         this.toolRig.triggerAction('spin', hitPoint);
-        repairAudio.playScrewTurn();
-        this.markSubTargetOrAdvance(partId, `${partSpec.name} & sekrup terpasang kembali.`);
+        repairAudio.playScrewTurn('tighten', this.deviceId);
+        this.advanceStep(`${partSpec.name} dikencangkan menyilang secara merata.`);
         break;
     }
   }
 
   private completedSubTargets = new Set<string>();
 
+  private getEffectiveStepTargets(step: RepairStep): string[] {
+    if (
+      DIFFICULTY_PROFILES[this.difficulty].multiFaultDiagnostics &&
+      step.actionKind === 'measure_multimeter'
+    ) {
+      if (step.id === 'sm_step_5') return ['sm_battery', 'sm_usbc_board'];
+      if (step.id === 'lp_step_4') return ['lp_fan', 'lp_cpu_die'];
+      if (step.id === 'psu_step_4') return ['psu_fuse', 'psu_pcb'];
+      if (step.id === 'mon_step_4') return ['mon_led_strip', 'mon_tcon'];
+      if (step.id === 'amp_step_4') return ['amp_ic_solder', 'amp_filter_caps'];
+    }
+    return step.targetPartIds;
+  }
+
+  private isDeviceCoverRemoved(): boolean {
+    const parts = DEVICE_CASES[this.deviceId].parts;
+    for (const [id, spec] of Object.entries(parts)) {
+      if (spec.isCover) {
+        const node = this.assembly?.parts.get(id);
+        if (node && node.targetRemoved < 0.5) {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
   private markSubTargetOrAdvance(partId: string, msg: string): void {
     const step = DEVICE_CASES[this.deviceId].steps[this.currentStepIndex];
     if (!step) return;
+    const targets = this.getEffectiveStepTargets(step);
     this.completedSubTargets.add(partId);
-    const allDone = step.targetPartIds.every((id) => this.completedSubTargets.has(id));
+    const allDone = targets.every((id) => this.completedSubTargets.has(id));
     if (allDone) {
       this.completedSubTargets.clear();
       this.advanceStep(msg);
     } else {
-      const remaining = step.targetPartIds.filter((id) => !this.completedSubTargets.has(id)).length;
+      const remaining = targets.filter((id) => !this.completedSubTargets.has(id)).length;
       this.callbacks.onFeedbackToast('info', `${msg} (${remaining} bagian lagi di langkah ini)`);
     }
   }
 
   private advanceStep(msg: string): void {
+    const completedStepIdx = this.currentStepIndex;
+    const completedStep = DEVICE_CASES[this.deviceId].steps[completedStepIdx];
+    const toolMeta = completedStep
+      ? TOOL_INFO.find((t) => t.id === completedStep.requiredTool)
+      : undefined;
+
     this.completedSubTargets.clear();
+    this.hintPulsePartId = null;
+    this.hintPulseUntilTs = 0;
     this.currentStepIndex++;
+    this.syncToolRigSubMode();
     this.refreshThermalSnapshot();
+    this.emitPowerState();
     this.callbacks.onFeedbackToast('success', msg);
     this.callbacks.onStepCompleted(this.currentStepIndex);
+
+    if (completedStep) {
+      let milestoneKind: JournalMilestoneKind | null = null;
+      let delayMs = 90;
+      if (
+        completedStep.actionKind === 'safety_esd' ||
+        completedStep.actionKind === 'safety_discharge' ||
+        completedStep.actionKind === 'disconnect_battery'
+      ) {
+        milestoneKind = 'safety_secured';
+      } else if (completedStep.actionKind === 'remove_cover') {
+        milestoneKind = 'teardown';
+        delayMs = 340;
+      } else if (completedStep.actionKind === 'measure_multimeter') {
+        milestoneKind = 'diagnosis';
+      } else if (
+        completedStep.actionKind === 'clean_thermal' ||
+        completedStep.actionKind === 'apply_thermal' ||
+        completedStep.actionKind === 'desolder_replace' ||
+        completedStep.actionKind === 'reflow_solder'
+      ) {
+        milestoneKind = 'repair_action';
+        delayMs = 150;
+      } else if (
+        (completedStep.actionKind === 'fasten_screws' && this.deviceId !== 'smartphone') ||
+        (completedStep.actionKind === 'reinstall_cover' &&
+          completedStep.targetPartIds.includes('sm_backcover'))
+      ) {
+        milestoneKind = 'reassembly';
+        delayMs = 340;
+      }
+
+      if (milestoneKind) {
+        this.scheduleJournalMilestone(
+          milestoneKind,
+          completedStepIdx,
+          completedStep.title,
+          msg,
+          toolMeta?.shortName ?? completedStep.requiredTool,
+          delayMs,
+        );
+      }
+    }
+  }
+
+  private computePowerState(): DevicePowerState {
+    if (this.deviceId === 'smartphone') {
+      const replaced = this.repairedParts.has('sm_battery');
+      if (this.poweredOn) {
+        return {
+          deviceId: 'smartphone',
+          chargePercent: 91,
+          voltageDisplay: '3.94 V',
+          sourceLabel: 'Baterai Li-Po 3.85V 4500mAh',
+          powerRole: 'battery',
+          isConnected: true,
+          isCritical: false,
+          severity: 'healthy',
+          statusLabel: 'FAST CHARGE',
+          warningMessage: null,
+        };
+      }
+      if (replaced && this.batteryDisconnected) {
+        return {
+          deviceId: 'smartphone',
+          chargePercent: 86,
+          voltageDisplay: '3.92 V',
+          sourceLabel: 'Baterai Li-Po Baru 3.85V',
+          powerRole: 'battery',
+          isConnected: false,
+          isCritical: false,
+          severity: 'isolated',
+          statusLabel: 'BARU · TERPUTUS',
+          warningMessage:
+            'Sel baterai baru siap — sambungkan konektor FPC dengan Spudger/Inspeksi (1).',
+        };
+      }
+      if (replaced) {
+        return {
+          deviceId: 'smartphone',
+          chargePercent: 86,
+          voltageDisplay: '3.92 V',
+          sourceLabel: 'Baterai Li-Po Baru 3.85V',
+          powerRole: 'battery',
+          isConnected: true,
+          isCritical: false,
+          severity: 'healthy',
+          statusLabel: 'SEHAT · SIAP',
+          warningMessage: null,
+        };
+      }
+      const pct = Math.max(2, 7 - this.mistakeCount);
+      return {
+        deviceId: 'smartphone',
+        chargePercent: pct,
+        voltageDisplay: '2.08 V',
+        sourceLabel: 'Baterai Li-Po 3.85V (Soak)',
+        powerRole: 'battery',
+        isConnected: !this.batteryDisconnected,
+        isCritical: true,
+        severity: 'critical',
+        statusLabel: this.batteryDisconnected ? 'KRITIS · TERISOLASI' : 'KRITIS · TERHUBUNG',
+        warningMessage: this.batteryDisconnected
+          ? `Daya kritis (${pct}% · 2.08V). Ganti sel baterai dengan Solder (5).`
+          : `Daya kritis (${pct}% · 2.08V) & konektor masih aktif! Putus dengan Safety K3 (3).`,
+      };
+    }
+
+    if (this.deviceId === 'laptop') {
+      if (this.poweredOn) {
+        return {
+          deviceId: 'laptop',
+          chargePercent: 82,
+          voltageDisplay: '11.48 V',
+          sourceLabel: 'Baterai Internal 3-Cell 54Wh',
+          powerRole: 'battery',
+          isConnected: true,
+          isCritical: false,
+          severity: 'healthy',
+          statusLabel: 'SEHAT · STABIL',
+          warningMessage: null,
+        };
+      }
+      if (!this.batteryDisconnected && this.currentStepIndex >= 8) {
+        return {
+          deviceId: 'laptop',
+          chargePercent: 24,
+          voltageDisplay: '10.95 V',
+          sourceLabel: 'Baterai Internal 3-Cell 54Wh',
+          powerRole: 'battery',
+          isConnected: true,
+          isCritical: false,
+          severity: 'warning',
+          statusLabel: 'DAYA RENDAH',
+          warningMessage: 'Daya tersisa 24%. Jalankan Uji Nyala & hubungkan adaptor AC.',
+        };
+      }
+      const pct = Math.max(4, 14 - this.mistakeCount * 2);
+      return {
+        deviceId: 'laptop',
+        chargePercent: pct,
+        voltageDisplay: '10.58 V',
+        sourceLabel: 'Baterai Internal 3-Cell 54Wh',
+        powerRole: 'battery',
+        isConnected: !this.batteryDisconnected,
+        isCritical: true,
+        severity: 'critical',
+        statusLabel: this.batteryDisconnected ? 'KRITIS · TERPUTUS' : 'KRITIS · BERARUS',
+        warningMessage: this.batteryDisconnected
+          ? `Daya laptop kritis (${pct}% · 10.58V), soket aman terputus.`
+          : `Daya laptop kritis (${pct}% · 10.58V) & baterai masih aktif! Putus dengan Safety K3 (3).`,
+      };
+    }
+
+    if (this.deviceId === 'psu') {
+      if (this.poweredOn) {
+        return {
+          deviceId: 'psu',
+          chargePercent: 100,
+          voltageDisplay: '+12.04 V',
+          sourceLabel: 'Rel Output SMPS 500W',
+          powerRole: 'capacitor_hv',
+          isConnected: true,
+          isCritical: false,
+          severity: 'healthy',
+          statusLabel: 'OUTPUT STABIL',
+          warningMessage: null,
+        };
+      }
+      if (this.hvDischarged) {
+        return {
+          deviceId: 'psu',
+          chargePercent: 0,
+          voltageDisplay: '0.2 V',
+          sourceLabel: 'Elco Primer 400V (Aman)',
+          powerRole: 'capacitor_hv',
+          isConnected: false,
+          isCritical: false,
+          severity: 'isolated',
+          statusLabel: 'DISCHARGED',
+          warningMessage: null,
+        };
+      }
+      return {
+        deviceId: 'psu',
+        chargePercent: 4,
+        voltageDisplay: '308 V DC',
+        sourceLabel: 'Elco Primer 400V 470µF',
+        powerRole: 'capacitor_hv',
+        isConnected: true,
+        isCritical: true,
+        severity: 'critical',
+        statusLabel: 'KRITIS · 308V HV',
+        warningMessage: 'Daya suplai mati (4%) tetapi Elco menyimpan 308V DC! Wajib Discharge (3).',
+      };
+    }
+
+    if (this.deviceId === 'monitor') {
+      if (this.poweredOn) {
+        return {
+          deviceId: 'monitor',
+          chargePercent: 100,
+          voltageDisplay: '42.4 V',
+          sourceLabel: 'Driver LED Backlight LIPS',
+          powerRole: 'capacitor_hv',
+          isConnected: true,
+          isCritical: false,
+          severity: 'healthy',
+          statusLabel: 'BACKLIGHT AKTIF',
+          warningMessage: null,
+        };
+      }
+      if (this.hvDischarged) {
+        return {
+          deviceId: 'monitor',
+          chargePercent: 0,
+          voltageDisplay: '0.2 V',
+          sourceLabel: 'Board Power LIPS (Aman)',
+          powerRole: 'capacitor_hv',
+          isConnected: false,
+          isCritical: false,
+          severity: 'isolated',
+          statusLabel: 'DISCHARGED',
+          warningMessage: null,
+        };
+      }
+      return {
+        deviceId: 'monitor',
+        chargePercent: 8,
+        voltageDisplay: '265 V DC',
+        sourceLabel: 'Elco Primer LIPS 400V',
+        powerRole: 'capacitor_hv',
+        isConnected: true,
+        isCritical: true,
+        severity: 'critical',
+        statusLabel: 'KRITIS · 265V LIPS',
+        warningMessage: 'Daya backlight kritis (8%) & Elco menyimpan 265V DC! Discharge dulu (3).',
+      };
+    }
+
+    // amplifier
+    if (this.poweredOn) {
+      return {
+        deviceId: 'amplifier',
+        chargePercent: 100,
+        voltageDisplay: '±24.2 V',
+        sourceLabel: 'Suplai Simetris Trafo Stereo',
+        powerRole: 'capacitor_hv',
+        isConnected: true,
+        isCritical: false,
+        severity: 'healthy',
+        statusLabel: 'AUDIO JERNIH',
+        warningMessage: null,
+      };
+    }
+    if (this.hvDischarged) {
+      return {
+        deviceId: 'amplifier',
+        chargePercent: 0,
+        voltageDisplay: '0.1 V',
+        sourceLabel: 'Elco Filter 4700µF (Aman)',
+        powerRole: 'capacitor_hv',
+        isConnected: false,
+        isCritical: false,
+        severity: 'isolated',
+        statusLabel: 'DISCHARGED',
+        warningMessage: null,
+      };
+    }
+    return {
+      deviceId: 'amplifier',
+      chargePercent: 11,
+      voltageDisplay: '24.6 V DC',
+      sourceLabel: 'Dual Elco Filter 4700µF',
+      powerRole: 'capacitor_hv',
+      isConnected: true,
+      isCritical: true,
+      severity: 'critical',
+      statusLabel: 'KRITIS · 24.6V CAP',
+      warningMessage: 'Daya suplai kritis (11%) & Elco menyimpan 24.6V DC! Discharge dulu (3).',
+    };
+  }
+
+  private emitPowerState(): void {
+    this.callbacks.onPowerStateChange(this.computePowerState());
   }
 
   private ensureThermalMaterials(): void {
@@ -886,7 +1857,6 @@ export class RepairSceneEngine {
       if (this.scene.fog) {
         (this.scene.fog as THREE.FogExp2).color.setHex(0x05060f);
       }
-      repairAudio.playThermalScanTick();
       this.emitThermalProbe(this.hoveredPartId ?? this.selectedPartId);
     } else {
       this.originalMeshMaterials.forEach((origMat, mesh) => {
@@ -902,6 +1872,7 @@ export class RepairSceneEngine {
   private refreshThermalSnapshot(): void {
     this.currentThermalSnapshot = computeThermalSnapshot({
       deviceId: this.deviceId,
+      difficulty: this.difficulty,
       cleanedParts: this.cleanedParts,
       repairedParts: this.repairedParts,
       hvDischarged: this.hvDischarged,
@@ -1005,11 +1976,22 @@ export class RepairSceneEngine {
   private updateHighlights(elapsed: number): void {
     if (!this.assembly || this.thermalActive) return;
     const step = DEVICE_CASES[this.deviceId].steps[this.currentStepIndex];
+    const showTargetGlow = DIFFICULTY_PROFILES[this.difficulty].showTargetHighlights;
+    const effectiveTargets = step && showTargetGlow ? this.getEffectiveStepTargets(step) : [];
     const pulse = 0.14 + Math.sin(elapsed * 4.2) * 0.08;
+    const hintActive = Boolean(this.hintPulsePartId && performance.now() < this.hintPulseUntilTs);
+    if (!hintActive && this.hintPulsePartId) {
+      this.hintPulsePartId = null;
+    }
+    const hintPulse = 0.18 + Math.sin(elapsed * 5.6) * 0.11;
 
     this.assembly.parts.forEach((node, partId) => {
       const isHovered = partId === this.hoveredPartId;
-      const isTarget = step ? step.targetPartIds.includes(partId) && !this.completedSubTargets.has(partId) : false;
+      const isHinted = hintActive && partId === this.hintPulsePartId;
+      const isTarget =
+        showTargetGlow && step
+          ? effectiveTargets.includes(partId) && !this.completedSubTargets.has(partId)
+          : false;
       const isSelected = partId === this.selectedPartId;
 
       node.materials.forEach((mat) => {
@@ -1022,6 +2004,9 @@ export class RepairSceneEngine {
         if (isHovered) {
           mat.emissive.setHex(0xf59e0b);
           mat.emissiveIntensity = 0.28;
+        } else if (isHinted) {
+          mat.emissive.setHex(0x2dd4bf);
+          mat.emissiveIntensity = hintPulse;
         } else if (isTarget) {
           mat.emissive.setHex(0x38bdf8);
           mat.emissiveIntensity = pulse;
@@ -1179,6 +2164,7 @@ export class RepairSceneEngine {
 
   public dispose(): void {
     this.disposed = true;
+    this.clearJournalTimers();
     cancelAnimationFrame(this.rafId);
     clearTimeout(this.timeoutId);
 
@@ -1190,7 +2176,10 @@ export class RepairSceneEngine {
     dom.removeEventListener('webglcontextlost', this.onContextLost);
     dom.removeEventListener('webglcontextrestored', this.onContextRestored);
     window.removeEventListener('resize', this.onResize);
+    window.removeEventListener('orientationchange', this.onDelayedResize);
+    document.removeEventListener('fullscreenchange', this.onDelayedResize);
 
+    repairAudio.stopAllLoops();
     this.setThermalViewActive(false);
     this.disposeThermalMaterials();
     this.assembly?.dispose();

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { DeviceId, ThermalPalette, ThermalProbeState } from '../types/repair';
+import { DeviceId, RepairDifficulty, ThermalPalette, ThermalProbeState } from '../types/repair';
 import { DEVICE_CASES } from '../data/devices';
 import { BuiltDeviceAssembly } from './deviceModels';
 
@@ -152,6 +152,7 @@ export function createThermalMaterial(palette: ThermalPalette): THREE.ShaderMate
 
 export interface ThermalSimulationContext {
   deviceId: DeviceId;
+  difficulty: RepairDifficulty;
   cleanedParts: Set<string>;
   repairedParts: Set<string>;
   hvDischarged: boolean;
@@ -168,7 +169,8 @@ export interface ComputedThermalSnapshot {
 }
 
 export function computeThermalSnapshot(ctx: ThermalSimulationContext): ComputedThermalSnapshot {
-  const ambientTempC = 25.4;
+  const ambientTempC = ctx.difficulty === 'hard' ? 27.2 : 25.4;
+  const hardBoost = ctx.difficulty === 'hard' ? 6.8 : 0;
   const partReadings = new Map<string, PartThermalInfo>();
   const hotspots: ThermalHotspot[] = [];
   const deviceCase = DEVICE_CASES[ctx.deviceId];
@@ -213,9 +215,9 @@ export function computeThermalSnapshot(ctx: ThermalSimulationContext): ComputedT
     const usbClean = ctx.cleanedParts.has('sm_usbc_board') || ctx.repairedParts.has('sm_usbc_board');
     const batReplaced = ctx.repairedParts.has('sm_battery');
 
-    const usbTemp = usbClean ? 31.2 : 79.6;
-    const batTemp = batReplaced ? (ctx.poweredOn ? 35.4 : 29.8) : ctx.batteryDisconnected ? 28.4 : 48.2;
-    const pmicTemp = !usbClean || !batReplaced ? 56.4 : ctx.poweredOn ? 39.6 : 33.0;
+    const usbTemp = usbClean ? 31.2 : 79.6 + hardBoost;
+    const batTemp = batReplaced ? (ctx.poweredOn ? 35.4 : 29.8) : ctx.batteryDisconnected ? 28.4 : 48.2 + hardBoost * 0.6;
+    const pmicTemp = !usbClean || !batReplaced ? 56.4 + hardBoost : ctx.poweredOn ? 39.6 : 33.0;
 
     addHotspot('sm_usbc_board', 0.0, 0.15, 1.35, usbTemp, 0.42);
     addHotspot('sm_mainboard', 0.36, 0.15, -0.92, pmicTemp, 0.38);
@@ -256,9 +258,9 @@ export function computeThermalSnapshot(ctx: ThermalSimulationContext): ComputedT
     const dieClean = ctx.cleanedParts.has('lp_cpu_die');
     const pasteApplied = ctx.repairedParts.has('lp_cpu_die');
 
-    const cpuTemp = pasteApplied ? (ctx.poweredOn ? 52.4 : 38.6) : dieClean ? 68.5 : 98.4;
-    const hsTemp = pasteApplied ? 41.2 : 72.8;
-    const fanTemp = fanClean ? 31.8 : 58.6;
+    const cpuTemp = pasteApplied ? (ctx.poweredOn ? 52.4 : 38.6) : dieClean ? 68.5 : 98.4 + hardBoost;
+    const hsTemp = pasteApplied ? 41.2 : 72.8 + hardBoost * 0.7;
+    const fanTemp = fanClean ? 31.8 : 58.6 + hardBoost * 0.6;
 
     addHotspot('lp_cpu_die', -0.15, 0.19, -0.42, cpuTemp, 0.56);
     addHotspot('lp_heatsink', 0.25, 0.24, -0.58, hsTemp, 0.62);
@@ -297,9 +299,9 @@ export function computeThermalSnapshot(ctx: ThermalSimulationContext): ComputedT
     const capsFixed = ctx.repairedParts.has('psu_out_caps');
     const fuseFixed = ctx.repairedParts.has('psu_fuse');
 
-    const capTemp = capsFixed ? 34.4 : 84.5;
-    const hvTemp = ctx.hvDischarged ? 26.6 : 41.2;
-    const pcbTemp = capsFixed && fuseFixed ? 39.2 : 52.8;
+    const capTemp = capsFixed ? 34.4 : 84.5 + hardBoost;
+    const hvTemp = ctx.hvDischarged ? 26.6 : 41.2 + hardBoost * 0.5;
+    const pcbTemp = capsFixed && fuseFixed ? 39.2 : 52.8 + hardBoost;
     const fuseTemp = fuseFixed ? 31.4 : 25.8;
 
     addHotspot('psu_out_caps', 0.85, 0.52, 0.04, capTemp, 0.52);
@@ -338,9 +340,9 @@ export function computeThermalSnapshot(ctx: ThermalSimulationContext): ComputedT
   } else if (ctx.deviceId === 'monitor') {
     const ledFixed = ctx.repairedParts.has('mon_led_strip');
 
-    const ledTemp = ledFixed ? (ctx.poweredOn ? 40.8 : 29.2) : 76.4;
-    const driverTemp = ledFixed ? 42.5 : 71.8;
-    const tconTemp = 36.8;
+    const ledTemp = ledFixed ? (ctx.poweredOn ? 40.8 : 29.2) : 76.4 + hardBoost;
+    const driverTemp = ledFixed ? 42.5 : 71.8 + hardBoost;
+    const tconTemp = 36.8 + (ledFixed ? 0 : hardBoost * 0.6);
 
     addHotspot('mon_led_strip', 0.26, 0.18, 0.48, ledTemp, 0.46);
     addHotspot('mon_driver_board', -0.95, 0.25, 0.0, driverTemp, 0.56);
@@ -373,9 +375,9 @@ export function computeThermalSnapshot(ctx: ThermalSimulationContext): ComputedT
     const icReflowed = ctx.repairedParts.has('amp_ic_solder');
     const potCleaned = ctx.cleanedParts.has('amp_pot');
 
-    const icTemp = icReflowed ? (ctx.poweredOn ? 45.6 : 31.2) : 91.2;
-    const potTemp = potCleaned ? 27.4 : 36.4;
-    const capTemp = ctx.hvDischarged ? 26.8 : 38.2;
+    const icTemp = icReflowed ? (ctx.poweredOn ? 45.6 : 31.2) : 91.2 + hardBoost;
+    const potTemp = potCleaned ? 27.4 : 36.4 + hardBoost * 0.5;
+    const capTemp = ctx.hvDischarged ? 26.8 : 38.2 + hardBoost * 0.5;
 
     addHotspot('amp_ic_solder', 0.68, 0.3, -0.52, icTemp, 0.54);
     addHotspot('amp_pot', 0.15, 0.24, 0.78, potTemp, 0.36);

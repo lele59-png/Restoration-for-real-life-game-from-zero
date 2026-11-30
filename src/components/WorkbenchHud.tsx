@@ -9,31 +9,52 @@ import {
   Eye,
   Flame,
   Gauge,
+  History,
   Layers,
+  Lightbulb,
   Maximize2,
+  Minimize2,
   MonitorCog,
   NotebookPen,
+  Package,
   Power,
   RotateCcw,
+  ShieldAlert,
   ShieldCheck,
+  ShoppingBag,
   Thermometer,
   Wrench,
+  X,
   Zap,
 } from 'lucide-react';
 import { TOOL_INFO } from '../data/devices';
 import {
+  formatRupiah,
+  getRequiredSparePartForStep,
+  SPARE_PART_MAP,
+} from '../data/spareParts';
+import {
   CameraPreset,
   DeviceCase,
+  DevicePowerState,
   DeviceTechnicianNotebook,
+  DIFFICULTY_PROFILES,
   MultimeterMode,
   MultimeterProbeState,
   PartSpec,
   PerformanceTelemetry,
+  RepairDifficulty,
+  RepairHint,
   RepairSettings,
+  ServicePayoutSummary,
+  SparePartCatalogItem,
+  SparePartId,
+  SparePartsInventoryState,
   ThermalPalette,
   ThermalProbeState,
   ToolId,
 } from '../types/repair';
+import { BatteryHealthWidget } from './BatteryHealthWidget';
 import { MultimeterWidget } from './MultimeterWidget';
 import { ThermalCameraWidget } from './ThermalCameraWidget';
 import { TechnicianNotesPanel } from './TechnicianNotesPanel';
@@ -60,6 +81,20 @@ interface WorkbenchHudProps {
   maxMistakes: number;
   repairFailed: boolean;
   failureReason: string | null;
+  powerState: DevicePowerState;
+  difficulty: RepairDifficulty;
+  isFullscreen: boolean;
+  activeHint: RepairHint | null;
+  journalEntryCount: number;
+  inventory: SparePartsInventoryState;
+  shortageNotice: { partId: SparePartId; partName: string; unitPrice: number } | null;
+  lastPayout: ServicePayoutSummary | null;
+  onRequestHint: (level?: 'subtle' | 'detailed') => void;
+  onDismissHint: () => void;
+  onOpenJournal: () => void;
+  onOpenInventory: (highlightPartId?: SparePartId) => void;
+  onQuickBuySparePart: (partId: SparePartId) => void;
+  onDismissShortageNotice: () => void;
   onSelectTool: (tool: ToolId) => void;
   onMultimeterModeChange: (mode: MultimeterMode) => void;
   onThermalPaletteChange: (palette: ThermalPalette) => void;
@@ -69,6 +104,7 @@ interface WorkbenchHudProps {
   onToggleDock: () => void;
   onToggleNotes: () => void;
   onUpdateNotebook: (next: DeviceTechnicianNotebook) => void;
+  onOpenDifficulty: () => void;
   onOpenSettings: () => void;
   onOpenGuide: () => void;
   onEnterFullscreenLandscape: () => void;
@@ -109,6 +145,20 @@ export function WorkbenchHud({
   maxMistakes,
   repairFailed,
   failureReason,
+  powerState,
+  difficulty,
+  isFullscreen,
+  activeHint,
+  journalEntryCount,
+  inventory,
+  shortageNotice,
+  lastPayout,
+  onRequestHint,
+  onDismissHint,
+  onOpenJournal,
+  onOpenInventory,
+  onQuickBuySparePart,
+  onDismissShortageNotice,
   onSelectTool,
   onMultimeterModeChange,
   onThermalPaletteChange,
@@ -118,6 +168,7 @@ export function WorkbenchHud({
   onToggleDock,
   onToggleNotes,
   onUpdateNotebook,
+  onOpenDifficulty,
   onOpenSettings,
   onOpenGuide,
   onEnterFullscreenLandscape,
@@ -131,6 +182,21 @@ export function WorkbenchHud({
   const isCompleted = currentStepIndex >= totalSteps;
   const isReadyForPowerTest = activeStep?.actionKind === 'power_test';
   const inspectedPart = hoveredPart ?? selectedPart;
+
+  const stepSpareParts: SparePartCatalogItem[] = activeStep
+    ? Array.from(
+        new Set(
+          activeStep.targetPartIds
+            .map((tid) =>
+              getRequiredSparePartForStep(deviceCase.id, activeStep.actionKind, tid),
+            )
+            .filter((id): id is SparePartId => Boolean(id)),
+        ),
+      ).map((id) => SPARE_PART_MAP[id])
+    : [];
+  const hasMissingStepPart = stepSpareParts.some(
+    (p) => (inventory.stock[p.id]?.quantity ?? 0) === 0,
+  );
 
   const toastClasses =
     toast?.tone === 'danger'
@@ -200,10 +266,18 @@ export function WorkbenchHud({
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               onClick={onEnterFullscreenLandscape}
-              className="hidden sm:flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800/90 px-2.5 py-1 text-xs font-semibold text-slate-200 hover:bg-slate-700 transition-colors whitespace-nowrap shrink-0"
-              title="Skrin Penuh Landskap"
+              className={`flex items-center gap-1 rounded-lg border px-2 py-1 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                isFullscreen
+                  ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
+                  : 'border-slate-700 bg-slate-800/90 text-slate-200 hover:bg-slate-700'
+              }`}
+              title={isFullscreen ? 'Keluar Skrin Penuh' : 'Skrin Penuh Landskap'}
             >
-              <Maximize2 className="h-3.5 w-3.5 text-emerald-400" />
+              {isFullscreen ? (
+                <Minimize2 className="h-3.5 w-3.5 text-emerald-400" />
+              ) : (
+                <Maximize2 className="h-3.5 w-3.5 text-emerald-400" />
+              )}
             </button>
             <button
               onClick={onToggleNotes}
@@ -218,12 +292,65 @@ export function WorkbenchHud({
               <span>Catatan{totalNoteCount > 0 ? ` (${totalNoteCount})` : ''}</span>
             </button>
             <button
+              onClick={() => onOpenInventory(stepSpareParts[0]?.id)}
+              className={`flex items-center gap-1 rounded-lg border px-2 sm:px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                hasMissingStepPart
+                  ? 'border-red-500/60 bg-red-500/15 text-red-200 hover:bg-red-500/25'
+                  : 'border-amber-500/35 bg-amber-500/10 text-amber-200 hover:bg-amber-500/20'
+              }`}
+              title="Inventori Spare Part & Saldo Bengkel (I)"
+            >
+              <Package className="h-3.5 w-3.5 text-amber-400 shrink-0" />
+              <span className="font-mono-tabular hidden sm:inline">
+                {formatRupiah(inventory.balance)}
+              </span>
+              <span className="sm:hidden">Stok</span>
+            </button>
+            <button
+              onClick={onOpenJournal}
+              className="flex items-center gap-1 rounded-lg border border-amber-500/35 bg-amber-500/10 px-2 sm:px-2.5 py-1 text-xs font-semibold text-amber-200 hover:bg-amber-500/20 transition-colors whitespace-nowrap shrink-0"
+              title="Jurnal & Dokumentasi Perbaikan (J)"
+            >
+              <History className="h-3.5 w-3.5 text-amber-400 shrink-0" />
+              <span className="hidden sm:inline">
+                Jurnal{journalEntryCount > 0 ? ` (${journalEntryCount})` : ''}
+              </span>
+            </button>
+            <button
+              onClick={() => onRequestHint(activeHint ? 'detailed' : 'subtle')}
+              className={`flex items-center gap-1 rounded-lg border px-2 sm:px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                activeHint
+                  ? 'border-teal-400/70 bg-teal-500/20 text-teal-100'
+                  : 'border-teal-500/35 bg-teal-500/10 text-teal-200 hover:bg-teal-500/20'
+              }`}
+              title="Petunjuk Langkah Berikutnya (P)"
+            >
+              <Lightbulb className="h-3.5 w-3.5 text-teal-300 shrink-0" />
+              <span className="hidden sm:inline">Petunjuk</span>
+            </button>
+            <button
               onClick={onOpenGuide}
               className="flex items-center gap-1.5 rounded-lg border border-sky-500/35 bg-sky-500/15 px-2.5 py-1 text-xs font-semibold text-sky-200 hover:bg-sky-500/25 transition-colors whitespace-nowrap shrink-0"
             >
               <BookOpen className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">Panduan Real-Life</span>
               <span className="sm:hidden">Panduan</span>
+            </button>
+            <button
+              onClick={onOpenDifficulty}
+              className={`flex items-center gap-1 rounded-lg border px-2 py-1 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                difficulty === 'hard'
+                  ? 'border-red-500/50 bg-red-500/15 text-red-200 hover:bg-red-500/25'
+                  : difficulty === 'easy'
+                    ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
+                    : 'border-amber-500/45 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
+              }`}
+              title={`Kesulitan: ${DIFFICULTY_PROFILES[difficulty].name} — Klik untuk ubah`}
+            >
+              <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
+              <span className="hidden md:inline">
+                {difficulty === 'easy' ? 'Mudah' : difficulty === 'hard' ? 'Sulit' : 'Normal'}
+              </span>
             </button>
             <button
               onClick={onOpenSettings}
@@ -264,18 +391,144 @@ export function WorkbenchHud({
                     · {TOOL_INFO.find((t) => t.id === activeStep.requiredTool)?.shortName}
                     {activeStep.requiredMultimeterMode &&
                       ` (${activeStep.requiredMultimeterMode.replace('_', ' ').toUpperCase()})`}
+                    {difficulty === 'hard' && activeStep.actionKind === 'measure_multimeter'
+                      ? ' · Multi-Cek Primer+Sekunder'
+                      : ''}
                   </span>
                 </div>
                 <p className="text-[11px] text-slate-200 leading-tight truncate">
                   {activeStep.instruction}
                 </p>
               </div>
-              <div className="hidden lg:block max-w-xs truncate text-[11px] text-slate-400 shrink-0">
-                Tip: {activeStep.realLifeTip}
-              </div>
+              {stepSpareParts.length > 0 ? (
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {stepSpareParts.map((sp) => {
+                    const qty = inventory.stock[sp.id]?.quantity ?? 0;
+                    const out = qty === 0;
+                    return (
+                      <button
+                        key={sp.id}
+                        onClick={() => onOpenInventory(sp.id)}
+                        className={`flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[10px] sm:text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                          out
+                            ? 'border-red-500/60 bg-red-500/15 text-red-200 hover:bg-red-500/25'
+                            : 'border-slate-700 bg-[#141d2d] text-slate-200 hover:bg-slate-800'
+                        }`}
+                        title="Klik untuk membuka inventori / membeli komponen ini"
+                      >
+                        <Package className="h-3 w-3 text-amber-400 shrink-0" />
+                        <span className="truncate max-w-[140px]">{sp.name.split(' (')[0]}</span>
+                        <span
+                          className={`font-mono-tabular ${
+                            out ? 'text-red-300 font-bold' : 'text-emerald-300'
+                          }`}
+                        >
+                          {out ? 'Habis' : `Stok ${qty}`}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="hidden lg:block max-w-xs truncate text-[11px] text-slate-400 shrink-0">
+                  Tip: {activeStep.realLifeTip}
+                </div>
+              )}
             </div>
           ) : null}
         </div>
+
+        {/* Spare Part Shortage Action Banner */}
+        {shortageNotice && (
+          <div
+            className="pointer-events-auto flex w-full max-w-3xl flex-wrap items-center justify-between gap-2 rounded-xl border border-red-500/50 bg-[#221116]/96 px-3 py-2 text-xs shadow-lg"
+            role="alert"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <AlertTriangle className="h-4 w-4 text-red-400 shrink-0" />
+              <div className="min-w-0">
+                <span className="font-bold text-red-200">Stok Habis: </span>
+                <span className="text-slate-100">{shortageNotice.partName}</span>
+                <span className="text-slate-400"> · Beli stok dulu sebelum memasang ke 3D.</span>
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {inventory.balance >= shortageNotice.unitPrice && (
+                <button
+                  onClick={() => onQuickBuySparePart(shortageNotice.partId)}
+                  className="flex items-center gap-1 rounded-lg bg-amber-500 px-2.5 py-1 text-[11px] font-bold text-slate-950 hover:bg-amber-400 transition-colors whitespace-nowrap"
+                >
+                  <ShoppingBag className="h-3 w-3" />
+                  Beli 1x ({formatRupiah(shortageNotice.unitPrice)})
+                </button>
+              )}
+              <button
+                onClick={() => onOpenInventory(shortageNotice.partId)}
+                className="rounded-lg border border-slate-600 bg-slate-800 px-2.5 py-1 text-[11px] font-semibold text-slate-100 hover:bg-slate-700 transition-colors whitespace-nowrap"
+              >
+                Buka Toko
+              </button>
+              <button
+                onClick={onDismissShortageNotice}
+                className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+                aria-label="Tutup peringatan stok"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Subtle Contextual Hint Strip */}
+        {activeHint && (
+          <div
+            className="pointer-events-auto flex w-full max-w-3xl items-start justify-between gap-2.5 rounded-xl border border-teal-500/45 bg-[#0c1b20]/95 px-3 py-2 text-xs shadow-lg"
+            role="status"
+            aria-live="polite"
+          >
+            <div className="flex items-start gap-2 min-w-0">
+              <Lightbulb className="h-4 w-4 text-teal-300 shrink-0 mt-0.5" />
+              <div className="min-w-0 space-y-0.5">
+                <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-teal-300">
+                  <span>
+                    {activeHint.level === 'detailed' ? 'Petunjuk Detail' : 'Petunjuk Halus'}
+                  </span>
+                  {activeHint.focusCategory && (
+                    <span className="text-slate-400 font-medium normal-case tracking-normal">
+                      · Area: {activeHint.focusCategory}
+                    </span>
+                  )}
+                </div>
+                <p className="text-[11px] sm:text-xs text-slate-100 leading-snug">
+                  {activeHint.suggestion}
+                </p>
+                {activeHint.detailNote && (
+                  <p className="text-[10px] sm:text-[11px] text-teal-200/80 leading-snug">
+                    {activeHint.detailNote}
+                  </p>
+                )}
+              </div>
+            </div>
+            <div className="flex items-center gap-1 shrink-0">
+              {activeHint.level === 'subtle' && (
+                <button
+                  onClick={() => onRequestHint('detailed')}
+                  className="rounded-md border border-teal-500/40 bg-teal-500/15 px-2 py-0.5 text-[10px] font-semibold text-teal-200 hover:bg-teal-500/25 transition-colors whitespace-nowrap"
+                >
+                  Perjelas
+                </button>
+              )}
+              <button
+                onClick={onDismissHint}
+                className="rounded-md p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-100 transition-colors"
+                aria-label="Tutup petunjuk"
+                title="Tutup petunjuk"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Feedback Toast */}
         {toast && (
@@ -289,24 +542,27 @@ export function WorkbenchHud({
 
       {/* MIDDLE LEFT/RIGHT CORNERS ONLY (Center 3D Viewport stays 100% open) */}
       <div className="safe-px flex items-end justify-between gap-3 py-1">
-        {/* Component Inspector Readout (Bottom-Left on wide screens) */}
-        <div className="hidden lg:block">
-          {inspectedPart && (
-            <div className="pointer-events-auto w-64 rounded-xl border border-slate-800 bg-[#0e141f]/95 p-3 shadow-xl text-xs space-y-1">
-              <div className="text-[10px] font-medium text-amber-400">
-                {inspectedPart.category}
+        {/* Left Corner: Battery Health Indicator + Component Inspector Readout */}
+        <div className="flex flex-col items-start gap-2">
+          <BatteryHealthWidget powerState={powerState} />
+          <div className="hidden lg:block">
+            {inspectedPart && (
+              <div className="pointer-events-auto w-64 rounded-xl border border-slate-800 bg-[#0e141f]/95 p-3 shadow-xl text-xs space-y-1">
+                <div className="text-[10px] font-medium text-amber-400">
+                  {inspectedPart.category}
+                </div>
+                <div className="font-display text-xs font-bold text-slate-100 leading-tight">
+                  {inspectedPart.name}
+                </div>
+                <p className="text-[11px] text-slate-300 leading-snug line-clamp-2">
+                  {inspectedPart.functionDesc}
+                </p>
+                <div className="border-t border-slate-800 pt-1 text-[10px] text-sky-300/90 leading-snug line-clamp-2">
+                  Cek Nyata: {inspectedPart.realLifeCheck}
+                </div>
               </div>
-              <div className="font-display text-xs font-bold text-slate-100 leading-tight">
-                {inspectedPart.name}
-              </div>
-              <p className="text-[11px] text-slate-300 leading-snug line-clamp-2">
-                {inspectedPart.functionDesc}
-              </p>
-              <div className="border-t border-slate-800 pt-1 text-[10px] text-sky-300/90 leading-snug line-clamp-2">
-                Cek Nyata: {inspectedPart.realLifeCheck}
-              </div>
-            </div>
-          )}
+            )}
+          </div>
         </div>
 
         {/* Digital Multimeter or Thermal Camera IR Live Panel (Bottom-Right) */}
@@ -478,7 +734,37 @@ export function WorkbenchHud({
               ))}
             </div>
 
+            {lastPayout && (
+              <div className="rounded-lg border border-amber-500/35 bg-[#161a14] px-3.5 py-2.5 text-xs space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-amber-200">Pendapatan Jasa Servis</span>
+                  <span className="font-mono-tabular font-bold text-emerald-300">
+                    +{formatRupiah(lastPayout.totalEarned)}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400 font-mono-tabular">
+                  <span>
+                    Dasar {formatRupiah(lastPayout.basePay)}
+                    {lastPayout.safetyBonus > 0
+                      ? ` · Bonus K3 0 Salah +${formatRupiah(lastPayout.safetyBonus)}`
+                      : ' · Tanpa Bonus K3'}
+                  </span>
+                  <span>Saldo: {formatRupiah(lastPayout.newBalance)}</span>
+                </div>
+              </div>
+            )}
+
             <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+              <button
+                onClick={() => {
+                  onClosePowerTest();
+                  onOpenJournal();
+                }}
+                className="flex items-center gap-1.5 rounded-lg border border-amber-500/45 bg-amber-500/15 px-3.5 py-2 text-xs font-semibold text-amber-200 hover:bg-amber-500/25"
+              >
+                <History className="h-3.5 w-3.5" />
+                Lihat Jurnal
+              </button>
               <button
                 onClick={onClosePowerTest}
                 className="rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-700"
@@ -532,6 +818,13 @@ export function WorkbenchHud({
             </p>
 
             <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+              <button
+                onClick={onOpenJournal}
+                className="flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs font-semibold text-amber-200 hover:bg-amber-500/20 transition-colors"
+              >
+                <History className="h-3.5 w-3.5" />
+                Jurnal
+              </button>
               <button
                 onClick={onBackToMenu}
                 className="flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-700 transition-colors"

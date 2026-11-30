@@ -1,0 +1,129 @@
+import {
+  AlertTriangle,
+  BatteryCharging,
+  BatteryFull,
+  BatteryLow,
+  BatteryWarning,
+  ShieldCheck,
+  Zap,
+} from 'lucide-react';
+import { DevicePowerState } from '../types/repair';
+
+interface BatteryHealthWidgetProps {
+  powerState: DevicePowerState;
+}
+
+export function BatteryHealthWidget({ powerState }: BatteryHealthWidgetProps) {
+  const {
+    chargePercent,
+    voltageDisplay,
+    sourceLabel,
+    powerRole,
+    isCritical,
+    severity,
+    statusLabel,
+    warningMessage,
+  } = powerState;
+
+  const isBattery = powerRole === 'battery';
+
+  const Icon =
+    severity === 'healthy'
+      ? isBattery
+        ? BatteryCharging
+        : BatteryFull
+      : severity === 'isolated'
+        ? ShieldCheck
+        : isCritical
+          ? isBattery
+            ? BatteryWarning
+            : Zap
+          : BatteryLow;
+
+  const borderClasses =
+    severity === 'critical'
+      ? 'border-red-500/60 bg-[#1a1016]/95'
+      : severity === 'warning'
+        ? 'border-amber-500/55 bg-[#19150e]/95'
+        : severity === 'isolated'
+          ? 'border-sky-500/45 bg-[#0e1624]/95'
+          : 'border-emerald-500/45 bg-[#0e1a18]/95';
+
+  const accentText =
+    severity === 'critical'
+      ? 'text-red-400'
+      : severity === 'warning'
+        ? 'text-amber-300'
+        : severity === 'isolated'
+          ? 'text-sky-300'
+          : 'text-emerald-300';
+
+  const barFill =
+    severity === 'critical'
+      ? 'bg-red-500'
+      : severity === 'warning'
+        ? 'bg-amber-400'
+        : severity === 'isolated'
+          ? 'bg-sky-400'
+          : 'bg-emerald-400';
+
+  const clampedWidth = Math.max(4, Math.min(100, chargePercent));
+
+  return (
+    <div
+      className={`pointer-events-auto w-52 sm:w-64 rounded-xl border p-2.5 shadow-xl text-slate-100 transition-colors ${borderClasses}`}
+      role="status"
+      aria-live="polite"
+    >
+      {/* Header Row */}
+      <div className="flex items-center justify-between gap-2 mb-1.5">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <Icon className={`h-3.5 w-3.5 shrink-0 ${accentText} ${isCritical ? 'animate-pulse' : ''}`} />
+          <span className="font-display text-[10px] sm:text-[11px] font-bold tracking-wide text-slate-200 truncate">
+            {isBattery ? 'KESIHATAN BATERI' : 'DAYA & KAPASITOR'}
+          </span>
+        </div>
+        <span className={`font-mono-tabular text-xs font-bold shrink-0 ${accentText}`}>
+          {chargePercent}%
+        </span>
+      </div>
+
+      {/* Charge Level Meter Bar */}
+      <div className="h-2 w-full overflow-hidden rounded-full bg-slate-800/95 border border-slate-700/70 mb-1.5">
+        <div
+          className={`h-full rounded-full transition-all duration-300 ${barFill} ${
+            isCritical ? 'animate-pulse' : ''
+          }`}
+          style={{ width: `${clampedWidth}%` }}
+        />
+      </div>
+
+      {/* Voltage & Connection Status */}
+      <div className="flex items-center justify-between gap-2 text-[10px]">
+        <span className="font-mono-tabular font-semibold text-slate-200 truncate">
+          {voltageDisplay}
+        </span>
+        <span className={`font-mono-tabular font-bold truncate ${accentText}`}>
+          {statusLabel}
+        </span>
+      </div>
+      <div className="truncate text-[10px] text-slate-400 mt-0.5">{sourceLabel}</div>
+
+      {/* Critical Power / Battery Warning */}
+      {warningMessage && (
+        <div
+          className={`mt-1.5 flex items-start gap-1.5 rounded-lg border px-2 py-1.5 text-[10px] leading-snug ${
+            isCritical
+              ? 'border-red-500/45 bg-red-950/55 text-red-200'
+              : 'border-amber-500/40 bg-amber-950/40 text-amber-200'
+          }`}
+        >
+          <AlertTriangle
+            className={`h-3.5 w-3.5 shrink-0 mt-0.5 ${isCritical ? 'text-red-400' : 'text-amber-300'}`}
+          />
+          <span>{warningMessage}</span>
+        </div>
+      )}
+    </div>
+  );
+}

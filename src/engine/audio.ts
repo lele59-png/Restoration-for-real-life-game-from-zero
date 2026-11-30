@@ -1,140 +1,1056 @@
+import {
+  DeviceId,
+  MultimeterMode,
+  MultimeterReading,
+  PartSpec,
+  ThermalProbeState,
+  ToolId,
+} from '../types/repair';
+
+interface SolderHumNodes {
+  humOsc1: OscillatorNode;
+  humOsc2: OscillatorNode;
+  humFilter: BiquadFilterNode;
+  humGain: GainNode;
+  hissSource: AudioBufferSourceNode;
+  hissFilter: BiquadFilterNode;
+  hissGain: GainNode;
+  busGain: GainNode;
+}
+
+interface FanLoopNodes {
+  airSource: AudioBufferSourceNode;
+  airFilter: BiquadFilterNode;
+  bladeOsc: OscillatorNode;
+  busGain: GainNode;
+}
+
+export interface MultimeterAudioContext {
+  mode: MultimeterMode;
+  reading: MultimeterReading;
+  part: PartSpec;
+}
+
 class RepairAudioEngine {
   private ctx: AudioContext | null = null;
+  private masterGain: GainNode | null = null;
+  private compressor: DynamicsCompressorNode | null = null;
+  private noiseBuffer: AudioBuffer | null = null;
+
   private enabled = true;
+  private activeTool: ToolId = 'inspect';
+  private isHoveringDevice = false;
+  private hoverCategory: PartSpec['category'] | null = null;
+  private solderHum: SolderHumNodes | null = null;
+  private fanLoop: FanLoopNodes | null = null;
+  private poweredFanDevice: DeviceId | null = null;
 
   public setEnabled(enabled: boolean): void {
     this.enabled = enabled;
+    if (!this.ctx || !this.masterGain) {
+      if (!enabled) this.stopAllLoops();
+      return;
+    }
+
+    const now = this.ctx.currentTime;
+    this.masterGain.gain.cancelScheduledValues(now);
+    this.masterGain.gain.setTargetAtTime(enabled ? 0.85 : 0, now, 0.03);
+
+    if (!enabled) {
+      this.stopAllLoops();
+    } else {
+      if (this.activeTool === 'solder') {
+        this.startSolderHum();
+      }
+      if (this.poweredFanDevice) {
+        this.startFanLoop(this.poweredFanDevice);
+      }
+    }
+  }
+
+  public unlock(): void {
+    this.ensureContext();
   }
 
   private ensureContext(): AudioContext | null {
     if (!this.enabled || typeof window === 'undefined') return null;
     if (!this.ctx) {
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtx) return null;
       this.ctx = new AudioCtx();
+
+      this.compressor = this.ctx.createDynamicsCompressor();
+      this.compressor.threshold.setValueAtTime(-16, this.ctx.currentTime);
+      this.compressor.knee.setValueAtTime(18, this.ctx.currentTime);
+      this.compressor.ratio.setValueAtTime(4, this.ctx.currentTime);
+      this.compressor.attack.setValueAtTime(0.003, this.ctx.currentTime);
+      this.compressor.release.setValueAtTime(0.15, this.ctx.currentTime);
+
+      this.masterGain = this.ctx.createGain();
+      this.masterGain.gain.setValueAtTime(this.enabled ? 0.85 : 0, this.ctx.currentTime);
+
+      this.masterGain.connect(this.compressor);
+      this.compressor.connect(this.ctx.destination);
     }
+
     if (this.ctx.state === 'suspended') {
       this.ctx.resume().catch(() => {});
     }
     return this.ctx;
   }
 
-  public playScrewTurn(): void {
-    const ctx = this.ensureContext();
-    if (!ctx) return;
-    const now = ctx.currentTime;
-    for (let i = 0; i < 3; i++) {
-      const t = now + i * 0.06;
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(520 + i * 95, t);
-      osc.frequency.exponentialRampToValueAtTime(260, t + 0.045);
-      gain.gain.setValueAtTime(0.08, t);
-      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(t);
-      osc.stop(t + 0.055);
+  private getOutputNode(ctx: AudioContext): AudioNode {
+    return this.masterGain ?? ctx.destination;
+  }
+
+  private getNoiseBuffer(ctx: AudioContext): AudioBuffer {
+    if (this.noiseBuffer && this.noiseBuffer.sampleRate === ctx.sampleRate) {
+      return this.noiseBuffer;
+    }
+    const length = Math.floor(ctx.sampleRate * 1.5);
+    const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < length; i++) {
+      data[i] = Math.random() * 2 - 1;
+    }
+    this.noiseBuffer = buffer;
+    return buffer;
+  }
+
+  // ==========================================
+  // CONTINUOUS AMBIENT LOOPS (SOLDER IRON & FAN)
+  // ==========================================
+
+  public setActiveToolLoop(tool: ToolId): void {
+    this.activeTool = tool;
+    if (!this.enabled || tool !== 'solder') {
+      this.stopSolderHum();
+      return;
+    }
+    this.startSolderHum();
+  }
+
+  public setToolHoverActive(hovering: boolean, category: PartSpec['category'] | null = null): void {
+    if (this.isHoveringDevice === hovering && this.hoverCategory === category) return;
+    this.isHoveringDevice = hovering;
+    this.hoverCategory = category;
+
+    if (!this.ctx || !this.solderHum) return;
+    const now = this.ctx.currentTime;
+    const isMetalThermal =
+      category === 'Pendingin & Termal' || category === 'Casing & Sekrup';
+    const targetHiss = hovering ? (isMetalThermal ? 0.0085 : 0.0072) : 0.0032;
+    const targetFreq = hovering ? (isMetalThermal ? 3600 : 4800) : 4400;
+
+    this.solderHum.hissGain.gain.cancelScheduledValues(now);
+    this.solderHum.hissGain.gain.setTargetAtTime(targetHiss, now, 0.08);
+    this.solderHum.hissFilter.frequency.cancelScheduledValues(now);
+    this.solderHum.hissFilter.frequency.setTargetAtTime(targetFreq, now, 0.08);
+  }
+
+  public setPoweredFanActive(active: boolean, deviceId: DeviceId): void {
+    const hasFan = deviceId === 'laptop' || deviceId === 'psu';
+    if (!active || !hasFan) {
+      this.poweredFanDevice = null;
+      this.stopFanLoop();
+      return;
+    }
+    this.poweredFanDevice = deviceId;
+    if (this.enabled) {
+      this.startFanLoop(deviceId);
     }
   }
 
-  public playCoverSnap(): void {
+  private startSolderHum(): void {
+    if (this.solderHum || !this.enabled) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const out = this.getOutputNode(ctx);
+
+    const busGain = ctx.createGain();
+    busGain.gain.setValueAtTime(0.0001, now);
+    busGain.gain.linearRampToValueAtTime(1.0, now + 0.18);
+    busGain.connect(out);
+
+    // Subtle 60Hz transformer + 120Hz heater coil hum
+    const humFilter = ctx.createBiquadFilter();
+    humFilter.type = 'lowpass';
+    humFilter.frequency.setValueAtTime(220, now);
+
+    const humGain = ctx.createGain();
+    humGain.gain.setValueAtTime(0.014, now);
+    humFilter.connect(humGain);
+    humGain.connect(busGain);
+
+    const humOsc1 = ctx.createOscillator();
+    humOsc1.type = 'sine';
+    humOsc1.frequency.setValueAtTime(60, now);
+    humOsc1.connect(humFilter);
+
+    const humOsc2 = ctx.createOscillator();
+    humOsc2.type = 'triangle';
+    humOsc2.frequency.setValueAtTime(120, now);
+    const osc2Gain = ctx.createGain();
+    osc2Gain.gain.setValueAtTime(0.35, now);
+    humOsc2.connect(osc2Gain);
+    osc2Gain.connect(humFilter);
+
+    // Faint ceramic 350°C tip thermal air hiss
+    const hissSource = ctx.createBufferSource();
+    hissSource.buffer = this.getNoiseBuffer(ctx);
+    hissSource.loop = true;
+
+    const hissFilter = ctx.createBiquadFilter();
+    hissFilter.type = 'bandpass';
+    hissFilter.frequency.setValueAtTime(4400, now);
+    hissFilter.Q.setValueAtTime(2.2, now);
+
+    const hissGain = ctx.createGain();
+    hissGain.gain.setValueAtTime(this.isHoveringDevice ? 0.0072 : 0.0032, now);
+
+    hissSource.connect(hissFilter);
+    hissFilter.connect(hissGain);
+    hissGain.connect(busGain);
+
+    humOsc1.start(now);
+    humOsc2.start(now);
+    hissSource.start(now);
+
+    this.solderHum = {
+      humOsc1,
+      humOsc2,
+      humFilter,
+      humGain,
+      hissSource,
+      hissFilter,
+      hissGain,
+      busGain,
+    };
+  }
+
+  private stopSolderHum(): void {
+    const nodes = this.solderHum;
+    if (!nodes) return;
+    this.solderHum = null;
+
+    const ctx = this.ctx;
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    try {
+      nodes.busGain.gain.cancelScheduledValues(now);
+      nodes.busGain.gain.setValueAtTime(nodes.busGain.gain.value, now);
+      nodes.busGain.gain.linearRampToValueAtTime(0.0001, now + 0.09);
+      const stopAt = now + 0.11;
+      nodes.humOsc1.stop(stopAt);
+      nodes.humOsc2.stop(stopAt);
+      nodes.hissSource.stop(stopAt);
+      window.setTimeout(() => {
+        try {
+          nodes.busGain.disconnect();
+        } catch {
+          // ignore already disconnected
+        }
+      }, 150);
+    } catch {
+      // ignore cleanup race
+    }
+  }
+
+  private startFanLoop(deviceId: DeviceId): void {
+    if (this.fanLoop || !this.enabled) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const out = this.getOutputNode(ctx);
+
+    const busGain = ctx.createGain();
+    busGain.gain.setValueAtTime(0.0001, now);
+    busGain.gain.linearRampToValueAtTime(1.0, now + 0.55);
+    busGain.connect(out);
+
+    // Filtered airflow noise (laptop blower is higher/tighter, PSU 120mm fan is lower/wider)
+    const airSource = ctx.createBufferSource();
+    airSource.buffer = this.getNoiseBuffer(ctx);
+    airSource.loop = true;
+
+    const airFilter = ctx.createBiquadFilter();
+    airFilter.type = 'bandpass';
+    airFilter.frequency.setValueAtTime(deviceId === 'laptop' ? 760 : 420, now);
+    airFilter.Q.setValueAtTime(deviceId === 'laptop' ? 1.8 : 1.3, now);
+
+    const airGain = ctx.createGain();
+    airGain.gain.setValueAtTime(deviceId === 'laptop' ? 0.015 : 0.013, now);
+
+    airSource.connect(airFilter);
+    airFilter.connect(airGain);
+    airGain.connect(busGain);
+
+    // Faint motor blade-pass hum
+    const bladeOsc = ctx.createOscillator();
+    bladeOsc.type = 'sine';
+    bladeOsc.frequency.setValueAtTime(deviceId === 'laptop' ? 172 : 98, now);
+    const bladeGain = ctx.createGain();
+    bladeGain.gain.setValueAtTime(0.0045, now);
+    bladeOsc.connect(bladeGain);
+    bladeGain.connect(busGain);
+
+    airSource.start(now);
+    bladeOsc.start(now);
+
+    this.fanLoop = { airSource, airFilter, bladeOsc, busGain };
+  }
+
+  private stopFanLoop(): void {
+    const nodes = this.fanLoop;
+    if (!nodes) return;
+    this.fanLoop = null;
+
+    const ctx = this.ctx;
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    try {
+      nodes.busGain.gain.cancelScheduledValues(now);
+      nodes.busGain.gain.setValueAtTime(nodes.busGain.gain.value, now);
+      nodes.busGain.gain.linearRampToValueAtTime(0.0001, now + 0.14);
+      const stopAt = now + 0.16;
+      nodes.airSource.stop(stopAt);
+      nodes.bladeOsc.stop(stopAt);
+      window.setTimeout(() => {
+        try {
+          nodes.busGain.disconnect();
+        } catch {
+          // ignore
+        }
+      }, 200);
+    } catch {
+      // ignore cleanup race
+    }
+  }
+
+  public stopAllLoops(): void {
+    this.poweredFanDevice = null;
+    this.stopSolderHum();
+    this.stopFanLoop();
+  }
+
+  // ==========================================
+  // TOOL PICKUP & SELECTOR SFX
+  // ==========================================
+
+  public playToolSelect(tool: ToolId): void {
     const ctx = this.ensureContext();
     if (!ctx) return;
     const now = ctx.currentTime;
+    const out = this.getOutputNode(ctx);
+
+    if (tool === 'thermal_cam') {
+      this.playThermalShutter();
+      return;
+    }
+
+    if (tool === 'multimeter') {
+      this.playMultimeterDialClick();
+      return;
+    }
+
+    if (tool === 'thermal') {
+      // Soft anti-static brush bristle swish
+      const src = ctx.createBufferSource();
+      src.buffer = this.getNoiseBuffer(ctx);
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'highpass';
+      filter.frequency.setValueAtTime(2200, now);
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.032, now);
+      gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.065);
+      src.connect(filter);
+      filter.connect(gain);
+      gain.connect(out);
+      src.start(now);
+      src.stop(now + 0.07);
+      return;
+    }
+
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+
+    if (tool === 'inspect') {
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(1950, now);
+      osc.frequency.exponentialRampToValueAtTime(1180, now + 0.03);
+      gain.gain.setValueAtTime(0.03, now);
+      gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.035);
+    } else if (tool === 'screwdriver') {
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(760, now);
+      osc.frequency.exponentialRampToValueAtTime(320, now + 0.04);
+      gain.gain.setValueAtTime(0.048, now);
+      gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.048);
+    } else if (tool === 'safety') {
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(460, now);
+      osc.frequency.exponentialRampToValueAtTime(160, now + 0.05);
+      gain.gain.setValueAtTime(0.052, now);
+      gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.055);
+    } else {
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(860, now);
+      osc.frequency.exponentialRampToValueAtTime(230, now + 0.032);
+      gain.gain.setValueAtTime(0.035, now);
+      gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.038);
+    }
+
+    osc.connect(gain);
+    gain.connect(out);
+    osc.start(now);
+    osc.stop(now + 0.065);
+  }
+
+  public playMultimeterDialClick(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const out = this.getOutputNode(ctx);
+
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(1120, now);
+    osc.frequency.exponentialRampToValueAtTime(380, now + 0.025);
+    gain.gain.setValueAtTime(0.06, now);
+    gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.03);
+    osc.connect(gain);
+    gain.connect(out);
+    osc.start(now);
+    osc.stop(now + 0.035);
+  }
+
+  // ==========================================
+  // CONTEXT-AWARE COMPONENT INTERACTION SFX
+  // ==========================================
+
+  public playPartInspect(part: PartSpec, deviceId: DeviceId): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const out = this.getOutputNode(ctx);
+
+    if (part.isScrew) {
+      // Crisp metallic screw head ping (pitch scales with screw size)
+      const baseHz = deviceId === 'smartphone' ? 2550 : deviceId === 'laptop' ? 2050 : 1620;
+      const osc1 = ctx.createOscillator();
+      const osc2 = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc1.type = 'triangle';
+      osc1.frequency.setValueAtTime(baseHz, now);
+      osc1.frequency.exponentialRampToValueAtTime(baseHz * 0.56, now + 0.034);
+      osc2.type = 'sine';
+      osc2.frequency.setValueAtTime(baseHz * 1.48, now);
+      osc2.frequency.exponentialRampToValueAtTime(baseHz * 0.9, now + 0.026);
+      gain.gain.setValueAtTime(0.048, now);
+      gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.042);
+      osc1.connect(gain);
+      osc2.connect(gain);
+      gain.connect(out);
+      osc1.start(now);
+      osc2.start(now);
+      osc1.stop(now + 0.048);
+      osc2.stop(now + 0.048);
+      return;
+    }
+
+    if (part.isCover) {
+      if (deviceId === 'smartphone') {
+        // Tempered glass tap
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(1420, now);
+        osc.frequency.exponentialRampToValueAtTime(920, now + 0.035);
+        gain.gain.setValueAtTime(0.045, now);
+        gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.045);
+        osc.connect(gain);
+        gain.connect(out);
+        osc.start(now);
+        osc.stop(now + 0.05);
+      } else if (deviceId === 'monitor') {
+        // Hollow ABS plastic knock
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(310, now);
+        osc.frequency.exponentialRampToValueAtTime(125, now + 0.048);
+        gain.gain.setValueAtTime(0.06, now);
+        gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.055);
+        osc.connect(gain);
+        gain.connect(out);
+        osc.start(now);
+        osc.stop(now + 0.06);
+      } else {
+        // Brushed aluminium/steel chassis thud
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(deviceId === 'psu' ? 245 : 340, now);
+        osc.frequency.exponentialRampToValueAtTime(115, now + 0.055);
+        gain.gain.setValueAtTime(0.058, now);
+        gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.065);
+        osc.connect(gain);
+        gain.connect(out);
+        osc.start(now);
+        osc.stop(now + 0.07);
+      }
+      return;
+    }
+
+    if (part.category === 'Pendingin & Termal') {
+      // Resonant copper/aluminium heatsink fin ping (or fan flick)
+      const isFan = part.id.includes('fan');
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = isFan ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(isFan ? 680 : 1280, now);
+      osc.frequency.exponentialRampToValueAtTime(isFan ? 260 : 790, now + 0.055);
+      gain.gain.setValueAtTime(0.045, now);
+      gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.065);
+      osc.connect(gain);
+      gain.connect(out);
+      osc.start(now);
+      osc.stop(now + 0.07);
+      return;
+    }
+
+    if (part.category === 'Kapasitor & Fuse') {
+      // Light glass fuse / cylindrical cap tap
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(1520, now);
+      osc.frequency.exponentialRampToValueAtTime(840, now + 0.032);
+      gain.gain.setValueAtTime(0.04, now);
+      gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.04);
+      osc.connect(gain);
+      gain.connect(out);
+      osc.start(now);
+      osc.stop(now + 0.045);
+      return;
+    }
+
+    // Standard FR4 PCB / IC / battery / display component tap
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'sine';
-    osc.frequency.setValueAtTime(220, now);
-    osc.frequency.exponentialRampToValueAtTime(95, now + 0.09);
-    gain.gain.setValueAtTime(0.12, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+    osc.frequency.setValueAtTime(490, now);
+    osc.frequency.exponentialRampToValueAtTime(195, now + 0.04);
+    gain.gain.setValueAtTime(0.045, now);
+    gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.048);
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(out);
     osc.start(now);
-    osc.stop(now + 0.11);
+    osc.stop(now + 0.055);
   }
 
-  public playMultimeterBeep(isContinuityBeep: boolean): void {
+  public playInspectTap(): void {
     const ctx = this.ensureContext();
     if (!ctx) return;
     const now = ctx.currentTime;
+    const out = this.getOutputNode(ctx);
+
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
-    if (isContinuityBeep) {
-      osc.type = 'square';
-      osc.frequency.setValueAtTime(2420, now);
-      gain.gain.setValueAtTime(0.05, now);
-      gain.gain.setValueAtTime(0.05, now + 0.22);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(360, now);
+    osc.frequency.exponentialRampToValueAtTime(155, now + 0.042);
+    gain.gain.setValueAtTime(0.045, now);
+    gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.048);
+
+    osc.connect(gain);
+    gain.connect(out);
+    osc.start(now);
+    osc.stop(now + 0.055);
+  }
+
+  public playScrewTurn(
+    direction: 'loosen' | 'tighten' = 'loosen',
+    deviceId: DeviceId = 'laptop',
+  ): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const out = this.getOutputNode(ctx);
+
+    const isMicro = deviceId === 'smartphone';
+    const isHeavy = deviceId === 'psu' || deviceId === 'monitor' || deviceId === 'amplifier';
+    const stepInterval = isMicro ? 0.045 : isHeavy ? 0.068 : 0.056;
+    const pitchFactor = isMicro ? 1.28 : isHeavy ? 0.78 : 1.0;
+
+    const steps = direction === 'tighten' ? 4 : 3;
+    for (let i = 0; i < steps; i++) {
+      const t = now + i * stepInterval;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+
+      if (direction === 'tighten') {
+        const baseFreq = (370 + i * 95) * pitchFactor;
+        osc.frequency.setValueAtTime(baseFreq, t);
+        osc.frequency.exponentialRampToValueAtTime(baseFreq * 0.62, t + 0.04);
+      } else {
+        const baseFreq = (640 - i * 85) * pitchFactor;
+        osc.frequency.setValueAtTime(baseFreq, t);
+        osc.frequency.exponentialRampToValueAtTime(220 * pitchFactor, t + 0.042);
+      }
+
+      gain.gain.setValueAtTime(isMicro ? 0.052 : 0.068, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.048);
       osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now);
-      osc.stop(now + 0.29);
-    } else {
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(1180, now);
-      gain.gain.setValueAtTime(0.045, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now);
-      osc.stop(now + 0.08);
+      gain.connect(out);
+      osc.start(t);
+      osc.stop(t + 0.052);
+    }
+
+    // Subtle final torque-settle click when tightening screws back in
+    if (direction === 'tighten') {
+      const settleT = now + steps * stepInterval + 0.012;
+      const torqueOsc = ctx.createOscillator();
+      const torqueGain = ctx.createGain();
+      torqueOsc.type = 'sine';
+      torqueOsc.frequency.setValueAtTime(920 * pitchFactor, settleT);
+      torqueOsc.frequency.exponentialRampToValueAtTime(340 * pitchFactor, settleT + 0.032);
+      torqueGain.gain.setValueAtTime(0.072, settleT);
+      torqueGain.gain.exponentialRampToValueAtTime(0.0008, settleT + 0.04);
+      torqueOsc.connect(torqueGain);
+      torqueGain.connect(out);
+      torqueOsc.start(settleT);
+      torqueOsc.stop(settleT + 0.045);
     }
   }
 
-  public playSolderSizzle(): void {
+  public playCoverSnap(
+    deviceId: DeviceId = 'laptop',
+    kind: 'cover' | 'heatsink' | 'connector' = 'cover',
+  ): void {
     const ctx = this.ensureContext();
     if (!ctx) return;
     const now = ctx.currentTime;
-    const duration = 0.32;
+    const out = this.getOutputNode(ctx);
+
+    if (kind === 'connector') {
+      // Crisp tiny FPC / battery plug unlatch click
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(1320, now);
+      osc.frequency.exponentialRampToValueAtTime(420, now + 0.036);
+      gain.gain.setValueAtTime(0.068, now);
+      gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.044);
+      osc.connect(gain);
+      gain.connect(out);
+      osc.start(now);
+      osc.stop(now + 0.05);
+      return;
+    }
+
+    if (kind === 'heatsink') {
+      // Dried thermal paste suction-release pop + copper lift
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(340, now);
+      osc.frequency.exponentialRampToValueAtTime(145, now + 0.075);
+      gain.gain.setValueAtTime(0.09, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.088);
+      osc.connect(gain);
+      gain.connect(out);
+      osc.start(now);
+      osc.stop(now + 0.095);
+      return;
+    }
+
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = deviceId === 'psu' ? 'triangle' : 'sine';
+    const startHz =
+      deviceId === 'smartphone' ? 420 : deviceId === 'monitor' ? 310 : deviceId === 'psu' ? 190 : 250;
+    const endHz = deviceId === 'smartphone' ? 155 : 82;
+    osc.frequency.setValueAtTime(startHz, now);
+    osc.frequency.exponentialRampToValueAtTime(endHz, now + 0.085);
+    gain.gain.setValueAtTime(0.095, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.098);
+    osc.connect(gain);
+    gain.connect(out);
+    osc.start(now);
+    osc.stop(now + 0.105);
+  }
+
+  public playEsdSnap(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const out = this.getOutputNode(ctx);
+
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(1650, now);
+    osc.frequency.exponentialRampToValueAtTime(520, now + 0.045);
+    gain.gain.setValueAtTime(0.08, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
+    osc.connect(gain);
+    gain.connect(out);
+    osc.start(now);
+    osc.stop(now + 0.06);
+  }
+
+  public playMultimeterProbe({ mode, reading, part }: MultimeterAudioContext): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const out = this.getOutputNode(ctx);
+
+    // 1. Metallic / PCB pad probe-tip contact tick tailored to target material
+    const tick = ctx.createOscillator();
+    const tickGain = ctx.createGain();
+    tick.type = 'triangle';
+    const isMetal =
+      part.isScrew ||
+      part.category === 'Pendingin & Termal' ||
+      part.category === 'Casing & Sekrup';
+    tick.frequency.setValueAtTime(isMetal ? 3200 : 2400, now);
+    tick.frequency.exponentialRampToValueAtTime(isMetal ? 1150 : 780, now + 0.016);
+    tickGain.gain.setValueAtTime(0.028, now);
+    tickGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.02);
+    tick.connect(tickGain);
+    tickGain.connect(out);
+    tick.start(now);
+    tick.stop(now + 0.024);
+
+    // 2. Mode & reading-aware DMM measurement response
+    if (mode === 'continuity') {
+      if (reading.isBeep) {
+        const lp = ctx.createBiquadFilter();
+        lp.type = 'lowpass';
+        lp.frequency.setValueAtTime(3800, now);
+
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'square';
+        osc.frequency.setValueAtTime(2420, now + 0.012);
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(0.048, now + 0.02);
+        gain.gain.setValueAtTime(0.048, now + 0.21);
+        gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.28);
+
+        osc.connect(lp);
+        lp.connect(gain);
+        gain.connect(out);
+        osc.start(now + 0.012);
+        osc.stop(now + 0.29);
+      } else {
+        // Open Loop (OL): dry muted click + faint low confirmation tick
+        const openOsc = ctx.createOscillator();
+        const openGain = ctx.createGain();
+        openOsc.type = 'sine';
+        openOsc.frequency.setValueAtTime(480, now + 0.014);
+        openOsc.frequency.exponentialRampToValueAtTime(290, now + 0.048);
+        openGain.gain.setValueAtTime(0.024, now + 0.014);
+        openGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.055);
+        openOsc.connect(openGain);
+        openGain.connect(out);
+        openOsc.start(now + 0.014);
+        openOsc.stop(now + 0.06);
+      }
+      return;
+    }
+
+    if (mode === 'dc_volts') {
+      if (reading.status === 'danger') {
+        // Urgent double HV alert chirp (308V / 265V / 24.6V still charged)
+        [0.012, 0.095].forEach((offset, idx) => {
+          const t = now + offset;
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(idx === 0 ? 1880 : 2280, t);
+          gain.gain.setValueAtTime(0.055, t);
+          gain.gain.exponentialRampToValueAtTime(0.0008, t + 0.065);
+          osc.connect(gain);
+          gain.connect(out);
+          osc.start(t);
+          osc.stop(t + 0.07);
+        });
+        return;
+      }
+
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      const freq = reading.status === 'fault' ? 760 : reading.status === 'open' ? 540 : 1240;
+      osc.frequency.setValueAtTime(freq, now + 0.01);
+      gain.gain.setValueAtTime(0.04, now + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.08);
+      osc.connect(gain);
+      gain.connect(out);
+      osc.start(now + 0.01);
+      osc.stop(now + 0.088);
+      return;
+    }
+
+    if (mode === 'resistance') {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      if (reading.status === 'open') {
+        osc.frequency.setValueAtTime(1620, now + 0.012);
+        gain.gain.setValueAtTime(0.025, now + 0.012);
+        gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.048);
+      } else if (reading.status === 'fault') {
+        osc.frequency.setValueAtTime(660, now + 0.012);
+        osc.frequency.linearRampToValueAtTime(580, now + 0.085);
+        gain.gain.setValueAtTime(0.038, now + 0.012);
+        gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.095);
+      } else {
+        osc.frequency.setValueAtTime(980, now + 0.012);
+        gain.gain.setValueAtTime(0.036, now + 0.012);
+        gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.075);
+      }
+      osc.connect(gain);
+      gain.connect(out);
+      osc.start(now + 0.012);
+      osc.stop(now + 0.1);
+      return;
+    }
+
+    // Capacitance (µF): realistic capacitor charge-ramp sweep
+    if (reading.status === 'normal') {
+      const isLargeCap =
+        part.id === 'psu_hv_cap' ||
+        part.id === 'psu_out_caps' ||
+        part.id === 'amp_filter_caps';
+      const dur = isLargeCap ? 0.17 : 0.1;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(isLargeCap ? 380 : 540, now + 0.014);
+      osc.frequency.exponentialRampToValueAtTime(1340, now + 0.014 + dur);
+      gain.gain.setValueAtTime(0.002, now + 0.014);
+      gain.gain.linearRampToValueAtTime(0.042, now + 0.038);
+      gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.024 + dur);
+      osc.connect(gain);
+      gain.connect(out);
+      osc.start(now + 0.014);
+      osc.stop(now + 0.03 + dur);
+    } else if (reading.status === 'fault') {
+      // Stunted short sweep for leaky / degraded capacitor
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(420, now + 0.014);
+      osc.frequency.linearRampToValueAtTime(670, now + 0.075);
+      gain.gain.setValueAtTime(0.04, now + 0.014);
+      gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.085);
+      osc.connect(gain);
+      gain.connect(out);
+      osc.start(now + 0.014);
+      osc.stop(now + 0.09);
+    } else {
+      // Open / non-capacitor tap
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(520, now + 0.012);
+      gain.gain.setValueAtTime(0.024, now + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.05);
+      osc.connect(gain);
+      gain.connect(out);
+      osc.start(now + 0.012);
+      osc.stop(now + 0.055);
+    }
+  }
+
+  public playMultimeterBeep(isContinuityBeep: boolean): void {
+    this.playMultimeterProbe({
+      mode: isContinuityBeep ? 'continuity' : 'dc_volts',
+      reading: {
+        display: '0',
+        unit: '',
+        isBeep: isContinuityBeep,
+        status: 'normal',
+        interpretation: '',
+      },
+      part: {
+        id: 'generic',
+        name: 'Generic',
+        category: 'PCB & IC',
+        functionDesc: '',
+        realLifeCheck: '',
+        explodedOffset: [0, 0, 0],
+        readings: {
+          healthy: {
+            dc_volts: { display: '0', unit: 'V', isBeep: false, status: 'normal', interpretation: '' },
+            resistance: { display: '0', unit: 'Ω', isBeep: false, status: 'normal', interpretation: '' },
+            continuity: { display: '0', unit: 'Ω', isBeep: false, status: 'normal', interpretation: '' },
+            capacitance: { display: '0', unit: 'µF', isBeep: false, status: 'normal', interpretation: '' },
+          },
+        },
+      },
+    });
+  }
+
+  public playSolderAction(
+    kind: 'desolder_replace' | 'reflow_solder' = 'desolder_replace',
+    part?: PartSpec,
+  ): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const out = this.getOutputNode(ctx);
+
+    const isHeavyJoint =
+      part?.category === 'Kapasitor & Fuse' ||
+      part?.id === 'sm_battery' ||
+      part?.id === 'amp_ic_solder';
+    const duration = isHeavyJoint ? 0.42 : 0.32;
+
+    // Optional desolder-pump vacuum pop right before fresh tinning sizzle
+    if (kind === 'desolder_replace') {
+      const pop = ctx.createOscillator();
+      const popGain = ctx.createGain();
+      pop.type = 'sine';
+      pop.frequency.setValueAtTime(215, now);
+      pop.frequency.exponentialRampToValueAtTime(68, now + 0.055);
+      popGain.gain.setValueAtTime(0.085, now);
+      popGain.gain.exponentialRampToValueAtTime(0.001, now + 0.065);
+      pop.connect(popGain);
+      popGain.connect(out);
+      pop.start(now);
+      pop.stop(now + 0.07);
+    }
+
+    const sizzleStart = kind === 'desolder_replace' ? now + 0.045 : now;
     const bufferSize = Math.floor(ctx.sampleRate * duration);
     const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
     const data = buffer.getChannelData(0);
     for (let i = 0; i < bufferSize; i++) {
-      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.45));
+      const decay = Math.exp(-i / (bufferSize * 0.44));
+      const crackle = Math.random() > 0.96 ? 1.45 : 0.72;
+      data[i] = (Math.random() * 2 - 1) * decay * crackle;
     }
+
     const noise = ctx.createBufferSource();
     noise.buffer = buffer;
 
     const filter = ctx.createBiquadFilter();
     filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(3400, now);
-    filter.Q.setValueAtTime(1.6, now);
+    filter.frequency.setValueAtTime(kind === 'reflow_solder' ? 4200 : 3600, sizzleStart);
+    filter.frequency.exponentialRampToValueAtTime(2050, sizzleStart + duration);
+    filter.Q.setValueAtTime(1.5, sizzleStart);
 
     const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.14, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+    gain.gain.setValueAtTime(0.01, sizzleStart);
+    gain.gain.linearRampToValueAtTime(isHeavyJoint ? 0.135 : 0.115, sizzleStart + 0.025);
+    gain.gain.exponentialRampToValueAtTime(0.001, sizzleStart + duration);
 
     noise.connect(filter);
     filter.connect(gain);
-    gain.connect(ctx.destination);
-    noise.start(now);
+    gain.connect(out);
+    noise.start(sizzleStart);
+
+    if (this.solderHum) {
+      this.solderHum.hissGain.gain.cancelScheduledValues(now);
+      this.solderHum.hissGain.gain.setValueAtTime(0.012, now);
+      this.solderHum.hissGain.gain.setTargetAtTime(
+        this.isHoveringDevice ? 0.0075 : 0.0032,
+        now + 0.28,
+        0.1,
+      );
+    }
   }
 
-  public playDischargeSnap(): void {
+  public playSolderSizzle(): void {
+    this.playSolderAction('desolder_replace');
+  }
+
+  public playThermalPasteApply(): void {
     const ctx = this.ensureContext();
     if (!ctx) return;
     const now = ctx.currentTime;
+    const out = this.getOutputNode(ctx);
+
+    const src = ctx.createBufferSource();
+    src.buffer = this.getNoiseBuffer(ctx);
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(920, now);
+    filter.frequency.exponentialRampToValueAtTime(380, now + 0.16);
+    filter.Q.setValueAtTime(1.8, now);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.002, now);
+    gain.gain.linearRampToValueAtTime(0.085, now + 0.035);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(out);
+    src.start(now);
+    src.stop(now + 0.19);
+  }
+
+  public playDischargeSnap(deviceId: DeviceId = 'psu'): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const out = this.getOutputNode(ctx);
+
+    const isHighVoltage = deviceId === 'psu' || deviceId === 'monitor';
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(1400, now);
-    osc.frequency.exponentialRampToValueAtTime(140, now + 0.12);
-    gain.gain.setValueAtTime(0.12, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+    osc.frequency.setValueAtTime(isHighVoltage ? 1550 : 980, now);
+    osc.frequency.exponentialRampToValueAtTime(isHighVoltage ? 120 : 175, now + (isHighVoltage ? 0.14 : 0.09));
+    gain.gain.setValueAtTime(isHighVoltage ? 0.105 : 0.075, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + (isHighVoltage ? 0.155 : 0.1));
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(out);
     osc.start(now);
-    osc.stop(now + 0.15);
+    osc.stop(now + 0.165);
+
+    if (isHighVoltage) {
+      // Brief resistor-bleed crackle tail for 308V/265V discharge
+      const src = ctx.createBufferSource();
+      src.buffer = this.getNoiseBuffer(ctx);
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'bandpass';
+      hp.frequency.setValueAtTime(3200, now);
+      const nGain = ctx.createGain();
+      nGain.gain.setValueAtTime(0.045, now);
+      nGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.09);
+      src.connect(hp);
+      hp.connect(nGain);
+      nGain.connect(out);
+      src.start(now);
+      src.stop(now + 0.1);
+    }
   }
 
-  public playBrushClean(): void {
+  public playBrushClean(category?: PartSpec['category']): void {
     const ctx = this.ensureContext();
     if (!ctx) return;
     const now = ctx.currentTime;
-    const duration = 0.22;
+    const out = this.getOutputNode(ctx);
+
+    const isSolventSpray = category === 'Display & Audio' || category === 'PCB & IC';
+    const duration = isSolventSpray ? 0.25 : 0.21;
+
     const bufferSize = Math.floor(ctx.sampleRate * duration);
     const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
     const data = buffer.getChannelData(0);
@@ -146,14 +1062,17 @@ class RepairAudioEngine {
     src.buffer = buffer;
 
     const filter = ctx.createBiquadFilter();
-    filter.type = 'highpass';
-    filter.frequency.setValueAtTime(1800, now);
+    filter.type = isSolventSpray ? 'bandpass' : 'highpass';
+    filter.frequency.setValueAtTime(isSolventSpray ? 3200 : 1800, now);
+    if (isSolventSpray) {
+      filter.Q.setValueAtTime(1.1, now);
+    }
 
     const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.08, now);
+    gain.gain.setValueAtTime(isSolventSpray ? 0.082 : 0.072, now);
     src.connect(filter);
     filter.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(out);
     src.start(now);
   }
 
@@ -161,6 +1080,8 @@ class RepairAudioEngine {
     const ctx = this.ensureContext();
     if (!ctx) return;
     const now = ctx.currentTime;
+    const out = this.getOutputNode(ctx);
+
     const notes = [523.25, 659.25, 783.99, 1046.5];
     notes.forEach((freq, idx) => {
       const t = now + idx * 0.085;
@@ -168,10 +1089,10 @@ class RepairAudioEngine {
       const gain = ctx.createGain();
       osc.type = 'sine';
       osc.frequency.setValueAtTime(freq, t);
-      gain.gain.setValueAtTime(0.08, t);
+      gain.gain.setValueAtTime(0.075, t);
       gain.gain.exponentialRampToValueAtTime(0.001, t + 0.35);
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(out);
       osc.start(t);
       osc.stop(t + 0.36);
     });
@@ -181,15 +1102,17 @@ class RepairAudioEngine {
     const ctx = this.ensureContext();
     if (!ctx) return;
     const now = ctx.currentTime;
+    const out = this.getOutputNode(ctx);
+
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'sawtooth';
     osc.frequency.setValueAtTime(155, now);
     osc.frequency.setValueAtTime(125, now + 0.11);
-    gain.gain.setValueAtTime(0.09, now);
+    gain.gain.setValueAtTime(0.08, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(out);
     osc.start(now);
     osc.stop(now + 0.25);
   }
@@ -198,7 +1121,9 @@ class RepairAudioEngine {
     const ctx = this.ensureContext();
     if (!ctx) return;
     const now = ctx.currentTime;
+    const out = this.getOutputNode(ctx);
     const duration = 0.45;
+
     const bufferSize = Math.floor(ctx.sampleRate * duration);
     const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
     const data = buffer.getChannelData(0);
@@ -209,7 +1134,7 @@ class RepairAudioEngine {
     noise.buffer = buffer;
 
     const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.24, now);
+    gain.gain.setValueAtTime(0.22, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
 
     const osc = ctx.createOscillator();
@@ -218,35 +1143,119 @@ class RepairAudioEngine {
     osc.frequency.exponentialRampToValueAtTime(55, now + 0.35);
 
     const oscGain = ctx.createGain();
-    oscGain.gain.setValueAtTime(0.16, now);
+    oscGain.gain.setValueAtTime(0.14, now);
     oscGain.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
 
     noise.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(out);
     osc.connect(oscGain);
-    oscGain.connect(ctx.destination);
+    oscGain.connect(out);
 
     noise.start(now);
     osc.start(now);
     osc.stop(now + 0.38);
   }
 
-  public playThermalScanTick(): void {
+  public playThermalShutter(): void {
     const ctx = this.ensureContext();
     if (!ctx) return;
     const now = ctx.currentTime;
+    const out = this.getOutputNode(ctx);
+
+    [0, 0.052].forEach((offset, idx) => {
+      const t = now + offset;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(idx === 0 ? 1480 : 1220, t);
+      osc.frequency.exponentialRampToValueAtTime(420, t + 0.018);
+      gain.gain.setValueAtTime(0.045, t);
+      gain.gain.exponentialRampToValueAtTime(0.0008, t + 0.022);
+      osc.connect(gain);
+      gain.connect(out);
+      osc.start(t);
+      osc.stop(t + 0.025);
+    });
+  }
+
+  public playThermalScanTick(
+    status: ThermalProbeState['status'] = 'normal',
+    spotTempC = 32,
+  ): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const out = this.getOutputNode(ctx);
+
+    if (status === 'cover_blocked') {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(520, now);
+      osc.frequency.exponentialRampToValueAtTime(340, now + 0.04);
+      gain.gain.setValueAtTime(0.03, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+      osc.connect(gain);
+      gain.connect(out);
+      osc.start(now);
+      osc.stop(now + 0.055);
+      return;
+    }
+
+    if (status === 'hotspot') {
+      [0, 0.055].forEach((offset, idx) => {
+        const t = now + offset;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(idx === 0 ? 1920 : 2420, t);
+        gain.gain.setValueAtTime(0.042, t);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + 0.055);
+        osc.connect(gain);
+        gain.connect(out);
+        osc.start(t);
+        osc.stop(t + 0.06);
+      });
+      return;
+    }
+
+    const tempRatio = Math.max(0, Math.min(1, (spotTempC - 24) / 70));
+    const baseFreq = 1180 + tempRatio * 680;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'sine';
-    osc.frequency.setValueAtTime(1650, now);
-    osc.frequency.exponentialRampToValueAtTime(2150, now + 0.045);
-    gain.gain.setValueAtTime(0.038, now);
+    osc.frequency.setValueAtTime(baseFreq, now);
+    osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.24, now + 0.045);
+    gain.gain.setValueAtTime(0.035, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(out);
     osc.start(now);
     osc.stop(now + 0.065);
+  }
+
+  public playHintChime(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const out = this.getOutputNode(ctx);
+
+    [880, 1174.66].forEach((freq, idx) => {
+      const t = now + idx * 0.065;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.034, t + 0.014);
+      gain.gain.exponentialRampToValueAtTime(0.0008, t + 0.19);
+      osc.connect(gain);
+      gain.connect(out);
+      osc.start(t);
+      osc.stop(t + 0.2);
+    });
   }
 }
 
 export const repairAudio = new RepairAudioEngine();
+export { RepairAudioEngine };

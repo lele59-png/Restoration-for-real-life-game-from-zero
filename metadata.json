@@ -1,6 +1,6 @@
 {
-  "name": "Touge Drift Jepun 3D",
-  "description": "Permainan drift kereta 3D berlatarkan laluan gunung Touge di Jepun dengan kereta ikonik JDM.",
+  "name": "restoration from zer0",
+  "description": "Game simulasi perbaikan barang elektronik 3D realistis dengan multimeter, solder, panduan teknisi dunia nyata, serta pengaturan FPS dan grafik anti-lag.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }
