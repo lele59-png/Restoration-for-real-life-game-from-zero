@@ -9,6 +9,8 @@ import {
   PartSpec,
   PerformanceTelemetry,
   RepairSettings,
+  ThermalPalette,
+  ThermalProbeState,
   ToolId,
 } from '../types/repair';
 import { DEVICE_CASES } from '../data/devices';
@@ -16,6 +18,12 @@ import { buildDeviceModel, BuiltDeviceAssembly } from './deviceModels';
 import { createESDMatTexture } from './textures';
 import { RepairParticleSystem } from './particles';
 import { repairAudio } from './audio';
+import { WorkbenchToolRig } from './toolRig';
+import {
+  ComputedThermalSnapshot,
+  computeThermalSnapshot,
+  createThermalMaterial,
+} from './thermalCamera';
 
 // Reusable math objects (Zero GC in render loop)
 const _vec3 = new THREE.Vector3();
@@ -30,8 +38,11 @@ export interface EngineCallbacks {
   onPartHover: (part: PartSpec | null) => void;
   onPartSelected: (part: PartSpec | null) => void;
   onMultimeterProbe: (probe: MultimeterProbeState) => void;
+  onThermalProbe: (probe: ThermalProbeState) => void;
   onStepCompleted: (nextStepIndex: number) => void;
   onFeedbackToast: (tone: 'info' | 'success' | 'warning' | 'danger', message: string) => void;
+  onMistake: (count: number, reason: string) => void;
+  onRepairFailed: (reason: string) => void;
   onPowerTestComplete: () => void;
   onContextLost: (lost: boolean) => void;
 }
@@ -50,6 +61,7 @@ export class RepairSceneEngine {
   private deskGroup!: THREE.Group;
   private envRenderTarget: THREE.WebGLRenderTarget | null = null;
   private particles!: RepairParticleSystem;
+  private toolRig!: WorkbenchToolRig;
 
   private isSoftwareGl = false;
   private gpuName = 'WebGL2 GPU';
@@ -72,6 +84,17 @@ export class RepairSceneEngine {
   private repairedParts = new Set<string>();
   private poweredOn = false;
   private safetyMistakes = 0;
+  private mistakeCount = 0;
+  private readonly maxMistakes = 5;
+  private repairFailed = false;
+
+  // Thermal Camera state
+  private thermalPalette: ThermalPalette = 'ironbow';
+  private thermalActive = false;
+  private originalMeshMaterials = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>();
+  private thermalPartMaterials = new Map<string, THREE.ShaderMaterial>();
+  private thermalBaseMaterial: THREE.ShaderMaterial | null = null;
+  private currentThermalSnapshot: ComputedThermalSnapshot | null = null;
 
   private hoveredPartId: string | null = null;
   private selectedPartId: string | null = null;
@@ -250,12 +273,19 @@ export class RepairSceneEngine {
     this.particles = new RepairParticleSystem();
     this.scene.add(this.particles.points);
 
+    this.toolRig = new WorkbenchToolRig();
+    this.scene.add(this.toolRig.root);
+    this.scene.add(this.toolRig.getReticleObject());
+
     if (!this.isSoftwareGl) {
       this.renderer.compile(this.scene, this.camera);
     }
   }
 
   public loadDevice(deviceId: DeviceId): void {
+    this.setThermalViewActive(false);
+    this.disposeThermalMaterials();
+
     if (this.assembly) {
       this.scene.remove(this.assembly.root);
       this.assembly.dispose();
@@ -271,18 +301,26 @@ export class RepairSceneEngine {
     this.repairedParts.clear();
     this.poweredOn = false;
     this.safetyMistakes = 0;
+    this.mistakeCount = 0;
+    this.repairFailed = false;
+    this.completedSubTargets.clear();
     this.hoveredPartId = null;
     this.selectedPartId = null;
     this.explodedTarget = 0;
     this.explodedCurrent = 0;
+    this.currentTool = 'inspect';
+    this.toolRig.setTool('inspect');
+    this.toolRig.setHoverPoint(null);
 
     const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
     this.assembly = buildDeviceModel(deviceId, maxAniso, this.isSoftwareGl);
     this.scene.add(this.assembly.root);
+    this.refreshThermalSnapshot();
 
     this.setCameraPreset('overview');
     this.callbacks.onPartSelected(null);
     this.callbacks.onPartHover(null);
+    this.callbacks.onMistake(0, '');
     this.callbacks.onStepCompleted(0);
   }
 
@@ -325,6 +363,20 @@ export class RepairSceneEngine {
 
   public setTool(tool: ToolId): void {
     this.currentTool = tool;
+    this.toolRig.setTool(tool);
+    this.setThermalViewActive(tool === 'thermal_cam');
+  }
+
+  public setThermalPalette(palette: ThermalPalette): void {
+    this.thermalPalette = palette;
+    const pIdx = palette === 'ironbow' ? 0 : palette === 'lava' ? 1 : 2;
+    this.thermalPartMaterials.forEach((m) => {
+      m.uniforms.uPalette.value = pIdx;
+    });
+    if (this.thermalBaseMaterial) {
+      this.thermalBaseMaterial.uniforms.uPalette.value = pIdx;
+    }
+    this.emitThermalProbe(this.hoveredPartId ?? this.selectedPartId);
   }
 
   public setMultimeterMode(mode: MultimeterMode): void {
@@ -359,14 +411,14 @@ export class RepairSceneEngine {
   }
 
   public runPowerTest(): void {
+    if (this.repairFailed) return;
     const deviceCase = DEVICE_CASES[this.deviceId];
     const currentStep = deviceCase.steps[this.currentStepIndex];
 
     if (!currentStep || currentStep.actionKind !== 'power_test') {
-      repairAudio.playErrorBuzz();
-      this.callbacks.onFeedbackToast(
-        'warning',
-        'Selesaikan langkah pembongkaran & perbaikan komponen dulu sebelum melakukan Uji Nyala!',
+      this.registerMistake(
+        null,
+        'Uji Nyala terlalu cepat sebelum perbaikan selesai — risiko litar pintas!',
       );
       return;
     }
@@ -383,6 +435,7 @@ export class RepairSceneEngine {
 
     repairAudio.playPowerOnChime();
     this.currentStepIndex++;
+    this.refreshThermalSnapshot();
     this.callbacks.onStepCompleted(this.currentStepIndex);
     this.callbacks.onPowerTestComplete();
   }
@@ -392,6 +445,7 @@ export class RepairSceneEngine {
     dom.addEventListener('pointerdown', this.onPointerDown);
     dom.addEventListener('pointermove', this.onPointerMove);
     dom.addEventListener('pointerup', this.onPointerUp);
+    dom.addEventListener('pointerleave', this.onPointerLeave);
     dom.addEventListener('webglcontextlost', this.onContextLost);
     dom.addEventListener('webglcontextrestored', this.onContextRestored);
     window.addEventListener('resize', this.onResize);
@@ -441,20 +495,34 @@ export class RepairSceneEngine {
 
   private onPointerMove = (e: PointerEvent): void => {
     const now = performance.now();
-    if (now - this.lastHoverRaycastTs < 40) return; // throttle 25Hz
+    if (now - this.lastHoverRaycastTs < 32) return; // throttle ~31Hz for smooth 3D tool tracking
     this.lastHoverRaycastTs = now;
 
     const hit = this.pickPart(e);
+    this.toolRig.setHoverPoint(hit ? hit.point : null);
     const nextHover = hit ? hit.partId : null;
     if (nextHover !== this.hoveredPartId) {
       this.hoveredPartId = nextHover;
-      this.renderer.domElement.style.cursor = nextHover ? 'pointer' : 'grab';
+      this.renderer.domElement.style.cursor = nextHover ? 'crosshair' : 'grab';
       const spec = nextHover ? DEVICE_CASES[this.deviceId].parts[nextHover] ?? null : null;
       this.callbacks.onPartHover(spec);
+      if (this.thermalActive && nextHover) {
+        this.emitThermalProbe(nextHover);
+      }
+    }
+  };
+
+  private onPointerLeave = (): void => {
+    this.toolRig.setHoverPoint(null);
+    if (this.hoveredPartId !== null) {
+      this.hoveredPartId = null;
+      this.renderer.domElement.style.cursor = 'grab';
+      this.callbacks.onPartHover(null);
     }
   };
 
   private onPointerUp = (e: PointerEvent): void => {
+    if (this.repairFailed) return;
     const dx = e.clientX - this.pointerDownX;
     const dy = e.clientY - this.pointerDownY;
     if (dx * dx + dy * dy > 36) return; // user dragged camera, ignore click
@@ -469,7 +537,34 @@ export class RepairSceneEngine {
     this.handlePartInteraction(hit.partId, hit.point);
   };
 
+  private registerMistake(point: THREE.Vector3 | null, reason: string): void {
+    if (this.repairFailed) return;
+    this.mistakeCount = Math.min(this.maxMistakes, this.mistakeCount + 1);
+    const sparkPos = point ?? _vec3.set(0, 0.28, 0);
+
+    if (this.mistakeCount >= this.maxMistakes) {
+      this.repairFailed = true;
+      this.particles.emit(sparkPos, 'spark', 34);
+      this.particles.emit(sparkPos, 'smoke', 24);
+      this.toolRig.triggerAction('spark_fail', sparkPos);
+      repairAudio.playShortCircuitPop();
+      this.callbacks.onMistake(this.mistakeCount, reason);
+      this.callbacks.onRepairFailed(reason);
+      return;
+    }
+
+    this.particles.emit(sparkPos, 'spark', 16);
+    this.toolRig.triggerAction('spark_fail', sparkPos);
+    repairAudio.playErrorBuzz();
+    this.callbacks.onMistake(this.mistakeCount, reason);
+    this.callbacks.onFeedbackToast(
+      'danger',
+      `Kesalahan ${this.mistakeCount}/${this.maxMistakes}: ${reason}`,
+    );
+  }
+
   private handlePartInteraction(partId: string, hitPoint: THREE.Vector3): void {
+    if (this.repairFailed) return;
     const deviceCase = DEVICE_CASES[this.deviceId];
     const partSpec = deviceCase.parts[partId];
     const partNode = this.assembly?.parts.get(partId);
@@ -478,8 +573,50 @@ export class RepairSceneEngine {
     this.selectedPartId = partId;
     this.callbacks.onPartSelected(partSpec);
 
-    // 1. Always allow Multimeter probing on any component so user can learn & inspect freely!
+    const step = deviceCase.steps[this.currentStepIndex];
+
+    // 0. Thermal Camera IR scanning (non-contact, always safe!)
+    if (this.currentTool === 'thermal_cam') {
+      this.toolRig.triggerAction('scan', hitPoint);
+      repairAudio.playThermalScanTick();
+      this.refreshThermalSnapshot();
+      const probe = this.emitThermalProbe(partId);
+      if (probe) {
+        if (probe.status === 'cover_blocked') {
+          this.callbacks.onFeedbackToast('warning', probe.diagnosis);
+        } else if (probe.status === 'hotspot') {
+          this.callbacks.onFeedbackToast(
+            'danger',
+            `Hotspot Terdeteksi (${probe.spotTempC.toFixed(1)}°C): ${probe.diagnosis}`,
+          );
+        } else {
+          this.callbacks.onFeedbackToast(
+            'info',
+            `Kamera IR (${partSpec.name}): ${probe.spotTempC.toFixed(1)}°C — ${probe.diagnosis}`,
+          );
+        }
+      }
+      return;
+    }
+
+    // 1. Multimeter probing
     if (this.currentTool === 'multimeter') {
+      this.toolRig.triggerAction('probe', hitPoint);
+
+      // Real-life hazard: probing an undischarged HV capacitor in Ω / Continuity / Capacitance mode blows fuse & sparks!
+      if (
+        partSpec.requiresDischargeBeforeTouch &&
+        !this.hvDischarged &&
+        this.multimeterMode !== 'dc_volts'
+      ) {
+        this.safetyMistakes++;
+        this.registerMistake(
+          hitPoint,
+          'Kapasitor 400V masih bermuatan! Jangan ukur pakai mode Ω/Buzzer sebelum di-discharge (pakai V DC atau Safety K3).',
+        );
+        return;
+      }
+
       const isFaultyState = this.checkIsPartCurrentlyFaulty(partId);
       const readingSet =
         isFaultyState && partSpec.readings.faulty
@@ -496,7 +633,6 @@ export class RepairSceneEngine {
       });
 
       // Check if this measurement satisfies the active step
-      const step = deviceCase.steps[this.currentStepIndex];
       if (
         step &&
         step.actionKind === 'measure_multimeter' &&
@@ -508,16 +644,20 @@ export class RepairSceneEngine {
         ) {
           this.advanceStep(`Pengukuran ${partSpec.name} selesai: ${reading.display} ${reading.unit}.`);
         } else {
-          this.callbacks.onFeedbackToast(
-            'warning',
-            `Pindahkan selektor Multimeter ke mode yang tepat sesuai instruksi langkah ini.`,
+          this.registerMistake(
+            hitPoint,
+            `Selektor Multimeter salah! Putar ke ${step.requiredMultimeterMode.replace('_', ' ').toUpperCase()} untuk ${partSpec.name}.`,
           );
         }
+      } else if (step && step.actionKind === 'measure_multimeter') {
+        this.registerMistake(
+          hitPoint,
+          `Komponen target pengukuran salah (${partSpec.name}). Ukur komponen yang disorot biru.`,
+        );
       }
       return;
     }
 
-    const step = deviceCase.steps[this.currentStepIndex];
     if (!step) {
       this.callbacks.onFeedbackToast('info', `${partSpec.name}: Perbaikan perangkat ini telah selesai.`);
       return;
@@ -532,10 +672,8 @@ export class RepairSceneEngine {
       step.actionKind !== 'remove_cover'
     ) {
       this.safetyMistakes++;
-      repairAudio.playErrorBuzz();
-      this.particles.emit(hitPoint, 'spark', 18);
-      this.callbacks.onFeedbackToast(
-        'danger',
+      this.registerMistake(
+        hitPoint,
         'BAHAYA K3! Kapasitor tegangan tinggi belum di-discharge! Gunakan Safety K3 (3) pada kapasitor utama dulu.',
       );
       return;
@@ -552,9 +690,8 @@ export class RepairSceneEngine {
       step.actionKind !== 'safety_esd'
     ) {
       this.safetyMistakes++;
-      repairAudio.playErrorBuzz();
-      this.callbacks.onFeedbackToast(
-        'warning',
+      this.registerMistake(
+        hitPoint,
         'Aturan K3 Real-Life: Putuskan konektor baterai lebih dulu dengan Safety K3 (3) sebelum menyentuh board lain!',
       );
       return;
@@ -562,18 +699,34 @@ export class RepairSceneEngine {
 
     // 3. Check if user selected wrong tool or wrong target for current step
     if (this.currentTool !== step.requiredTool) {
-      repairAudio.playErrorBuzz();
-      this.callbacks.onFeedbackToast(
-        'warning',
-        `Alat kurang tepat untuk "${step.title}". Pilih alat yang disarankan pada petunjuk langkah.`,
+      // Allow pure visual inspection on non-target parts without penalty
+      if (this.currentTool === 'inspect' && !step.targetPartIds.includes(partId)) {
+        this.toolRig.triggerAction('pry', hitPoint);
+        this.callbacks.onFeedbackToast(
+          'info',
+          `Inspeksi ${partSpec.name}. Pilih ${DEVICE_CASES[this.deviceId].steps[this.currentStepIndex].title} dengan alat yang sesuai.`,
+        );
+        return;
+      }
+      this.registerMistake(
+        hitPoint,
+        `Alat salah untuk "${step.title}"! Gunakan alat yang sesuai pada petunjuk langkah.`,
       );
       return;
     }
 
     if (!step.targetPartIds.includes(partId)) {
-      this.callbacks.onFeedbackToast(
-        'info',
-        `Kamu mengklik ${partSpec.name}. Untuk langkah aktif, fokus ke target yang disorot.`,
+      if (this.currentTool === 'inspect') {
+        this.toolRig.triggerAction('pry', hitPoint);
+        this.callbacks.onFeedbackToast(
+          'info',
+          `Kamu mengklik ${partSpec.name}. Fokus ke target langkah yang disorot biru.`,
+        );
+        return;
+      }
+      this.registerMistake(
+        hitPoint,
+        `Komponen salah (${partSpec.name}) untuk "${step.title}". Klik komponen target yang disorot biru.`,
       );
       return;
     }
@@ -582,12 +735,14 @@ export class RepairSceneEngine {
     switch (step.actionKind) {
       case 'safety_esd':
         this.esdProtected = true;
+        this.toolRig.triggerAction('discharge', hitPoint);
         repairAudio.playCoverSnap();
         this.advanceStep('Gelang anti-statis ESD aktif — motherboard aman dari listrik statis.');
         break;
 
       case 'safety_discharge':
         this.hvDischarged = true;
+        this.toolRig.triggerAction('discharge', hitPoint);
         repairAudio.playDischargeSnap();
         this.particles.emit(hitPoint, 'spark', 14);
         this.advanceStep('Muatan kapasitor tegangan tinggi berhasil dikosongkan ke < 0.2V DC!');
@@ -596,18 +751,21 @@ export class RepairSceneEngine {
       case 'disconnect_battery':
         this.batteryDisconnected = true;
         partNode.onVisualRepair?.('clean');
+        this.toolRig.triggerAction('pry', hitPoint);
         repairAudio.playCoverSnap();
         this.advanceStep('Konektor baterai terputus dengan aman — arus ke motherboard terisolasi.');
         break;
 
       case 'unscrew':
         partNode.targetRemoved = 1;
+        this.toolRig.triggerAction('spin', hitPoint);
         repairAudio.playScrewTurn();
         this.advanceStep(`${partSpec.name} dilepas dan ditata rapi di wadah magnet ESD.`);
         break;
 
       case 'remove_cover':
         partNode.targetRemoved = 1;
+        this.toolRig.triggerAction('pry', hitPoint);
         repairAudio.playCoverSnap();
         this.markSubTargetOrAdvance(partId, `${partSpec.name} berhasil diangkat.`);
         break;
@@ -615,6 +773,7 @@ export class RepairSceneEngine {
       case 'clean_thermal':
         this.cleanedParts.add(partId);
         partNode.onVisualRepair?.('clean');
+        this.toolRig.triggerAction('brush', hitPoint);
         repairAudio.playBrushClean();
         this.markSubTargetOrAdvance(partId, `${partSpec.name} bersih dari debu & kerak dengan IPA 99%.`);
         break;
@@ -622,6 +781,7 @@ export class RepairSceneEngine {
       case 'apply_thermal':
         this.repairedParts.add(partId);
         partNode.onVisualRepair?.('repaired');
+        this.toolRig.triggerAction('brush', hitPoint);
         repairAudio.playCoverSnap();
         this.advanceStep('Pasta termal baru dioleskan merata di atas die prosesor!');
         break;
@@ -633,6 +793,7 @@ export class RepairSceneEngine {
         if (partId === 'sm_battery') {
           this.batteryDisconnected = false;
         }
+        this.toolRig.triggerAction('solder', hitPoint);
         repairAudio.playSolderSizzle();
         this.particles.emit(hitPoint, 'smoke', 18);
         this.markSubTargetOrAdvance(partId, `${partSpec.name} selesai disolder dengan timah rapi.`);
@@ -649,6 +810,7 @@ export class RepairSceneEngine {
         if (this.deviceId === 'laptop') {
           this.assembly?.parts.get('lp_battery')?.onVisualRepair?.('repaired');
         }
+        this.toolRig.triggerAction('spin', hitPoint);
         repairAudio.playScrewTurn();
         this.markSubTargetOrAdvance(partId, `${partSpec.name} & sekrup terpasang kembali.`);
         break;
@@ -674,8 +836,160 @@ export class RepairSceneEngine {
   private advanceStep(msg: string): void {
     this.completedSubTargets.clear();
     this.currentStepIndex++;
+    this.refreshThermalSnapshot();
     this.callbacks.onFeedbackToast('success', msg);
     this.callbacks.onStepCompleted(this.currentStepIndex);
+  }
+
+  private ensureThermalMaterials(): void {
+    if (!this.assembly || this.thermalBaseMaterial) return;
+    this.thermalBaseMaterial = createThermalMaterial(this.thermalPalette);
+    this.originalMeshMaterials.clear();
+
+    this.assembly.root.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) {
+        const mesh = obj as THREE.Mesh;
+        this.originalMeshMaterials.set(mesh, mesh.material);
+        const partId = mesh.userData.partId as string | undefined;
+        if (partId && !this.thermalPartMaterials.has(partId)) {
+          this.thermalPartMaterials.set(partId, createThermalMaterial(this.thermalPalette));
+        }
+      }
+    });
+  }
+
+  private disposeThermalMaterials(): void {
+    this.thermalPartMaterials.forEach((m) => m.dispose());
+    this.thermalPartMaterials.clear();
+    this.thermalBaseMaterial?.dispose();
+    this.thermalBaseMaterial = null;
+    this.originalMeshMaterials.clear();
+    this.currentThermalSnapshot = null;
+  }
+
+  private setThermalViewActive(active: boolean): void {
+    if (this.thermalActive === active) return;
+    this.thermalActive = active;
+
+    if (active) {
+      this.ensureThermalMaterials();
+      this.refreshThermalSnapshot();
+      this.originalMeshMaterials.forEach((_origMat, mesh) => {
+        const partId = mesh.userData.partId as string | undefined;
+        const tMat =
+          (partId ? this.thermalPartMaterials.get(partId) : undefined) ?? this.thermalBaseMaterial;
+        if (tMat) {
+          mesh.material = tMat;
+        }
+      });
+      (this.scene.background as THREE.Color).setHex(0x05060f);
+      if (this.scene.fog) {
+        (this.scene.fog as THREE.FogExp2).color.setHex(0x05060f);
+      }
+      repairAudio.playThermalScanTick();
+      this.emitThermalProbe(this.hoveredPartId ?? this.selectedPartId);
+    } else {
+      this.originalMeshMaterials.forEach((origMat, mesh) => {
+        mesh.material = origMat;
+      });
+      (this.scene.background as THREE.Color).setHex(0x0d131f);
+      if (this.scene.fog) {
+        (this.scene.fog as THREE.FogExp2).color.setHex(0x0d131f);
+      }
+    }
+  }
+
+  private refreshThermalSnapshot(): void {
+    this.currentThermalSnapshot = computeThermalSnapshot({
+      deviceId: this.deviceId,
+      cleanedParts: this.cleanedParts,
+      repairedParts: this.repairedParts,
+      hvDischarged: this.hvDischarged,
+      batteryDisconnected: this.batteryDisconnected,
+      poweredOn: this.poweredOn,
+      assembly: this.assembly,
+    });
+    this.syncThermalUniforms(0);
+    if (this.thermalActive) {
+      this.emitThermalProbe(this.hoveredPartId ?? this.selectedPartId);
+    }
+  }
+
+  private syncThermalUniforms(elapsed: number): void {
+    if (!this.currentThermalSnapshot) return;
+    const snap = this.currentThermalSnapshot;
+
+    const applyUniforms = (mat: THREE.ShaderMaterial, partId: string | null) => {
+      mat.uniforms.uAmbientTemp.value = snap.ambientTempC;
+      mat.uniforms.uTime.value = elapsed;
+      const partReading = partId ? snap.partReadings.get(partId) : undefined;
+      mat.uniforms.uPartBaseTemp.value = partReading
+        ? Math.min(partReading.spotTempC, snap.ambientTempC + 10)
+        : snap.ambientTempC + 1.5;
+      mat.uniforms.uHoverBoost.value = partId && partId === this.hoveredPartId ? 1.0 : 0.0;
+
+      const uPos = mat.uniforms.uHotspots.value as THREE.Vector3[];
+      const uTemp = mat.uniforms.uHotTemps.value as number[];
+      const uRad = mat.uniforms.uHotRadii.value as number[];
+
+      for (let i = 0; i < uPos.length; i++) {
+        const hs = snap.hotspots[i];
+        if (hs) {
+          const node = this.assembly?.parts.get(hs.partId);
+          uPos[i].copy(hs.localOffset);
+          if (node) {
+            uPos[i].add(node.group.position);
+          }
+          uTemp[i] = hs.tempC;
+          uRad[i] = hs.radius;
+        } else {
+          uPos[i].set(0, -10, 0);
+          uTemp[i] = snap.ambientTempC;
+          uRad[i] = 0.2;
+        }
+      }
+    };
+
+    if (this.thermalBaseMaterial) {
+      applyUniforms(this.thermalBaseMaterial, null);
+    }
+    this.thermalPartMaterials.forEach((mat, partId) => {
+      applyUniforms(mat, partId);
+    });
+  }
+
+  private emitThermalProbe(partId: string | null): ThermalProbeState | null {
+    const snap = this.currentThermalSnapshot;
+    if (!snap) return null;
+
+    const deviceCase = DEVICE_CASES[this.deviceId];
+    const partSpec = partId ? deviceCase.parts[partId] : undefined;
+    const reading = partId ? snap.partReadings.get(partId) : undefined;
+
+    const probe: ThermalProbeState = {
+      partId: partId ?? null,
+      partName: partSpec ? partSpec.name : null,
+      spotTempC: reading ? reading.spotTempC : snap.maxBoardTempC,
+      maxBoardTempC: snap.maxBoardTempC,
+      ambientTempC: snap.ambientTempC,
+      status: reading
+        ? reading.status
+        : snap.maxBoardTempC >= 65
+          ? 'hotspot'
+          : snap.maxBoardTempC >= 40
+            ? 'warm'
+            : 'normal',
+      diagnosis: reading
+        ? reading.diagnosis
+        : snap.maxBoardTempC >= 65
+          ? `Titik panas terdeteksi (${snap.maxBoardTempC.toFixed(1)}°C)! Arahkan kursor atau klik komponen yang menyala kuning/putih.`
+          : 'Distribusi suhu PCB dalam batas normal.',
+      palette: this.thermalPalette,
+      timestamp: Date.now(),
+    };
+
+    this.callbacks.onThermalProbe(probe);
+    return probe;
   }
 
   private checkIsPartCurrentlyFaulty(partId: string): boolean {
@@ -689,7 +1003,7 @@ export class RepairSceneEngine {
   }
 
   private updateHighlights(elapsed: number): void {
-    if (!this.assembly) return;
+    if (!this.assembly || this.thermalActive) return;
     const step = DEVICE_CASES[this.deviceId].steps[this.currentStepIndex];
     const pulse = 0.14 + Math.sin(elapsed * 4.2) * 0.08;
 
@@ -776,6 +1090,10 @@ export class RepairSceneEngine {
     }
 
     this.particles.update(delta);
+    this.toolRig.update(delta, elapsed);
+    if (this.thermalActive) {
+      this.syncThermalUniforms(elapsed);
+    }
     this.updateHighlights(elapsed);
   }
 
@@ -868,12 +1186,16 @@ export class RepairSceneEngine {
     dom.removeEventListener('pointerdown', this.onPointerDown);
     dom.removeEventListener('pointermove', this.onPointerMove);
     dom.removeEventListener('pointerup', this.onPointerUp);
+    dom.removeEventListener('pointerleave', this.onPointerLeave);
     dom.removeEventListener('webglcontextlost', this.onContextLost);
     dom.removeEventListener('webglcontextrestored', this.onContextRestored);
     window.removeEventListener('resize', this.onResize);
 
+    this.setThermalViewActive(false);
+    this.disposeThermalMaterials();
     this.assembly?.dispose();
     this.particles.dispose();
+    this.toolRig.dispose();
     this.envRenderTarget?.dispose();
     this.controls.dispose();
 

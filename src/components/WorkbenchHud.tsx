@@ -1,4 +1,5 @@
 import {
+  AlertTriangle,
   ArrowLeft,
   BookOpen,
   CheckCircle2,
@@ -13,8 +14,11 @@ import {
   MonitorCog,
   NotebookPen,
   Power,
+  RotateCcw,
   ShieldCheck,
+  Thermometer,
   Wrench,
+  Zap,
 } from 'lucide-react';
 import { TOOL_INFO } from '../data/devices';
 import {
@@ -26,9 +30,12 @@ import {
   PartSpec,
   PerformanceTelemetry,
   RepairSettings,
+  ThermalPalette,
+  ThermalProbeState,
   ToolId,
 } from '../types/repair';
 import { MultimeterWidget } from './MultimeterWidget';
+import { ThermalCameraWidget } from './ThermalCameraWidget';
 import { TechnicianNotesPanel } from './TechnicianNotesPanel';
 
 interface WorkbenchHudProps {
@@ -37,6 +44,7 @@ interface WorkbenchHudProps {
   currentTool: ToolId;
   multimeterMode: MultimeterMode;
   multimeterProbe: MultimeterProbeState;
+  thermalProbe: ThermalProbeState;
   explodedAmount: number;
   dockCollapsed: boolean;
   hoveredPart: PartSpec | null;
@@ -48,8 +56,13 @@ interface WorkbenchHudProps {
   contextLost: boolean;
   notesOpen: boolean;
   notebook: DeviceTechnicianNotebook;
+  mistakeCount: number;
+  maxMistakes: number;
+  repairFailed: boolean;
+  failureReason: string | null;
   onSelectTool: (tool: ToolId) => void;
   onMultimeterModeChange: (mode: MultimeterMode) => void;
+  onThermalPaletteChange: (palette: ThermalPalette) => void;
   onExplodedChange: (val: number) => void;
   onCameraPreset: (preset: CameraPreset) => void;
   onRunPowerTest: () => void;
@@ -71,6 +84,7 @@ const TOOL_ICONS: Record<ToolId, typeof Eye> = {
   multimeter: Gauge,
   solder: Flame,
   thermal: Droplets,
+  thermal_cam: Thermometer,
 };
 
 export function WorkbenchHud({
@@ -79,6 +93,7 @@ export function WorkbenchHud({
   currentTool,
   multimeterMode,
   multimeterProbe,
+  thermalProbe,
   explodedAmount,
   dockCollapsed,
   hoveredPart,
@@ -90,8 +105,13 @@ export function WorkbenchHud({
   contextLost,
   notesOpen,
   notebook,
+  mistakeCount,
+  maxMistakes,
+  repairFailed,
+  failureReason,
   onSelectTool,
   onMultimeterModeChange,
+  onThermalPaletteChange,
   onExplodedChange,
   onCameraPreset,
   onRunPowerTest,
@@ -154,10 +174,24 @@ export function WorkbenchHud({
               <div className="truncate font-display text-xs sm:text-sm font-bold text-slate-100">
                 {deviceCase.name}
               </div>
-              <div className="font-mono-tabular text-[11px] text-slate-400 whitespace-nowrap shrink-0">
-                {Math.min(currentStepIndex + 1, totalSteps)}/{totalSteps}
+              <div className="font-mono-tabular text-[11px] text-slate-400 whitespace-nowrap shrink-0 flex items-center gap-1.5">
+                <span>
+                  {Math.min(currentStepIndex + 1, totalSteps)}/{totalSteps}
+                </span>
+                <span
+                  className={
+                    mistakeCount >= 3
+                      ? 'text-red-400 font-bold'
+                      : mistakeCount > 0
+                        ? 'text-amber-400 font-semibold'
+                        : 'text-slate-400'
+                  }
+                  title="Batas kesalahan sebelum litar pintas (maks 5 kali)"
+                >
+                  · Kesalahan {mistakeCount}/{maxMistakes}
+                </span>
                 {settings.showFpsCounter && (
-                  <span className="ml-1.5 text-emerald-400">· {telemetry.fps} FPS</span>
+                  <span className="text-emerald-400">· {telemetry.fps} FPS</span>
                 )}
               </div>
             </div>
@@ -275,13 +309,19 @@ export function WorkbenchHud({
           )}
         </div>
 
-        {/* Digital Multimeter Live Panel (Bottom-Right when Tool 4 active) */}
+        {/* Digital Multimeter or Thermal Camera IR Live Panel (Bottom-Right) */}
         <div className={`ml-auto transition-transform ${notesOpen ? 'md:mr-[388px]' : ''}`}>
           {currentTool === 'multimeter' && (
             <MultimeterWidget
               mode={multimeterMode}
               probe={multimeterProbe}
               onModeChange={onMultimeterModeChange}
+            />
+          )}
+          {currentTool === 'thermal_cam' && (
+            <ThermalCameraWidget
+              probe={thermalProbe}
+              onPaletteChange={onThermalPaletteChange}
             />
           )}
         </div>
@@ -308,9 +348,9 @@ export function WorkbenchHud({
         </button>
 
         {!dockCollapsed && (
-          <div className="pointer-events-auto w-full max-w-[960px] rounded-xl border border-slate-700/80 bg-[#0e141f]/96 p-2 shadow-2xl space-y-1.5">
-            {/* Row 1: All 6 Workbench Tools in Single Compact Landscape Row */}
-            <div className="grid grid-cols-6 gap-1 sm:gap-1.5">
+          <div className="pointer-events-auto w-full max-w-[1040px] rounded-xl border border-slate-700/80 bg-[#0e141f]/96 p-2 shadow-2xl space-y-1.5">
+            {/* Row 1: All 7 Workbench Tools in Single Compact Landscape Row */}
+            <div className="grid grid-cols-7 gap-1 sm:gap-1.5">
               {TOOL_INFO.map((tool) => {
                 const Icon = TOOL_ICONS[tool.id];
                 const active = currentTool === tool.id;
@@ -450,6 +490,61 @@ export function WorkbenchHud({
                 className="rounded-lg bg-amber-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-amber-400"
               >
                 Pilih Perangkat Lain
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* REPAIR FAILED (5 MISTAKES SHORT-CIRCUIT SPARK) MODAL */}
+      {repairFailed && (
+        <div
+          className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="w-full max-w-md rounded-xl border border-red-500/60 bg-[#140e12] p-5 shadow-2xl space-y-3.5 text-slate-100">
+            <div className="flex items-center gap-3">
+              <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-red-500/20 text-red-400 shrink-0">
+                <Zap className="h-5 w-5" />
+              </div>
+              <div>
+                <div className="text-[11px] font-bold uppercase tracking-wider text-red-400">
+                  Litar Pintas / Kerosakan Berlaku ({mistakeCount}/{maxMistakes})
+                </div>
+                <h2 className="font-display text-base sm:text-lg font-bold text-white">
+                  Pembaikan Gagal — Komponen Terbakar!
+                </h2>
+              </div>
+            </div>
+
+            {failureReason && (
+              <div className="flex items-start gap-2 rounded-lg border border-red-500/35 bg-red-950/40 p-2.5 text-xs text-red-200 leading-relaxed">
+                <AlertTriangle className="h-4 w-4 text-red-400 shrink-0 mt-0.5" />
+                <span>{failureReason}</span>
+              </div>
+            )}
+
+            <p className="text-xs text-slate-300 leading-relaxed">
+              Dalam dunia nyata, kesalahan berulang seperti menyentuh kapasitor bermuatan, salah
+              mode multimeter, atau salah alat saat komponen berarus dapat menyebabkan percikan
+              api (spark) dan merusak jalur PCB.
+            </p>
+
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+              <button
+                onClick={onBackToMenu}
+                className="flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-700 transition-colors"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                Kembali ke Menu Awal
+              </button>
+              <button
+                onClick={onRestartDevice}
+                className="flex items-center gap-1.5 rounded-lg bg-red-600 px-4 py-2 text-xs font-bold text-white hover:bg-red-500 transition-colors"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                Ulangi Pembaikan
               </button>
             </div>
           </div>

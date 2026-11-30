@@ -43,6 +43,13 @@ export const TOOL_INFO = [
     shortName: 'Bersih/Pasta',
     desc: 'Bersihkan debu, korosi PCB dengan IPA 99%, atau oleskan pasta termal baru pada chip.',
   },
+  {
+    id: 'thermal_cam' as const,
+    key: '7',
+    name: 'Kamera Termal IR (FLIR)',
+    shortName: 'Kamera IR',
+    desc: 'Pindai distribusi panas PCB untuk menemukan komponen short, bocor arus, atau overheat secara real-time.',
+  },
 ];
 
 export const MULTIMETER_REAL_LIFE_CHEATSHEET = [
@@ -100,6 +107,10 @@ export const REAL_LIFE_COMPONENT_GUIDE = [
   {
     name: 'Solderan Retak (Cold Solder Joint)',
     tips: 'Sering terjadi pada soket charger, jack RCA, atau kaki IC Audio yang panas. Ciri visual: timah terlihat kusam, berlubang, atau melingkari pin tanpa menempel ke pad PCB. Solusi: beri sedikit flux, panaskan solder 330–350°C hingga timah mengalir mengilap.',
+  },
+  {
+    name: 'Kamera Termal IR & Deteksi Short PCB',
+    tips: 'Saat motherboard mengalami short atau kebocoran arus, komponen yang bermasalah akan membuang energi menjadi panas (P = I²R) dan menyala terang putih/kuning di Kamera Termal (>70°C). Buka casing penutup terlebih dahulu karena kaca/logam memantulkan sinar inframerah. Di bengkel tanpa kamera IR, teknisi memakai semprotan uap rosin/IPA untuk melihat titik mana yang paling cepat menguap.',
   },
 ];
 

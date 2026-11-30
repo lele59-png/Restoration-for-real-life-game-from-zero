@@ -17,6 +17,8 @@ import {
   PartSpec,
   PerformanceTelemetry,
   RepairSettings,
+  ThermalPalette,
+  ThermalProbeState,
   ToolId,
 } from './types/repair';
 
@@ -125,6 +127,9 @@ export default function App() {
   const [currentTool, setCurrentTool] = useState<ToolId>('inspect');
   const [multimeterMode, setMultimeterMode] = useState<MultimeterMode>('dc_volts');
   const [explodedAmount, setExplodedAmount] = useState(0);
+  const [mistakeCount, setMistakeCount] = useState(0);
+  const [repairFailed, setRepairFailed] = useState(false);
+  const [failureReason, setFailureReason] = useState<string | null>(null);
 
   const [hoveredPart, setHoveredPart] = useState<PartSpec | null>(null);
   const [selectedPart, setSelectedPart] = useState<PartSpec | null>(null);
@@ -132,6 +137,17 @@ export default function App() {
     mode: 'dc_volts',
     partName: null,
     reading: null,
+    timestamp: 0,
+  });
+  const [thermalProbe, setThermalProbe] = useState<ThermalProbeState>({
+    partId: null,
+    partName: null,
+    spotTempC: 25.4,
+    maxBoardTempC: 25.4,
+    ambientTempC: 25.4,
+    status: 'normal',
+    diagnosis: 'Arahkan kursor ke komponen PCB untuk memindai suhu inframerah.',
+    palette: 'ironbow',
     timestamp: 0,
   });
 
@@ -217,8 +233,14 @@ export default function App() {
       onPartHover: (part) => setHoveredPart(part),
       onPartSelected: (part) => setSelectedPart(part),
       onMultimeterProbe: (probe) => setMultimeterProbe(probe),
+      onThermalProbe: (probe) => setThermalProbe(probe),
       onStepCompleted: (nextIdx) => setCurrentStepIndex(nextIdx),
       onFeedbackToast: (tone, msg) => showToast(tone, msg),
+      onMistake: (count) => setMistakeCount(count),
+      onRepairFailed: (reason) => {
+        setRepairFailed(true);
+        setFailureReason(reason);
+      },
       onPowerTestComplete: () => {
         setPowerTestOpen(true);
         const elapsedSec = Math.max(1, Math.round((Date.now() - sessionStartRef.current) / 1000));
@@ -298,6 +320,9 @@ export default function App() {
     setHoveredPart(null);
     setSelectedPart(null);
     setPowerTestOpen(false);
+    setMistakeCount(0);
+    setRepairFailed(false);
+    setFailureReason(null);
     setToast(null);
     setMultimeterProbe({ mode: 'dc_volts', partName: null, reading: null, timestamp: 0 });
     sessionStartRef.current = Date.now();
@@ -317,6 +342,10 @@ export default function App() {
   const handleMultimeterModeChange = useCallback((mode: MultimeterMode) => {
     setMultimeterMode(mode);
     engineRef.current?.setMultimeterMode(mode);
+  }, []);
+
+  const handleThermalPaletteChange = useCallback((palette: ThermalPalette) => {
+    engineRef.current?.setThermalPalette(palette);
   }, []);
 
   const handleExplodedChange = useCallback((val: number) => {
@@ -379,6 +408,7 @@ export default function App() {
           currentTool={currentTool}
           multimeterMode={multimeterMode}
           multimeterProbe={multimeterProbe}
+          thermalProbe={thermalProbe}
           explodedAmount={explodedAmount}
           dockCollapsed={dockCollapsed}
           hoveredPart={hoveredPart}
@@ -390,8 +420,13 @@ export default function App() {
           contextLost={contextLost}
           notesOpen={notesOpen}
           notebook={activeNotebook}
+          mistakeCount={mistakeCount}
+          maxMistakes={5}
+          repairFailed={repairFailed}
+          failureReason={failureReason}
           onSelectTool={handleSelectTool}
           onMultimeterModeChange={handleMultimeterModeChange}
+          onThermalPaletteChange={handleThermalPaletteChange}
           onExplodedChange={handleExplodedChange}
           onCameraPreset={handleCameraPreset}
           onRunPowerTest={handleRunPowerTest}
@@ -404,6 +439,9 @@ export default function App() {
           onBackToMenu={() => {
             setPowerTestOpen(false);
             setNotesOpen(false);
+            setMistakeCount(0);
+            setRepairFailed(false);
+            setFailureReason(null);
             setInWorkbench(false);
           }}
           onRestartDevice={handleRestartDevice}

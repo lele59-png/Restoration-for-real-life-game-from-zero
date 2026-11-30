@@ -6,7 +6,10 @@ export type ToolId =
   | 'safety'
   | 'multimeter'
   | 'solder'
-  | 'thermal';
+  | 'thermal'
+  | 'thermal_cam';
+
+export type ThermalPalette = 'ironbow' | 'lava' | 'arctic';
 
 export type MultimeterMode =
   | 'dc_volts'
@@ -136,6 +139,18 @@ export interface MultimeterProbeState {
   mode: MultimeterMode;
   partName: string | null;
   reading: MultimeterReading | null;
+  timestamp: number;
+}
+
+export interface ThermalProbeState {
+  partId: string | null;
+  partName: string | null;
+  spotTempC: number;
+  maxBoardTempC: number;
+  ambientTempC: number;
+  status: 'normal' | 'warm' | 'hotspot' | 'cover_blocked';
+  diagnosis: string;
+  palette: ThermalPalette;
   timestamp: number;
 }
 
