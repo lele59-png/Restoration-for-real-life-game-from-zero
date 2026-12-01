@@ -32,6 +32,9 @@ export function RealLifeGuideModal({
 
   return (
     <div
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-2.5 @[640px]:p-4"
       role="dialog"
       aria-modal="true"
@@ -96,7 +99,7 @@ export function RealLifeGuideModal({
         </div>
 
         {/* Content */}
-        <div className="flex-1 min-h-0 overflow-y-auto px-4 py-3 @[640px]:px-5 @[640px]:py-4 space-y-4 text-sm leading-relaxed">
+        <div className="modal-scroll flex-1 min-h-0 overflow-y-auto px-4 py-3 @[640px]:px-5 @[640px]:py-4 space-y-4 text-sm leading-relaxed">
           {tab === 'device' && (
             <>
               <div className="rounded-lg border border-red-500/35 bg-red-500/10 p-3 @[640px]:p-4 space-y-1.5">

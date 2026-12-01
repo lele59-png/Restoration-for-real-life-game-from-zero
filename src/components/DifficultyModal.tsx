@@ -62,6 +62,9 @@ export function DifficultyModal({
 
   return (
     <div
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/78 p-2.5 @[640px]:p-4"
       role="dialog"
       aria-modal="true"
@@ -95,8 +98,8 @@ export function DifficultyModal({
         </div>
 
         {/* Difficulty Cards */}
-        <div className="flex-1 min-h-0 overflow-y-auto px-4 py-2.5 @[640px]:px-5 @[640px]:py-3.5 space-y-2.5">
-          <div className="grid grid-cols-3 gap-2 @[640px]:gap-3">
+        <div className="modal-scroll flex-1 min-h-0 overflow-y-auto px-4 py-2.5 @[640px]:px-5 @[640px]:py-3.5 space-y-2.5">
+          <div className="grid grid-cols-1 @[500px]:grid-cols-3 gap-2 @[640px]:gap-3">
             {ORDER.map((id) => {
               const profile = profiles[id];
               const style = DIFFICULTY_STYLES[id];

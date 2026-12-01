@@ -296,6 +296,7 @@ export class RepairSceneEngine {
   // Pointer drag tracking
   private pointerDownX = 0;
   private pointerDownY = 0;
+  private delayedResizeTimer = 0;
   private resizeObserver: ResizeObserver | null = null;
 
   constructor(
@@ -395,7 +396,6 @@ export class RepairSceneEngine {
     this.camera.position.set(0, 4.1, 4.3);
 
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
-    this.installRotatedControlsAdapter();
     this.controls.enableDamping = !this.isSoftwareGl;
     this.controls.dampingFactor = 0.065;
     this.controls.minDistance = 1.8;
@@ -608,6 +608,7 @@ export class RepairSceneEngine {
     this.stagedStepPartKeys.clear();
     this.scrubProgressByPart.clear();
     this.interactiveScrub = null;
+    this.freeHotAirHold = null;
     this.solderSession = null;
     this.controls.enabled = true;
     this.activeSequence = null;
@@ -1309,72 +1310,21 @@ export class RepairSceneEngine {
     this.journalTimers.push(timerId);
   }
 
-  private isStageRotated(): boolean {
-    return window.innerHeight > window.innerWidth;
-  }
-
   private mapClientPointToStage(clientX: number, clientY: number): { x: number; y: number } {
-    const dom = this.renderer.domElement;
-    const rect = dom.getBoundingClientRect();
-    if (!this.isStageRotated()) {
-      return { x: clientX - rect.left, y: clientY - rect.top };
-    }
-    const wStage = dom.clientWidth || window.innerHeight;
-    const hStage = dom.clientHeight || window.innerWidth;
-    return {
-      x: ((clientY - rect.top) / Math.max(1, rect.height)) * wStage,
-      y: ((rect.right - clientX) / Math.max(1, rect.width)) * hStage,
-    };
-  }
-
-  private wrapOrbitEvent<T extends Event>(event: T): T {
-    if (!this.isStageRotated()) return event;
-    const ptr = event as unknown as { clientX?: number; clientY?: number };
-    if (typeof ptr.clientX !== 'number' || typeof ptr.clientY !== 'number') {
-      return event;
-    }
-    const mapped = this.mapClientPointToStage(ptr.clientX, ptr.clientY);
-    return new Proxy(event, {
-      get(target, prop) {
-        if (prop === 'clientX' || prop === 'pageX') return mapped.x;
-        if (prop === 'clientY' || prop === 'pageY') return mapped.y;
-        const val = Reflect.get(target, prop, target);
-        return typeof val === 'function' ? val.bind(target) : val;
-      },
-    });
-  }
-
-  private installRotatedControlsAdapter(): void {
-    const ctrl = this.controls as unknown as {
-      _onPointerDown?: (e: PointerEvent) => void;
-      _onPointerMove?: (e: PointerEvent) => void;
-      _onPointerUp?: (e: PointerEvent) => void;
-      _onMouseWheel?: (e: WheelEvent) => void;
-      disconnect: () => void;
-      connect: (el: HTMLElement) => void;
-    };
-    const origDown = ctrl._onPointerDown;
-    const origMove = ctrl._onPointerMove;
-    const origUp = ctrl._onPointerUp;
-    const origWheel = ctrl._onMouseWheel;
-    if (!origDown || !origMove || !origUp || !origWheel) return;
-
-    ctrl.disconnect();
-    ctrl._onPointerDown = (e: PointerEvent) => origDown(this.wrapOrbitEvent(e));
-    ctrl._onPointerMove = (e: PointerEvent) => origMove(this.wrapOrbitEvent(e));
-    ctrl._onPointerUp = (e: PointerEvent) => origUp(this.wrapOrbitEvent(e));
-    ctrl._onMouseWheel = (e: WheelEvent) => origWheel(this.wrapOrbitEvent(e));
-    ctrl.connect(this.renderer.domElement);
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    return { x: clientX - rect.left, y: clientY - rect.top };
   }
 
   private bindEvents(): void {
     const dom = this.renderer.domElement;
     dom.addEventListener('pointerdown', this.onPointerDown);
     dom.addEventListener('pointermove', this.onPointerMove);
-    dom.addEventListener('pointerup', this.onPointerUp);
     dom.addEventListener('pointerleave', this.onPointerLeave);
     dom.addEventListener('webglcontextlost', this.onContextLost);
     dom.addEventListener('webglcontextrestored', this.onContextRestored);
+    window.addEventListener('pointerup', this.onPointerUp);
+    window.addEventListener('pointercancel', this.onPointerCancel);
+    window.addEventListener('blur', this.onWindowBlur);
     window.addEventListener('resize', this.onResize);
     window.addEventListener('orientationchange', this.onDelayedResize);
     document.addEventListener('fullscreenchange', this.onDelayedResize);
@@ -1386,7 +1336,16 @@ export class RepairSceneEngine {
 
   private onDelayedResize = (): void => {
     this.onResize();
-    window.setTimeout(this.onResize, 120);
+    window.clearTimeout(this.delayedResizeTimer);
+    this.delayedResizeTimer = window.setTimeout(this.onResize, 120);
+  };
+
+  private onPointerCancel = (): void => {
+    this.releaseActiveInteractiveTools();
+  };
+
+  private onWindowBlur = (): void => {
+    this.releaseActiveInteractiveTools();
   };
 
   private onContextLost = (e: Event): void => {
@@ -4394,14 +4353,17 @@ export class RepairSceneEngine {
     this.clearJournalTimers();
     cancelAnimationFrame(this.rafId);
     clearTimeout(this.timeoutId);
+    window.clearTimeout(this.delayedResizeTimer);
 
     const dom = this.renderer.domElement;
     dom.removeEventListener('pointerdown', this.onPointerDown);
     dom.removeEventListener('pointermove', this.onPointerMove);
-    dom.removeEventListener('pointerup', this.onPointerUp);
     dom.removeEventListener('pointerleave', this.onPointerLeave);
     dom.removeEventListener('webglcontextlost', this.onContextLost);
     dom.removeEventListener('webglcontextrestored', this.onContextRestored);
+    window.removeEventListener('pointerup', this.onPointerUp);
+    window.removeEventListener('pointercancel', this.onPointerCancel);
+    window.removeEventListener('blur', this.onWindowBlur);
     window.removeEventListener('resize', this.onResize);
     window.removeEventListener('orientationchange', this.onDelayedResize);
     document.removeEventListener('fullscreenchange', this.onDelayedResize);

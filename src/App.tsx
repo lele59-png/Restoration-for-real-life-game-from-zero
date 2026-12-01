@@ -101,11 +101,6 @@ function migrateDeviceId(rawId: unknown): DeviceId {
 const APP_MISC_TEXT: Record<
   AppLanguage,
   {
-    fsExited: string;
-    fsExitFailed: string;
-    fsLocked: string;
-    fsActive: string;
-    fsBlocked: string;
     manualSnapshotToast: string;
     txServiceTitle: (name: string) => string;
     txServiceDetail: (base: string, bonus: string | null) => string;
@@ -125,11 +120,6 @@ const APP_MISC_TEXT: Record<
   }
 > = {
   ms: {
-    fsExited: 'Keluar daripada mod skrin penuh.',
-    fsExitFailed: 'Tidak dapat keluar daripada mod skrin penuh.',
-    fsLocked: 'Skrin penuh landskap dikunci.',
-    fsActive: 'Mod skrin penuh aktif.',
-    fsBlocked: 'Pelayar/iframe ini tidak membenarkan mod skrin penuh automatik.',
     manualSnapshotToast: 'Foto 3D disimpan ke Jurnal servis.',
     txServiceTitle: (name) => `Pendapatan Servis · ${name}`,
     txServiceDetail: (base, bonus) =>
@@ -149,11 +139,6 @@ const APP_MISC_TEXT: Record<
     txGrantDetail: 'Tambahan modal pusingan untuk isi semula stok komponen servis',
   },
   id: {
-    fsExited: 'Keluar dari mode layar penuh.',
-    fsExitFailed: 'Tidak dapat keluar dari mode layar penuh.',
-    fsLocked: 'Layar penuh lanskap dikunci.',
-    fsActive: 'Mode layar penuh aktif.',
-    fsBlocked: 'Browser/iframe ini tidak mengizinkan mode layar penuh otomatis.',
     manualSnapshotToast: 'Foto 3D disimpan ke Jurnal servis.',
     txServiceTitle: (name) => `Pendapatan Servis · ${name}`,
     txServiceDetail: (base, bonus) =>
@@ -173,11 +158,6 @@ const APP_MISC_TEXT: Record<
     txGrantDetail: 'Tambahan dana darurat untuk restock komponen servis',
   },
   en: {
-    fsExited: 'Exited fullscreen mode.',
-    fsExitFailed: 'Unable to exit fullscreen mode.',
-    fsLocked: 'Landscape fullscreen locked.',
-    fsActive: 'Fullscreen mode active.',
-    fsBlocked: 'This browser/iframe restricts automatic fullscreen.',
     manualSnapshotToast: '3D snapshot saved to Repair Journal.',
     txServiceTitle: (name) => `Service Payout · ${name}`,
     txServiceDetail: (base, bonus) =>
@@ -437,8 +417,6 @@ export default function App() {
   const [dockCollapsed, setDockCollapsed] = useState(false);
   const [contextLost, setContextLost] = useState(false);
 
-  const [isFullscreen, setIsFullscreen] = useState(false);
-
   const [currentStepIndex, setCurrentStepIndex] = useState(0);
   const [currentTool, setCurrentTool] = useState<ToolId>('inspect');
   const [multimeterMode, setMultimeterMode] = useState<MultimeterMode>('dc_volts');
@@ -644,155 +622,89 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [inWorkbench, customerQueue, activeCustomerOrder, showToast]);
 
-  // Track fullscreen state cleanly (always-landscape CSS stage handles portrait viewports automatically)
+  // Automatically keep device orientation in landscape whenever inside the game
   useEffect(() => {
-    const getFullscreenEl = () => {
-      const doc = document as Document & {
-        webkitFullscreenElement?: Element | null;
-        mozFullScreenElement?: Element | null;
-        msFullscreenElement?: Element | null;
-      };
-      return (
-        doc.fullscreenElement ||
-        doc.webkitFullscreenElement ||
-        doc.mozFullScreenElement ||
-        doc.msFullscreenElement ||
-        null
-      );
+    const orientationApi = screen.orientation as unknown as {
+      lock?: (mode: string) => Promise<void>;
     };
 
-    const syncFullscreen = () => {
-      setIsFullscreen(Boolean(getFullscreenEl()));
-    };
-
-    syncFullscreen();
-    window.addEventListener('resize', syncFullscreen);
-    window.addEventListener('orientationchange', syncFullscreen);
-    document.addEventListener('fullscreenchange', syncFullscreen);
-    document.addEventListener('webkitfullscreenchange', syncFullscreen);
-    return () => {
-      window.removeEventListener('resize', syncFullscreen);
-      window.removeEventListener('orientationchange', syncFullscreen);
-      document.removeEventListener('fullscreenchange', syncFullscreen);
-      document.removeEventListener('webkitfullscreenchange', syncFullscreen);
-    };
-  }, []);
-
-  const handleEnterFullscreenLandscape = useCallback(
-    async (forceEnter = false) => {
-      const misc = APP_MISC_TEXT[settingsRef.current.language] ?? APP_MISC_TEXT.ms;
-      const doc = document as Document & {
-        webkitFullscreenElement?: Element | null;
-        mozFullScreenElement?: Element | null;
-        msFullscreenElement?: Element | null;
-        webkitExitFullscreen?: () => Promise<void> | void;
-        mozCancelFullScreen?: () => Promise<void> | void;
-        msExitFullscreen?: () => Promise<void> | void;
-      };
-      const currentFs =
-        doc.fullscreenElement ||
-        doc.webkitFullscreenElement ||
-        doc.mozFullScreenElement ||
-        doc.msFullscreenElement;
-
-      const orientationApi = screen.orientation as unknown as {
-        lock?: (mode: string) => Promise<void>;
-        unlock?: () => void;
-      };
-
-      if (currentFs && !forceEnter) {
-        try {
-          orientationApi?.unlock?.();
-        } catch {
-          // ignore
-        }
-        try {
-          if (doc.exitFullscreen) await doc.exitFullscreen();
-          else if (doc.webkitExitFullscreen) await doc.webkitExitFullscreen();
-          else if (doc.mozCancelFullScreen) await doc.mozCancelFullScreen();
-          else if (doc.msExitFullscreen) await doc.msExitFullscreen();
-          showToast('info', misc.fsExited);
-        } catch {
-          showToast('warning', misc.fsExitFailed);
-        }
-        return;
-      }
-
-      const rootEl = document.documentElement as HTMLElement & {
-        webkitRequestFullscreen?: () => Promise<void> | void;
-        mozRequestFullScreen?: () => Promise<void> | void;
-        msRequestFullscreen?: () => Promise<void> | void;
-      };
-
-      let fullscreenEntered = Boolean(currentFs);
-      if (!fullscreenEntered) {
-        try {
-          if (rootEl.requestFullscreen) {
-            try {
-              await rootEl.requestFullscreen({ navigationUI: 'hide' });
-            } catch {
-              await rootEl.requestFullscreen();
-            }
-            fullscreenEntered = true;
-          } else if (rootEl.webkitRequestFullscreen) {
-            await rootEl.webkitRequestFullscreen();
-            fullscreenEntered = true;
-          } else if (rootEl.mozRequestFullScreen) {
-            await rootEl.mozRequestFullScreen();
-            fullscreenEntered = true;
-          } else if (rootEl.msRequestFullscreen) {
-            await rootEl.msRequestFullscreen();
-            fullscreenEntered = true;
-          }
-        } catch {
-          fullscreenEntered = false;
-        }
-      }
-
-      let orientationLocked = false;
+    const tryLockLandscape = async (allowFullscreenUpgrade = false) => {
       try {
+        const isTouchDevice =
+          (typeof navigator !== 'undefined' && (navigator.maxTouchPoints ?? 0) > 0) ||
+          window.matchMedia?.('(pointer: coarse)').matches;
+
+        if (allowFullscreenUpgrade && isTouchDevice && !document.fullscreenElement) {
+          const rootEl = document.documentElement as HTMLElement & {
+            webkitRequestFullscreen?: () => Promise<void> | void;
+          };
+          try {
+            if (rootEl.requestFullscreen) {
+              await rootEl.requestFullscreen({ navigationUI: 'hide' });
+            } else if (rootEl.webkitRequestFullscreen) {
+              await rootEl.webkitRequestFullscreen();
+            }
+          } catch {
+            // Browser/iframe may restrict fullscreen; continue attempting orientation lock
+          }
+        }
+
         if (orientationApi?.lock) {
           try {
             await orientationApi.lock('landscape');
-            orientationLocked = true;
+            return;
           } catch {
             try {
               await orientationApi.lock('landscape-primary');
-              orientationLocked = true;
+              return;
             } catch {
-              orientationLocked = false;
+              // Silent fallback when desktop/iframe disallows screen.orientation.lock
             }
           }
-        } else {
-          const legacyScreen = screen as Screen & {
-            lockOrientation?: (o: string | string[]) => boolean;
-            mozLockOrientation?: (o: string | string[]) => boolean;
-            msLockOrientation?: (o: string | string[]) => boolean;
-          };
-          const legacyFn =
-            legacyScreen.lockOrientation ||
-            legacyScreen.mozLockOrientation ||
-            legacyScreen.msLockOrientation;
-          if (legacyFn) {
-            orientationLocked = Boolean(legacyFn.call(legacyScreen, 'landscape'));
-          }
         }
-      } catch {
-        orientationLocked = false;
-      }
 
-      window.dispatchEvent(new Event('resize'));
-      window.setTimeout(() => {
-        window.dispatchEvent(new Event('resize'));
-        if (fullscreenEntered) {
-          showToast('success', orientationLocked ? misc.fsLocked : misc.fsActive);
-        } else {
-          showToast('warning', misc.fsBlocked);
-        }
-      }, 140);
-    },
-    [showToast],
-  );
+        const legacyScreen = screen as Screen & {
+          lockOrientation?: (o: string | string[]) => boolean;
+          mozLockOrientation?: (o: string | string[]) => boolean;
+          msLockOrientation?: (o: string | string[]) => boolean;
+        };
+        const legacyFn =
+          legacyScreen.lockOrientation ||
+          legacyScreen.mozLockOrientation ||
+          legacyScreen.msLockOrientation;
+        legacyFn?.call(legacyScreen, 'landscape');
+      } catch {
+        // ignore unsupported browsers
+      }
+    };
+
+    void tryLockLandscape(false);
+
+    const onWakeOrRotate = () => {
+      if (document.visibilityState === 'visible') {
+        void tryLockLandscape(false);
+      }
+    };
+
+    const onFirstTouchGesture = () => {
+      if (window.innerHeight > window.innerWidth) {
+        void tryLockLandscape(true);
+      } else {
+        void tryLockLandscape(false);
+      }
+    };
+
+    window.addEventListener('orientationchange', onWakeOrRotate);
+    document.addEventListener('visibilitychange', onWakeOrRotate);
+    document.addEventListener('fullscreenchange', onWakeOrRotate);
+    window.addEventListener('pointerdown', onFirstTouchGesture, { passive: true });
+    return () => {
+      window.removeEventListener('orientationchange', onWakeOrRotate);
+      document.removeEventListener('visibilitychange', onWakeOrRotate);
+      document.removeEventListener('fullscreenchange', onWakeOrRotate);
+      window.removeEventListener('pointerdown', onFirstTouchGesture);
+    };
+  }, [inWorkbench]);
 
   // Save settings
   const handleSettingsChange = useCallback((next: RepairSettings) => {
@@ -1712,6 +1624,155 @@ export default function App() {
     [activeDeviceId],
   );
 
+  const closeTopmostOverlay = useCallback((): boolean => {
+    if (maintenanceOpen) {
+      setMaintenanceOpen(false);
+      setMaintenanceFocusTool(null);
+      return true;
+    }
+    if (inventoryOpen) {
+      setInventoryOpen(false);
+      setInventoryHighlightPart(null);
+      setInventorySupplySection('all');
+      return true;
+    }
+    if (journalOpen) {
+      setJournalOpen(false);
+      return true;
+    }
+    if (guideOpen) {
+      setGuideOpen(false);
+      return true;
+    }
+    if (settingsOpen) {
+      setSettingsOpen(false);
+      return true;
+    }
+    if (difficultyOpen) {
+      setDifficultyOpen(false);
+      setPendingDeviceId(null);
+      setPendingPhoneModelId(undefined);
+      setPendingPhoneFault(undefined);
+      return true;
+    }
+    if (counterModalOrder) {
+      setCounterModalOrder(null);
+      return true;
+    }
+    if (manualCatalogOpen) {
+      setManualCatalogOpen(false);
+      return true;
+    }
+    if (notesOpen) {
+      setNotesOpen(false);
+      return true;
+    }
+    if (powerTestOpen) {
+      setPowerTestOpen(false);
+      return true;
+    }
+    return false;
+  }, [
+    counterModalOrder,
+    difficultyOpen,
+    guideOpen,
+    inventoryOpen,
+    journalOpen,
+    maintenanceOpen,
+    manualCatalogOpen,
+    notesOpen,
+    powerTestOpen,
+    settingsOpen,
+  ]);
+
+  const exitWorkbenchToWorkshop = useCallback(() => {
+    setPowerTestOpen(false);
+    setNotesOpen(false);
+    setHoveredPart(null);
+    setSelectedPart(null);
+    setMistakeCount(0);
+    setRepairFailed(false);
+    setFailureReason(null);
+    setActiveHint(null);
+    setCabinetPrompt(null);
+    setActionProgress(null);
+    setSolderThermalState(null);
+    setScrubState(null);
+    setShortageNotice(null);
+    setLastPayout(null);
+    activeJournalSessionIdRef.current = null;
+    setActiveJournalSessionId(null);
+    setInWorkbench(false);
+    if (pendingCustomerPayout) {
+      setPaymentModalOpen(true);
+    }
+  }, [pendingCustomerPayout]);
+
+  // Global Escape key + Android/browser Back (popstate) support for every modal & workbench
+  const overlayLayerDepth =
+    (maintenanceOpen ? 1 : 0) +
+    (inventoryOpen ? 1 : 0) +
+    (journalOpen ? 1 : 0) +
+    (guideOpen ? 1 : 0) +
+    (settingsOpen ? 1 : 0) +
+    (difficultyOpen ? 1 : 0) +
+    (counterModalOrder ? 1 : 0) +
+    (manualCatalogOpen ? 1 : 0) +
+    (notesOpen ? 1 : 0) +
+    (powerTestOpen ? 1 : 0) +
+    (inWorkbench ? 1 : 0);
+
+  const hasAnyLayerOpen = overlayLayerDepth > 0;
+  const backStackPushedRef = useRef(false);
+
+  useEffect(() => {
+    const onGlobalKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (closeTopmostOverlay()) {
+          e.preventDefault();
+        }
+      }
+    };
+    window.addEventListener('keydown', onGlobalKeyDown);
+    return () => window.removeEventListener('keydown', onGlobalKeyDown);
+  }, [closeTopmostOverlay]);
+
+  useEffect(() => {
+    if (hasAnyLayerOpen && !backStackPushedRef.current) {
+      try {
+        window.history.pushState({ rfzOverlay: true }, '');
+        backStackPushedRef.current = true;
+      } catch {
+        // ignore history restrictions
+      }
+    } else if (!hasAnyLayerOpen) {
+      backStackPushedRef.current = false;
+    }
+  }, [hasAnyLayerOpen, overlayLayerDepth]);
+
+  useEffect(() => {
+    const onPopState = () => {
+      if (closeTopmostOverlay()) {
+        backStackPushedRef.current = false;
+        if (overlayLayerDepth > 1) {
+          try {
+            window.history.pushState({ rfzOverlay: true }, '');
+            backStackPushedRef.current = true;
+          } catch {
+            // ignore history restrictions
+          }
+        }
+        return;
+      }
+      if (inWorkbench) {
+        backStackPushedRef.current = false;
+        exitWorkbenchToWorkshop();
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [closeTopmostOverlay, exitWorkbenchToWorkshop, inWorkbench, overlayLayerDepth]);
+
   const lang = settings.language;
   const diffProfiles = getDifficultyProfiles(lang);
   const maintenanceSummary = countToolsNeedingMaintenance(toolMaintenance);
@@ -1726,7 +1787,7 @@ export default function App() {
     journalSessions.find((s) => s.id === activeJournalSessionId) ?? null;
 
   return (
-    <div className="landscape-stage-force bg-[#0b0f17]">
+    <div className="game-stage bg-[#0b0f17]">
       {/* Isolated WebGL Canvas Mount */}
       {inWorkbench && <div ref={canvasMountRef} className="fixed inset-0 z-0" />}
 
@@ -1740,7 +1801,6 @@ export default function App() {
           activeCustomerOrder={activeCustomerOrder}
           journalCount={journalSessions.length}
           maintenanceIssuesCount={maintenanceSummary.totalIssues}
-          isFullscreen={isFullscreen}
           onChangeLanguage={(language) => handleSettingsChange({ ...settings, language })}
           onOpenManualCatalog={() => setManualCatalogOpen(true)}
           onEnterWorkbench={() => {
@@ -1767,7 +1827,6 @@ export default function App() {
           onOpenMaintenance={() => handleOpenMaintenance()}
           onOpenSettings={() => setSettingsOpen(true)}
           onOpenGuide={() => setGuideOpen(true)}
-          onEnterFullscreenLandscape={() => handleEnterFullscreenLandscape(false)}
           onTelemetry={handleTelemetry}
         />
       )}
@@ -1780,7 +1839,6 @@ export default function App() {
           difficulty={difficulty}
           journalSessions={journalSessions}
           inventory={inventory}
-          isFullscreen={isFullscreen}
           onSelectDevice={handleRequestDeviceService}
           onChangeLanguage={(language) => handleSettingsChange({ ...settings, language })}
           onOpenDifficulty={() => {
@@ -1791,7 +1849,6 @@ export default function App() {
           onOpenInventory={(deviceId) => handleOpenInventory(deviceId ?? null, null)}
           onOpenSettings={() => setSettingsOpen(true)}
           onOpenGuide={() => setGuideOpen(true)}
-          onEnterFullscreenLandscape={() => handleEnterFullscreenLandscape(false)}
           onClose={() => setManualCatalogOpen(false)}
         />
       )}
@@ -1842,7 +1899,6 @@ export default function App() {
           failureReason={failureReason}
           powerState={powerState}
           difficulty={difficulty}
-          isFullscreen={isFullscreen}
           activeHint={activeHint}
           journalEntryCount={activeJournalSession?.entries.length ?? 0}
           inventory={inventory}
@@ -1885,33 +1941,13 @@ export default function App() {
           }}
           onOpenSettings={() => setSettingsOpen(true)}
           onOpenGuide={() => setGuideOpen(true)}
-          onEnterFullscreenLandscape={() => handleEnterFullscreenLandscape(false)}
           onToggleServiceTools={() =>
             handleSettingsChange({
               ...settings,
               showServiceTools: !settings.showServiceTools,
             })
           }
-          onBackToMenu={() => {
-            setPowerTestOpen(false);
-            setNotesOpen(false);
-            setMistakeCount(0);
-            setRepairFailed(false);
-            setFailureReason(null);
-            setActiveHint(null);
-            setCabinetPrompt(null);
-            setActionProgress(null);
-            setSolderThermalState(null);
-            setScrubState(null);
-            setShortageNotice(null);
-            setLastPayout(null);
-            activeJournalSessionIdRef.current = null;
-            setActiveJournalSessionId(null);
-            setInWorkbench(false);
-            if (pendingCustomerPayout) {
-              setPaymentModalOpen(true);
-            }
-          }}
+          onBackToMenu={exitWorkbenchToWorkshop}
           onRestartDevice={handleRestartDevice}
           onClosePowerTest={() => setPowerTestOpen(false)}
         />

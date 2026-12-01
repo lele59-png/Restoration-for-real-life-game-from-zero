@@ -47,8 +47,13 @@ export const PWAInstallButton: React.FC = () => {
         </button>
 
         {showIOSGuide && (
-          <div className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-            <div className="w-full max-w-sm rounded-xl border border-white/15 bg-[#0a0d14] p-5 text-slate-100 shadow-2xl">
+          <div
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setShowIOSGuide(false);
+            }}
+            className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+          >
+            <div className="modal-scroll max-h-full w-full max-w-sm overflow-y-auto rounded-xl border border-white/15 bg-[#0a0d14] p-5 text-slate-100 shadow-2xl">
               <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5">
                   <img
@@ -63,7 +68,7 @@ export const PWAInstallButton: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setShowIOSGuide(false)}
-                  className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white cursor-pointer"
+                  className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white cursor-pointer"
                   aria-label="Tutup"
                 >
                   <X className="h-4 w-4" />

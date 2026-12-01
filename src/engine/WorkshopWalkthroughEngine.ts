@@ -260,6 +260,7 @@ export class WorkshopWalkthroughEngine {
   // Pointer drag look
   private isDragging = false;
   private dragMoved = false;
+  private lookPointerId: number | null = null;
   private lastPointerX = 0;
   private lastPointerY = 0;
 
@@ -1299,6 +1300,8 @@ export class WorkshopWalkthroughEngine {
     dom.addEventListener('pointerdown', this.onPointerDown);
     window.addEventListener('pointermove', this.onPointerMove);
     window.addEventListener('pointerup', this.onPointerUp);
+    window.addEventListener('pointercancel', this.onPointerCancel);
+    window.addEventListener('blur', this.onWindowBlur);
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
     window.addEventListener('resize', this.onResize);
@@ -1308,42 +1311,51 @@ export class WorkshopWalkthroughEngine {
     }
   }
 
-  private isPortraitRotated(): boolean {
-    return window.innerHeight > window.innerWidth;
-  }
+  private onWindowBlur = (): void => {
+    this.isDragging = false;
+    this.lookPointerId = null;
+    this.keysPressed.clear();
+    this.virtualMove.set(0, 0);
+  };
 
   private onPointerDown = (e: PointerEvent): void => {
+    if (this.isDragging && this.lookPointerId !== null) return;
     this.isDragging = true;
     this.dragMoved = false;
+    this.lookPointerId = e.pointerId;
     this.lastPointerX = e.clientX;
     this.lastPointerY = e.clientY;
   };
 
   private onPointerMove = (e: PointerEvent): void => {
-    if (!this.isDragging) return;
-    const rawDx = e.clientX - this.lastPointerX;
-    const rawDy = e.clientY - this.lastPointerY;
+    if (!this.isDragging || e.pointerId !== this.lookPointerId) return;
+    const dx = e.clientX - this.lastPointerX;
+    const dy = e.clientY - this.lastPointerY;
     this.lastPointerX = e.clientX;
     this.lastPointerY = e.clientY;
 
-    if (Math.abs(rawDx) + Math.abs(rawDy) > 3) {
+    if (Math.abs(dx) + Math.abs(dy) > 3) {
       this.dragMoved = true;
     }
-
-    // Account for 90deg CSS landscape rotation on portrait mobile screens
-    const dx = this.isPortraitRotated() ? rawDy : rawDx;
-    const dy = this.isPortraitRotated() ? -rawDx : rawDy;
 
     const sens = 0.0036;
     this.yaw -= dx * sens;
     this.pitch = THREE.MathUtils.clamp(this.pitch - dy * sens, -0.78, 0.72);
   };
 
-  private onPointerUp = (): void => {
+  private onPointerUp = (e: PointerEvent): void => {
+    if (e.pointerId !== this.lookPointerId) return;
     if (this.isDragging && !this.dragMoved && this.currentTarget) {
       this.callbacks.onPrimaryInteract?.(this.currentTarget);
     }
     this.isDragging = false;
+    this.lookPointerId = null;
+  };
+
+  private onPointerCancel = (e: PointerEvent): void => {
+    if (e.pointerId !== this.lookPointerId) return;
+    this.isDragging = false;
+    this.lookPointerId = null;
   };
 
   private onKeyDown = (e: KeyboardEvent): void => {
@@ -1687,6 +1699,8 @@ export class WorkshopWalkthroughEngine {
     dom.removeEventListener('pointerdown', this.onPointerDown);
     window.removeEventListener('pointermove', this.onPointerMove);
     window.removeEventListener('pointerup', this.onPointerUp);
+    window.removeEventListener('pointercancel', this.onPointerCancel);
+    window.removeEventListener('blur', this.onWindowBlur);
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
     window.removeEventListener('resize', this.onResize);

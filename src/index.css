@@ -26,7 +26,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-.landscape-stage-force {
+.game-stage {
   position: fixed;
   inset: 0;
   width: 100%;
@@ -35,16 +35,10 @@
   container-type: size;
 }
 
-@media (orientation: portrait) {
-  .landscape-stage-force {
-    inset: auto;
-    top: 50%;
-    left: 50%;
-    width: 100dvh;
-    height: 100dvw;
-    transform: translate(-50%, -50%) rotate(90deg);
-    transform-origin: center center;
-  }
+.modal-scroll {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
 }
 
 .safe-px {
@@ -54,17 +48,6 @@
 
 .safe-pb {
   padding-bottom: max(0.4rem, env(safe-area-inset-bottom));
-}
-
-@media (orientation: portrait) {
-  .safe-px {
-    padding-left: max(0.65rem, env(safe-area-inset-top));
-    padding-right: max(0.65rem, env(safe-area-inset-bottom));
-  }
-
-  .safe-pb {
-    padding-bottom: max(0.4rem, env(safe-area-inset-left));
-  }
 }
 
 /* Custom sleek range slider for Exploded View & Graphics Render Scale */

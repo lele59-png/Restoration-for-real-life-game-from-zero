@@ -103,12 +103,16 @@ export function CustomerCounterModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 @[640px]:p-4"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+      className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-2.5 @[640px]:p-4"
       role="dialog"
       aria-modal="true"
     >
-      <div className="w-full max-w-lg rounded-xl border border-slate-700 bg-[#101723] p-4 @[640px]:p-5 text-slate-100 shadow-2xl space-y-3.5">
-        <div className="flex items-start justify-between gap-3">
+      <div className="flex max-h-full w-full max-w-lg flex-col overflow-hidden rounded-xl border border-slate-700 bg-[#101723] text-slate-100 shadow-2xl">
+        <div className="modal-scroll flex-1 min-h-0 overflow-y-auto p-4 @[640px]:p-5 space-y-3.5">
+          <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <div
               className="flex h-11 w-11 items-center justify-center rounded-xl border border-white/15 text-white font-display text-lg font-bold shrink-0"
@@ -194,12 +198,13 @@ export function CustomerCounterModal({
             {t.skipBtn}
           </button>
           <button
-            onClick={() => onAcceptOrder(order)}
+            onClick={onAcceptOrder ? () => onAcceptOrder(order) : undefined}
             className="flex items-center gap-1.5 rounded-lg bg-amber-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-amber-400 transition-colors"
           >
             <Wrench className="h-3.5 w-3.5" />
             {t.acceptBtn}
           </button>
+        </div>
         </div>
       </div>
     </div>
@@ -298,6 +303,14 @@ export function CustomerPaymentModal({
     }
   }, [open, order?.id]);
 
+  useEffect(() => {
+    if (qrStage !== 'scanning') return;
+    const timer = window.setTimeout(() => {
+      setQrStage('verified');
+    }, 1500);
+    return () => window.clearTimeout(timer);
+  }, [qrStage]);
+
   const qrMatrix = useMemo(
     () => generateQrMatrix(order?.qrReference ?? 'RFZ-DEFAULT', 21),
     [order?.qrReference],
@@ -308,19 +321,17 @@ export function CustomerPaymentModal({
 
   const handleShowQr = () => {
     setQrStage('scanning');
-    window.setTimeout(() => {
-      setQrStage('verified');
-    }, 1500);
   };
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3 @[640px]:p-4"
+      className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-2.5 @[640px]:p-4"
       role="dialog"
       aria-modal="true"
     >
-      <div className="w-full max-w-md rounded-xl border border-emerald-500/45 bg-[#101824] p-4 @[640px]:p-5 text-slate-100 shadow-2xl space-y-3.5">
-        <div className="flex items-center gap-3">
+      <div className="flex max-h-full w-full max-w-md flex-col overflow-hidden rounded-xl border border-emerald-500/45 bg-[#101824] text-slate-100 shadow-2xl">
+        <div className="modal-scroll flex-1 min-h-0 overflow-y-auto p-4 @[640px]:p-5 space-y-3.5">
+          <div className="flex items-center gap-3">
           <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/20 text-emerald-400 shrink-0">
             <UserCheck className="h-5 w-5" />
           </div>
@@ -448,6 +459,7 @@ export function CustomerPaymentModal({
             )}
           </div>
         )}
+        </div>
       </div>
     </div>
   );

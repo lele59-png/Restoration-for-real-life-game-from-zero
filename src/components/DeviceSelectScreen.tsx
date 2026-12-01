@@ -6,8 +6,6 @@ import {
   Globe,
   History,
   Laptop,
-  Maximize2,
-  Minimize2,
   Monitor,
   MonitorCog,
   Package,
@@ -49,7 +47,6 @@ interface DeviceSelectScreenProps {
   difficulty: RepairDifficulty;
   journalSessions: RepairJournalSession[];
   inventory: SparePartsInventoryState;
-  isFullscreen: boolean;
   onSelectDevice: (id: DeviceId, phoneModelId?: PhoneModelId, phoneFault?: PhoneFaultType) => void;
   onChangeLanguage: (lang: AppLanguage) => void;
   onOpenDifficulty: () => void;
@@ -57,7 +54,6 @@ interface DeviceSelectScreenProps {
   onOpenInventory: (deviceId?: DeviceId) => void;
   onOpenSettings: () => void;
   onOpenGuide: () => void;
-  onEnterFullscreenLandscape: () => void;
   onClose?: () => void;
 }
 
@@ -77,7 +73,6 @@ export function DeviceSelectScreen({
   difficulty,
   journalSessions,
   inventory,
-  isFullscreen,
   onSelectDevice,
   onChangeLanguage,
   onOpenDifficulty,
@@ -85,7 +80,6 @@ export function DeviceSelectScreen({
   onOpenInventory,
   onOpenSettings,
   onOpenGuide,
-  onEnterFullscreenLandscape,
   onClose,
 }: DeviceSelectScreenProps) {
   const [selectedModelId, setSelectedModelId] = useState<PhoneModelId>('redmi_note_11');
@@ -188,22 +182,6 @@ export function DeviceSelectScreen({
           </button>
 
           <button
-            onClick={onEnterFullscreenLandscape}
-            className={`flex items-center gap-1 rounded-lg border px-2 py-1 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
-              isFullscreen
-                ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
-                : 'border-slate-700 bg-[#131b29] text-slate-200 hover:bg-slate-800'
-            }`}
-            aria-label="Fullscreen"
-          >
-            {isFullscreen ? (
-              <Minimize2 className="h-3.5 w-3.5 text-emerald-400" />
-            ) : (
-              <Maximize2 className="h-3.5 w-3.5 text-emerald-400" />
-            )}
-          </button>
-
-          <button
             onClick={() => onOpenJournal()}
             className="flex items-center gap-1 rounded-lg border border-slate-700 bg-[#131b29] px-2 py-1 text-[11px] @[768px]:text-xs font-semibold text-slate-200 hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
           >
@@ -244,8 +222,8 @@ export function DeviceSelectScreen({
         </div>
       </header>
 
-      {/* Main Content Fitted to Landscape Screen (No Scroll on Standard Landscape) */}
-      <main className="safe-px flex-1 min-h-0 w-full max-w-7xl mx-auto py-1.5 @[840px]:py-3 flex flex-col gap-1.5 @[840px]:gap-2.5 overflow-y-auto">
+      {/* Main Content Fitted to Landscape Screen */}
+      <main className="safe-px modal-scroll flex-1 min-h-0 w-full max-w-7xl mx-auto py-1.5 @[840px]:py-3 flex flex-col gap-1.5 @[840px]:gap-2.5 overflow-y-auto">
         <div className="flex items-baseline justify-between gap-2 shrink-0">
           <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5 min-w-0">
             <h1 className="font-display text-sm @[640px]:text-base @[960px]:text-xl font-bold tracking-tight text-slate-50 whitespace-nowrap">
@@ -262,8 +240,8 @@ export function DeviceSelectScreen({
           </div>
         </div>
 
-        {/* 3x2 Landscape Grid Fitted to Viewport */}
-        <div className="grid grid-cols-3 grid-rows-2 gap-1.5 @[640px]:gap-2 @[900px]:gap-3 flex-1 min-h-0">
+        {/* 3x2 Landscape Grid (responsive fallback on narrow screens) */}
+        <div className="grid grid-cols-1 @[520px]:grid-cols-2 @[820px]:grid-cols-3 @[820px]:grid-rows-2 gap-1.5 @[640px]:gap-2 @[900px]:gap-3 flex-1 min-h-0">
           {/* Card 1: Dual Smartphone Selector (Android 5G & iPhone iOS) */}
           <div className="flex flex-col justify-between rounded-xl border border-slate-700/90 bg-[#111824] p-2 @[768px]:p-3 hover:border-slate-500 transition-colors min-h-0 overflow-hidden">
             <div className="space-y-1 @[768px]:space-y-1.5 min-h-0">

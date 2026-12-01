@@ -12,8 +12,6 @@ import {
   History,
   Layers,
   Lightbulb,
-  Maximize2,
-  Minimize2,
   MonitorCog,
   NotebookPen,
   Package,
@@ -105,7 +103,6 @@ interface WorkbenchHudProps {
   failureReason: string | null;
   powerState: DevicePowerState;
   difficulty: RepairDifficulty;
-  isFullscreen: boolean;
   activeHint: RepairHint | null;
   journalEntryCount: number;
   inventory: SparePartsInventoryState;
@@ -138,7 +135,6 @@ interface WorkbenchHudProps {
   onOpenDifficulty: () => void;
   onOpenSettings: () => void;
   onOpenGuide: () => void;
-  onEnterFullscreenLandscape: () => void;
   onToggleServiceTools: () => void;
   onBackToMenu: () => void;
   onRestartDevice: () => void;
@@ -183,8 +179,6 @@ const EXTRA_HUD_LABELS = {
     realCheckPrefix: 'Semakan Nyata:',
     tipPrefix: 'Tip:',
     multiCheckTag: 'Semakan Primer+Sekunder',
-    fullscreenTitle: 'Skrin Penuh Landskap',
-    exitFullscreenTitle: 'Keluar Skrin Penuh',
     fpsBtnShort: 'FPS',
     replayBtn: 'Ulangi',
     failBadge: 'Litar Pintas / Kerosakan Berlaku',
@@ -201,8 +195,6 @@ const EXTRA_HUD_LABELS = {
     realCheckPrefix: 'Cek Nyata:',
     tipPrefix: 'Tip:',
     multiCheckTag: 'Multi-Cek Primer+Sekunder',
-    fullscreenTitle: 'Layar Penuh Lanskap',
-    exitFullscreenTitle: 'Keluar Layar Penuh',
     fpsBtnShort: 'FPS',
     replayBtn: 'Ulangi',
     failBadge: 'Korsleting / Kerusakan Terjadi',
@@ -219,8 +211,6 @@ const EXTRA_HUD_LABELS = {
     realCheckPrefix: 'Bench Check:',
     tipPrefix: 'Tip:',
     multiCheckTag: 'Multi-Rail Primary+Secondary',
-    fullscreenTitle: 'Landscape Fullscreen',
-    exitFullscreenTitle: 'Exit Fullscreen',
     fpsBtnShort: 'FPS',
     replayBtn: 'Retry',
     failBadge: 'Short Circuit / Fault Triggered',
@@ -253,7 +243,6 @@ export function WorkbenchHud({
   failureReason,
   powerState,
   difficulty,
-  isFullscreen,
   activeHint,
   journalEntryCount,
   inventory,
@@ -286,7 +275,6 @@ export function WorkbenchHud({
   onOpenDifficulty,
   onOpenSettings,
   onOpenGuide,
-  onEnterFullscreenLandscape,
   onToggleServiceTools,
   onBackToMenu,
   onRestartDevice,
@@ -398,21 +386,6 @@ export function WorkbenchHud({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              onClick={onEnterFullscreenLandscape}
-              className={`flex items-center gap-1 rounded-lg border px-2 py-1 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
-                isFullscreen
-                  ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
-                  : 'border-slate-700 bg-slate-800/90 text-slate-200 hover:bg-slate-700'
-              }`}
-              title={isFullscreen ? extra.exitFullscreenTitle : extra.fullscreenTitle}
-            >
-              {isFullscreen ? (
-                <Minimize2 className="h-3.5 w-3.5 text-emerald-400" />
-              ) : (
-                <Maximize2 className="h-3.5 w-3.5 text-emerald-400" />
-              )}
-            </button>
             <button
               onClick={onToggleNotes}
               className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
@@ -1021,11 +994,14 @@ export function WorkbenchHud({
       {/* POWER TEST COMPLETION REPORT MODAL */}
       {powerTestOpen && (
         <div
-          className="pointer-events-auto fixed inset-0 z-40 flex items-center justify-center bg-black/75 p-3 @[640px]:p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) onClosePowerTest();
+          }}
+          className="pointer-events-auto fixed inset-0 z-40 flex items-center justify-center bg-black/75 p-2.5 @[640px]:p-4"
           role="dialog"
           aria-modal="true"
         >
-          <div className="w-full max-w-lg max-h-full overflow-y-auto rounded-xl border border-emerald-500/40 bg-[#111824] p-4 @[640px]:p-5 shadow-2xl space-y-3 text-slate-100">
+          <div className="modal-scroll w-full max-w-lg max-h-full overflow-y-auto rounded-xl border border-emerald-500/40 bg-[#111824] p-4 @[640px]:p-5 shadow-2xl space-y-3 text-slate-100">
             <div className="flex items-center gap-3">
               <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-500/20 text-emerald-400 shrink-0">
                 <CheckCircle2 className="h-5 w-5" />
@@ -1123,11 +1099,11 @@ export function WorkbenchHud({
       {/* REPAIR FAILED MODAL */}
       {repairFailed && (
         <div
-          className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3 @[640px]:p-4"
+          className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-2.5 @[640px]:p-4"
           role="dialog"
           aria-modal="true"
         >
-          <div className="w-full max-w-md max-h-full overflow-y-auto rounded-xl border border-red-500/60 bg-[#140e12] p-4 @[640px]:p-5 shadow-2xl space-y-3 text-slate-100">
+          <div className="modal-scroll w-full max-w-md max-h-full overflow-y-auto rounded-xl border border-red-500/60 bg-[#140e12] p-4 @[640px]:p-5 shadow-2xl space-y-3 text-slate-100">
             <div className="flex items-center gap-3">
               <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-red-500/20 text-red-400 shrink-0">
                 <Zap className="h-5 w-5" />

@@ -7,9 +7,7 @@ import {
   Globe,
   Grid,
   History,
-  Maximize2,
   MessageSquare,
-  Minimize2,
   MonitorCog,
   Move,
   Package,
@@ -51,7 +49,6 @@ interface WorkshopWalkthroughViewProps {
   activeCustomerOrder: CustomerOrder | null;
   journalCount: number;
   maintenanceIssuesCount?: number;
-  isFullscreen: boolean;
   onChangeLanguage: (lang: AppLanguage) => void;
   onOpenManualCatalog: () => void;
   onEnterWorkbench: () => void;
@@ -62,7 +59,6 @@ interface WorkshopWalkthroughViewProps {
   onOpenMaintenance: () => void;
   onOpenSettings: () => void;
   onOpenGuide: () => void;
-  onEnterFullscreenLandscape: () => void;
   onTelemetry: (t: PerformanceTelemetry) => void;
 }
 
@@ -118,12 +114,12 @@ function loadWalkControlsLayout(): WalkControlsLayout {
 }
 
 function clientToStage(clientX: number, clientY: number) {
-  const isPortrait = window.innerHeight > window.innerWidth;
-  const stageW = isPortrait ? window.innerHeight : window.innerWidth;
-  const stageH = isPortrait ? window.innerWidth : window.innerHeight;
-  const stageX = isPortrait ? clientY : clientX;
-  const stageY = isPortrait ? window.innerWidth - clientX : clientY;
-  return { stageX, stageY, stageW, stageH };
+  return {
+    stageX: clientX,
+    stageY: clientY,
+    stageW: window.innerWidth,
+    stageH: window.innerHeight,
+  };
 }
 
 const WALK_TEXT: Record<
@@ -271,7 +267,6 @@ export function WorkshopWalkthroughView({
   activeCustomerOrder,
   journalCount,
   maintenanceIssuesCount = 0,
-  isFullscreen,
   onChangeLanguage,
   onOpenManualCatalog,
   onEnterWorkbench,
@@ -282,7 +277,6 @@ export function WorkshopWalkthroughView({
   onOpenMaintenance,
   onOpenSettings,
   onOpenGuide,
-  onEnterFullscreenLandscape,
   onTelemetry,
 }: WorkshopWalkthroughViewProps) {
   const mountRef = useRef<HTMLDivElement | null>(null);
@@ -450,7 +444,7 @@ export function WorkshopWalkthroughView({
     engineRef.current?.applySettings(settings);
   }, [settings]);
 
-  // Stop walking when entering adjust mode
+  // Stop walking when entering adjust mode or losing window focus
   useEffect(() => {
     if (adjustMode) {
       stickDragRef.current = null;
@@ -458,6 +452,17 @@ export function WorkshopWalkthroughView({
       engineRef.current?.setMoveInput(0, 0);
     }
   }, [adjustMode]);
+
+  useEffect(() => {
+    const resetControls = () => {
+      stickDragRef.current = null;
+      layoutDragRef.current = null;
+      setStickOffset({ x: 0, y: 0 });
+      engineRef.current?.setMoveInput(0, 0);
+    };
+    window.addEventListener('blur', resetControls);
+    return () => window.removeEventListener('blur', resetControls);
+  }, []);
 
   // 360 Virtual Joystick handlers
   const updateJoystickFromPointer = (clientX: number, clientY: number) => {
@@ -905,18 +910,6 @@ export function WorkshopWalkthroughView({
               <span className="font-mono-tabular hidden @[720px]:inline">
                 {fpsDisplay} {t.fpsShort}
               </span>
-            </button>
-
-            <button
-              onClick={onEnterFullscreenLandscape}
-              className="flex items-center gap-1 rounded-lg border border-slate-700 bg-[#131b29] px-2 py-1 text-xs text-slate-200 hover:bg-slate-800 transition-colors shrink-0"
-              aria-label="Fullscreen"
-            >
-              {isFullscreen ? (
-                <Minimize2 className="h-3.5 w-3.5 text-emerald-400" />
-              ) : (
-                <Maximize2 className="h-3.5 w-3.5 text-emerald-400" />
-              )}
             </button>
           </div>
         </header>

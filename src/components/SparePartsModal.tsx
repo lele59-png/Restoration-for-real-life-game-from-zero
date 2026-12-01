@@ -241,6 +241,9 @@ export function SparePartsModal({
 
   return (
     <div
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-2 @[640px]:p-4"
       role="dialog"
       aria-modal="true"
@@ -497,7 +500,7 @@ export function SparePartsModal({
 
         {/* Main Body */}
         {viewMode === 'catalog' ? (
-          <div className="flex-1 min-h-0 overflow-y-auto p-2.5 @[640px]:p-3.5">
+          <div className="modal-scroll flex-1 min-h-0 overflow-y-auto p-2.5 @[640px]:p-3.5">
             <div className="grid grid-cols-1 @[560px]:grid-cols-2 gap-2.5 @[640px]:gap-3">
               {filteredItems.map((rawItem) => {
                 const item = getLocalizedSparePart(rawItem, language);
@@ -714,7 +717,7 @@ export function SparePartsModal({
           </div>
         ) : (
           /* Ledger / Mutation History View */
-          <div className="flex-1 min-h-0 overflow-y-auto p-4">
+          <div className="modal-scroll flex-1 min-h-0 overflow-y-auto p-4">
             {inventory.transactions.length === 0 ? (
               <div className="flex flex-col items-center justify-center py-12 text-center gap-2 text-slate-400">
                 <Wrench className="h-8 w-8 text-slate-600" />

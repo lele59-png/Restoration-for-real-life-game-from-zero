@@ -261,7 +261,7 @@ export function TechnicianNotesPanel({
       </div>
 
       {/* Body */}
-      <div className="flex-1 min-h-0 overflow-y-auto p-3.5 space-y-3">
+      <div className="modal-scroll flex-1 min-h-0 overflow-y-auto p-3.5 space-y-3">
         {tab === 'parts' && (
           <>
             {canQuickLog && (

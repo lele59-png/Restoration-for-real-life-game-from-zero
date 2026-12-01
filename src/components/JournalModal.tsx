@@ -129,6 +129,9 @@ export function JournalModal({
 
   return (
     <div
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-2 @[640px]:p-4"
       role="dialog"
       aria-modal="true"
@@ -233,7 +236,7 @@ export function JournalModal({
         ) : (
           <div className="flex flex-1 min-h-0 flex-row">
             {/* Sessions List */}
-            <aside className="w-48 @[768px]:w-68 border-r border-slate-800 bg-[#0b1018]/70 p-2 overflow-y-auto shrink-0">
+            <aside className="modal-scroll w-44 @[768px]:w-68 border-r border-slate-800 bg-[#0b1018]/70 p-2 overflow-y-auto shrink-0">
               <div className="flex flex-col gap-1.5">
                 {filteredSessions.map((session) => {
                   const selected = selectedSession?.id === session.id;
@@ -318,7 +321,7 @@ export function JournalModal({
             </aside>
 
             {/* Selected Session Timeline + Screenshots */}
-            <div className="flex-1 min-h-0 overflow-y-auto p-2.5 @[640px]:p-3.5 space-y-2.5">
+            <div className="modal-scroll flex-1 min-h-0 overflow-y-auto p-2.5 @[640px]:p-3.5 space-y-2.5">
               {selectedSession && (
                 <>
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-[#121a28] px-3 py-2">

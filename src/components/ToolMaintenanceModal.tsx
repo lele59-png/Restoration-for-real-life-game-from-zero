@@ -1,5 +1,7 @@
+import { useEffect, useRef } from 'react';
 import {
   AlertTriangle,
+  ArrowLeft,
   BatteryCharging,
   BatteryWarning,
   CheckCircle2,
@@ -67,12 +69,13 @@ const MODAL_COPY: Record<
     statServiced: string;
     statReplaced: string;
     grantBtn: string;
+    backBtn: string;
     closeBtn: string;
     fullTooltip: string;
   }
 > = {
   ms: {
-    title: 'Maintenance Alatan Bengkel',
+    title: 'Servis & Maintenance Alatan',
     subtitle: 'Pantau bateri multimeter/kamera IR & kesihatan solder, hot air blower serta alatan tangan.',
     balanceLabel: 'Baki Bengkel',
     summaryAllGood: 'Semua 8 alatan berada dalam keadaan baik dan sedia bertugas.',
@@ -87,11 +90,12 @@ const MODAL_COPY: Record<
     statServiced: 'Servis',
     statReplaced: 'Unit Baru',
     grantBtn: 'Dana Bantuan',
+    backBtn: 'Kembali',
     closeBtn: 'Tutup',
     fullTooltip: 'Sudah penuh 100%',
   },
   id: {
-    title: 'Maintenance Peralatan Bengkel',
+    title: 'Servis & Maintenance Peralatan',
     subtitle: 'Pantau baterai multimeter/kamera IR serta kondisi solder, hot air blower & obeng presisi.',
     balanceLabel: 'Saldo Bengkel',
     summaryAllGood: 'Semua 8 peralatan dalam kondisi prima dan siap digunakan.',
@@ -106,6 +110,7 @@ const MODAL_COPY: Record<
     statServiced: 'Servis',
     statReplaced: 'Ganti Baru',
     grantBtn: 'Dana Darurat',
+    backBtn: 'Kembali',
     closeBtn: 'Tutup',
     fullTooltip: 'Sudah penuh 100%',
   },
@@ -125,6 +130,7 @@ const MODAL_COPY: Record<
     statServiced: 'Serviced',
     statReplaced: 'Replaced',
     grantBtn: 'Workshop Grant',
+    backBtn: 'Back',
     closeBtn: 'Close',
     fullTooltip: 'Already at 100%',
   },
@@ -140,6 +146,19 @@ export function ToolMaintenanceModal({
   onClaimEmergencyGrant,
   onClose,
 }: ToolMaintenanceModalProps) {
+  const cardRefs = useRef<Partial<Record<ToolId, HTMLDivElement | null>>>({});
+
+  useEffect(() => {
+    if (!open || !focusToolId) return;
+    const timer = window.setTimeout(() => {
+      cardRefs.current[focusToolId]?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'nearest',
+      });
+    }, 60);
+    return () => window.clearTimeout(timer);
+  }, [open, focusToolId]);
+
   if (!open) return null;
 
   const t = MODAL_COPY[language] ?? MODAL_COPY.ms;
@@ -147,26 +166,41 @@ export function ToolMaintenanceModal({
 
   return (
     <div
-      className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 @[640px]:p-5"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+      className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-2 @[640px]:p-4"
       role="dialog"
       aria-modal="true"
+      aria-label={t.title}
     >
-      <div className="flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-700/80 bg-[#111824] text-slate-100 shadow-2xl">
+      <div className="flex max-h-full w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-700/80 bg-[#111824] text-slate-100 shadow-2xl">
         {/* Header */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 bg-[#0c121c] px-4 py-3">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-amber-500/40 bg-amber-500/15 text-amber-400">
-              <Wrench className="h-5 w-5" />
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-[#0c121c] px-3 py-2.5 @[640px]:px-4 @[640px]:py-3">
+          <div className="flex items-center gap-2 min-w-0">
+            <button
+              type="button"
+              onClick={onClose}
+              className="flex min-h-[38px] items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800/90 px-2.5 py-1.5 text-xs font-bold text-slate-100 hover:bg-slate-700 transition-colors shrink-0"
+              aria-label={t.backBtn}
+            >
+              <ArrowLeft className="h-4 w-4 text-amber-400 shrink-0" />
+              <span>{t.backBtn}</span>
+            </button>
+
+            <div className="hidden @[520px]:flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-amber-500/40 bg-amber-500/15 text-amber-400">
+              <Wrench className="h-4.5 w-4.5" />
             </div>
+
             <div className="min-w-0">
-              <h2 className="font-display text-base @[640px]:text-lg font-bold text-white truncate">
+              <h2 className="font-display text-sm @[640px]:text-lg font-bold text-white truncate">
                 {t.title}
               </h2>
-              <p className="text-[11px] text-slate-400 line-clamp-1">{t.subtitle}</p>
+              <p className="hidden @[640px]:block text-[11px] text-slate-400 line-clamp-1">{t.subtitle}</p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 @[640px]:gap-2 shrink-0">
             <div className="flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 text-xs font-bold text-amber-300">
               <span className="text-[10px] font-medium text-slate-300 hidden @[520px]:inline">
                 {t.balanceLabel}:
@@ -177,7 +211,7 @@ export function ToolMaintenanceModal({
               <button
                 type="button"
                 onClick={onClaimEmergencyGrant}
-                className="rounded-lg border border-emerald-500/50 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-bold text-emerald-200 hover:bg-emerald-500/25 transition-colors"
+                className="min-h-[36px] rounded-lg border border-emerald-500/50 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-bold text-emerald-200 hover:bg-emerald-500/25 transition-colors whitespace-nowrap"
               >
                 +{formatRupiah(EMERGENCY_WORKSHOP_GRANT)} · {t.grantBtn}
               </button>
@@ -185,7 +219,7 @@ export function ToolMaintenanceModal({
             <button
               type="button"
               onClick={onClose}
-              className="rounded-lg border border-slate-700 bg-slate-800 p-1.5 text-slate-300 hover:bg-slate-700 hover:text-white transition-colors"
+              className="flex min-h-[38px] min-w-[38px] items-center justify-center rounded-lg border border-slate-700 bg-slate-800 p-1.5 text-slate-300 hover:bg-slate-700 hover:text-white transition-colors"
               aria-label={t.closeBtn}
             >
               <X className="h-4 w-4" />
@@ -195,26 +229,27 @@ export function ToolMaintenanceModal({
 
         {/* Status Summary Strip */}
         <div
-          className={`flex items-center justify-between gap-2 border-b px-4 py-2 text-xs font-semibold ${
+          className={`flex shrink-0 items-center justify-between gap-2 border-b px-3.5 py-2 text-xs font-semibold ${
             totalIssues > 0
               ? 'border-amber-500/35 bg-amber-950/30 text-amber-200'
               : 'border-emerald-500/25 bg-emerald-950/20 text-emerald-200'
           }`}
         >
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 min-w-0">
             {totalIssues > 0 ? (
               <AlertTriangle className="h-4 w-4 text-amber-400 shrink-0" />
             ) : (
               <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0" />
             )}
-            <span>
+            <span className="truncate">
               {totalIssues > 0 ? t.summaryIssues(brokenCount, lowCount) : t.summaryAllGood}
             </span>
           </div>
         </div>
 
-        {/* Tool Maintenance Cards Grid */}
-        <div className="grid grid-cols-1 @[700px]:grid-cols-2 gap-3 overflow-y-auto p-4">
+        {/* Scrollable Tool Maintenance Cards Grid */}
+        <div className="modal-scroll flex-1 min-h-0 overflow-y-auto p-3 @[640px]:p-4">
+          <div className="grid grid-cols-1 @[680px]:grid-cols-2 gap-3">
           {TOOL_MAINTENANCE_ORDER.map((toolId) => {
             const spec = TOOL_MAINTENANCE_SPECS[toolId];
             const copy = spec.localized[language] ?? spec.localized.ms;
@@ -256,6 +291,9 @@ export function ToolMaintenanceModal({
             return (
               <div
                 key={toolId}
+                ref={(el) => {
+                  cardRefs.current[toolId] = el;
+                }}
                 className={`flex flex-col justify-between gap-3 rounded-xl border p-3.5 transition-colors ${
                   isFocused
                     ? 'border-sky-400 bg-[#142033]'
@@ -387,6 +425,22 @@ export function ToolMaintenanceModal({
               </div>
             );
           })}
+          </div>
+        </div>
+
+        {/* Sticky Footer */}
+        <div className="flex shrink-0 items-center justify-between gap-2 border-t border-slate-800 bg-[#0c121c] px-4 py-2.5">
+          <div className="text-[11px] text-slate-400 truncate">
+            {totalIssues > 0 ? t.summaryIssues(brokenCount, lowCount) : t.summaryAllGood}
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="flex min-h-[38px] items-center gap-1.5 rounded-xl bg-amber-500 px-4 py-1.5 text-xs font-bold text-slate-950 hover:bg-amber-400 transition-colors shrink-0"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            <span>{t.backBtn} / {t.closeBtn}</span>
+          </button>
         </div>
       </div>
     </div>
