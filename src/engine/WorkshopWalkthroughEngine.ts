@@ -1,0 +1,1336 @@
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { CustomerOrder, PerformanceTelemetry, RepairSettings } from '../types/repair';
+
+export type WorkshopInteractTarget =
+  | { kind: 'workbench' }
+  | { kind: 'cabinet' }
+  | { kind: 'counter'; customerId: string | null }
+  | { kind: 'customer'; customerId: string }
+  | null;
+
+export interface WorkshopCallbacks {
+  onInteractTargetChange: (target: WorkshopInteractTarget) => void;
+  onTelemetry?: (t: PerformanceTelemetry) => void;
+  onPrimaryInteract?: (target: WorkshopInteractTarget) => void;
+}
+
+interface CustomerAvatarNode {
+  id: string;
+  order: CustomerOrder;
+  root: THREE.Group;
+  leftLeg: THREE.Mesh;
+  rightLeg: THREE.Mesh;
+  leftArm: THREE.Mesh;
+  rightArm: THREE.Mesh;
+  pos: THREE.Vector3;
+  goal: THREE.Vector3;
+  walkPhase: number;
+  leaving: boolean;
+}
+
+interface TrafficVehicle {
+  mesh: THREE.Group;
+  laneZ: number;
+  speed: number;
+  minX: number;
+  maxX: number;
+}
+
+// Pre-allocated math helpers (zero GC inside render loop)
+const _forward = new THREE.Vector3();
+const _right = new THREE.Vector3();
+const _moveDelta = new THREE.Vector3();
+const _rayDir = new THREE.Vector3();
+const _rayOrigin = new THREE.Vector3();
+const _raycaster = new THREE.Raycaster();
+const _ndcCenter = new THREE.Vector2(0, 0);
+const _tmpVec = new THREE.Vector3();
+
+interface AabbBox {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+}
+
+function createWindowFacadeTexture(seed: number, accentHex: string): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#111827';
+  ctx.fillRect(0, 0, 256, 512);
+
+  let h = (seed * 9301 + 49297) >>> 0;
+  const rand = () => {
+    h = (h * 1664525 + 1013904223) >>> 0;
+    return h / 4294967296;
+  };
+
+  const cols = 6;
+  const rows = 14;
+  const padX = 12;
+  const padY = 14;
+  const cellW = (256 - padX * 2) / cols;
+  const cellH = (512 - padY * 2) / rows;
+
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const litRoll = rand();
+      if (litRoll < 0.42) {
+        ctx.fillStyle = litRoll < 0.24 ? '#fde68a' : litRoll < 0.35 ? '#bae6fd' : accentHex;
+        ctx.globalAlpha = 0.65 + rand() * 0.35;
+      } else {
+        ctx.fillStyle = '#1e293b';
+        ctx.globalAlpha = 0.9;
+      }
+      ctx.fillRect(padX + c * cellW + 4, padY + r * cellH + 4, cellW - 8, cellH - 8);
+    }
+  }
+  ctx.globalAlpha = 1;
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createShopSignTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#0c1320';
+  ctx.fillRect(0, 0, 512, 128);
+  ctx.strokeStyle = '#f59e0b';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(8, 8, 496, 112);
+
+  ctx.font = 'bold 40px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillText('restoration from zer0', 256, 52);
+
+  ctx.font = 'bold 20px monospace';
+  ctx.fillStyle = '#38bdf8';
+  ctx.fillText('ELECTRONICS SERVICE · QR & CASH', 256, 92);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createFloorTileTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#1a2230';
+  ctx.fillRect(0, 0, 256, 256);
+
+  ctx.strokeStyle = '#253042';
+  ctx.lineWidth = 3;
+  for (let i = 0; i <= 256; i += 64) {
+    ctx.beginPath();
+    ctx.moveTo(i, 0);
+    ctx.lineTo(i, 256);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(0, i);
+    ctx.lineTo(256, i);
+    ctx.stroke();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(5, 4);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createQrStandeeTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 160;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, 128, 160);
+  ctx.fillStyle = '#0284c7';
+  ctx.fillRect(0, 0, 128, 28);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 14px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('Z$ QR PAY', 64, 19);
+
+  ctx.fillStyle = '#0f172a';
+  for (let r = 0; r < 9; r++) {
+    for (let c = 0; c < 9; c++) {
+      if ((r < 3 && c < 3) || (r < 3 && c > 5) || (r > 5 && c < 3) || (r + c * 3) % 2 === 0) {
+        ctx.fillRect(19 + c * 10, 42 + r * 10, 8, 8);
+      }
+    }
+  }
+  ctx.fillStyle = '#334155';
+  ctx.font = 'bold 11px monospace';
+  ctx.fillText('SCAN HERE', 64, 148);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+export class WorkshopWalkthroughEngine {
+  private container: HTMLElement;
+  private callbacks: WorkshopCallbacks;
+  private settings: RepairSettings;
+
+  private renderer!: THREE.WebGLRenderer;
+  private scene!: THREE.Scene;
+  private camera!: THREE.PerspectiveCamera;
+  private envRenderTarget: THREE.WebGLRenderTarget | null = null;
+  private isSoftwareGl = false;
+  private gpuName = 'WebGL2';
+
+  // Player first-person state
+  private playerPos = new THREE.Vector3(-0.35, 1.62, 2.25);
+  private yaw = 0.08; // facing -Z toward storefront & city + counter/workbench
+  private pitch = -0.05;
+  private walkBob = 0;
+  private keysPressed = new Set<string>();
+  private virtualMove = new THREE.Vector2(0, 0);
+
+  // Pointer drag look
+  private isDragging = false;
+  private dragMoved = false;
+  private lastPointerX = 0;
+  private lastPointerY = 0;
+
+  // Interactive zones & raycast targets
+  private interactMeshes: THREE.Object3D[] = [];
+  private currentTarget: WorkshopInteractTarget = null;
+  private workbenchPos = new THREE.Vector3(-2.3, 0.9, -0.35);
+  private counterPos = new THREE.Vector3(1.9, 1.0, -1.65);
+  private cabinetPos = new THREE.Vector3(4.1, 1.2, 0.75);
+  private workbenchBeacon!: THREE.Mesh;
+  private counterBeacon!: THREE.Mesh;
+  private cabinetBeacon!: THREE.Mesh;
+
+  // Collision AABBs
+  private colliders: AabbBox[] = [];
+
+  // Customers & City traffic
+  private customers = new Map<string, CustomerAvatarNode>();
+  private traffic: TrafficVehicle[] = [];
+  private disposed = false;
+  private rafId = 0;
+  private timeoutId = 0;
+  private lastLoopTs = 0;
+  private lastRenderTs = 0;
+  private fpsWindowStart = 0;
+  private fpsFrameCount = 0;
+  private lastInteractCheckTs = 0;
+
+  // Dispose tracking
+  private geometries: THREE.BufferGeometry[] = [];
+  private materials: THREE.Material[] = [];
+  private textures: THREE.Texture[] = [];
+  private resizeObserver: ResizeObserver | null = null;
+
+  constructor(
+    container: HTMLElement,
+    initialSettings: RepairSettings,
+    initialOrders: CustomerOrder[],
+    callbacks: WorkshopCallbacks,
+  ) {
+    this.container = container;
+    this.settings = { ...initialSettings };
+    this.callbacks = callbacks;
+
+    this.detectSoftwareGl();
+    this.initScene();
+    this.buildWorkshopAndCity();
+    this.syncCustomers(initialOrders);
+    this.applySettings(this.settings);
+    this.bindEvents();
+    this.startLoop();
+  }
+
+  private trackGeo<T extends THREE.BufferGeometry>(g: T): T {
+    this.geometries.push(g);
+    return g;
+  }
+
+  private trackMat<T extends THREE.Material>(m: T): T {
+    this.materials.push(m);
+    return m;
+  }
+
+  private trackTex<T extends THREE.Texture>(t: T): T {
+    this.textures.push(t);
+    return t;
+  }
+
+  private detectSoftwareGl(): void {
+    try {
+      const probe = document.createElement('canvas');
+      const gl = probe.getContext('webgl2');
+      if (!gl) {
+        this.isSoftwareGl = true;
+        this.gpuName = 'Software WebGL';
+        return;
+      }
+      const ext = gl.getExtension('WEBGL_debug_renderer_info');
+      const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
+      const gpu = String(gl.getParameter(param) || 'WebGL2');
+      gl.getExtension('WEBGL_lose_context')?.loseContext();
+      this.gpuName = gpu;
+      this.isSoftwareGl = /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
+    } catch {
+      this.isSoftwareGl = true;
+      this.gpuName = 'Software Fallback';
+    }
+  }
+
+  private initScene(): void {
+    const width = this.container.clientWidth || window.innerWidth;
+    const height = this.container.clientHeight || window.innerHeight;
+
+    this.renderer = new THREE.WebGLRenderer({
+      antialias: !this.isSoftwareGl && this.settings.graphicsQuality !== 'low',
+      powerPreference: 'high-performance',
+    });
+    this.renderer.setSize(width, height);
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.06;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.container.appendChild(this.renderer.domElement);
+
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color(0x0b1528);
+    this.scene.fog = new THREE.FogExp2(0x0b1528, 0.017);
+
+    const aspect = width / Math.max(1, height);
+    this.camera = new THREE.PerspectiveCamera(64, aspect, 0.1, 95);
+    this.camera.rotation.order = 'YXZ';
+    this.syncCameraPose();
+
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.envRenderTarget = pmrem.fromScene(new RoomEnvironment(), 0.04);
+    this.scene.environment = this.envRenderTarget.texture;
+    this.scene.environmentIntensity = 0.7;
+    pmrem.dispose();
+
+    // Lighting: Hemisphere + Interior warm workshop sun/overhead + Cool city moonlight
+    const hemi = new THREE.HemisphereLight(0xa5c9ff, 0x1a202c, 0.72);
+    this.scene.add(hemi);
+
+    const shopLight = new THREE.PointLight(0xfff1d6, 2.2, 14, 1.4);
+    shopLight.position.set(0, 3.05, 0.2);
+    this.scene.add(shopLight);
+
+    const benchLight = new THREE.PointLight(0xe0f2fe, 1.4, 8, 1.5);
+    benchLight.position.set(-2.3, 2.4, -0.3);
+    this.scene.add(benchLight);
+
+    const cityMoon = new THREE.DirectionalLight(0x93c5fd, 0.95);
+    cityMoon.position.set(8, 18, -22);
+    this.scene.add(cityMoon);
+  }
+
+  private buildWorkshopAndCity(): void {
+    // 1. Workshop Interior Floor & Walls
+    const floorTex = this.trackTex(createFloorTileTexture());
+    const floor = new THREE.Mesh(
+      this.trackGeo(new THREE.PlaneGeometry(10.2, 8.2)),
+      this.trackMat(new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.78, metalness: 0.08 })),
+    );
+    floor.rotation.x = -Math.PI / 2;
+    this.scene.add(floor);
+
+    const wallMat = this.trackMat(
+      new THREE.MeshStandardMaterial({ color: 0x1e2636, roughness: 0.88, metalness: 0.05 }),
+    );
+    const trimMat = this.trackMat(
+      new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.6, metalness: 0.35 }),
+    );
+
+    // Ceiling
+    const ceiling = new THREE.Mesh(
+      this.trackGeo(new THREE.PlaneGeometry(10.2, 8.2)),
+      this.trackMat(new THREE.MeshStandardMaterial({ color: 0x121823, roughness: 0.9 })),
+    );
+    ceiling.rotation.x = Math.PI / 2;
+    ceiling.position.y = 3.35;
+    this.scene.add(ceiling);
+
+    // Overhead LED Light Panels
+    const ledMat = this.trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        emissive: 0xfff4d6,
+        emissiveIntensity: 1.8,
+        roughness: 0.2,
+      }),
+    );
+    [-2.2, 1.8].forEach((lx) => {
+      const bar = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(1.9, 0.06, 0.35)), ledMat);
+      bar.position.set(lx, 3.3, 0.2);
+      this.scene.add(bar);
+    });
+
+    // Back wall (z = +4.1), Left wall (x = -5.1), Right wall (x = +5.1)
+    const backWall = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(10.4, 3.4, 0.2)), wallMat);
+    backWall.position.set(0, 1.7, 4.15);
+    this.scene.add(backWall);
+
+    const leftWall = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.2, 3.4, 8.4)), wallMat);
+    leftWall.position.set(-5.15, 1.7, 0);
+    this.scene.add(leftWall);
+
+    const rightWall = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.2, 3.4, 8.4)), wallMat);
+    rightWall.position.set(5.15, 1.7, 0);
+    this.scene.add(rightWall);
+
+    // Storefront Panoramic Window & Entrance Door at z = -3.95 (City clearly visible!)
+    const glassMat = this.trackMat(
+      new THREE.MeshPhysicalMaterial({
+        color: 0xdbeafe,
+        transparent: true,
+        opacity: 0.14,
+        roughness: 0.08,
+        metalness: 0.1,
+        depthWrite: false,
+      }),
+    );
+
+    // Low concrete bulkhead under left panoramic window (0.68m tall so city street & buildings are wide open)
+    const bulkhead = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(5.6, 0.68, 0.2)), trimMat);
+    bulkhead.position.set(-2.3, 0.34, -3.95);
+    this.scene.add(bulkhead);
+
+    // Wide panoramic glass pane (left-center)
+    const frontGlass = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(5.4, 2.35, 0.04)), glassMat);
+    frontGlass.position.set(-2.3, 1.85, -3.95);
+    this.scene.add(frontGlass);
+
+    // Upper header beam across storefront + Shop Sign facing outside/inside
+    const headerBeam = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(10.4, 0.42, 0.24)), trimMat);
+    headerBeam.position.set(0, 3.18, -3.95);
+    this.scene.add(headerBeam);
+
+    // Vertical window mullions
+    [-5.0, -2.3, 0.4, 2.15, 5.0].forEach((mx) => {
+      const post = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.14, 3.35, 0.18)), trimMat);
+      post.position.set(mx, 1.67, -3.95);
+      this.scene.add(post);
+    });
+
+    // Right side glass panel beside door (x = 2.15..5.0)
+    const rightBulkhead = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(2.85, 0.68, 0.2)), trimMat);
+    rightBulkhead.position.set(3.58, 0.34, -3.95);
+    this.scene.add(rightBulkhead);
+
+    const rightGlass = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(2.8, 2.35, 0.04)), glassMat);
+    rightGlass.position.set(3.58, 1.85, -3.95);
+    this.scene.add(rightGlass);
+
+    // Entrance door swung open inward/sideways at x = 0.45..2.1 (walkable entrance)
+    const openDoorFrame = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.06, 2.55, 1.15)), trimMat);
+    openDoorFrame.position.set(0.48, 1.28, -3.38);
+    this.scene.add(openDoorFrame);
+    const openDoorGlass = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.03, 2.35, 1.05)), glassMat);
+    openDoorGlass.position.set(0.48, 1.28, -3.38);
+    this.scene.add(openDoorGlass);
+
+    // Shop signboard above counter/door inside
+    const signTex = this.trackTex(createShopSignTexture());
+    const signBoard = new THREE.Mesh(
+      this.trackGeo(new THREE.BoxGeometry(2.6, 0.62, 0.08)),
+      this.trackMat(new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.3 })),
+    );
+    signBoard.position.set(-2.3, 2.65, -3.82);
+    this.scene.add(signBoard);
+
+    // 2. Interactive Repair Workbench (left-center)
+    const benchGroup = new THREE.Group();
+    benchGroup.position.set(-2.4, 0, -0.3);
+    const darkMetal = this.trackMat(new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.75, roughness: 0.32 }));
+    const woodMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.75 }));
+    const esdMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0x0c4a6e, roughness: 0.85 }));
+
+    const tableTop = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(2.4, 0.1, 1.25)), woodMat);
+    tableTop.position.y = 0.85;
+    const matPad = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(1.75, 0.02, 0.92)), esdMat);
+    matPad.position.set(-0.1, 0.91, 0.04);
+    [
+      [-1.08, -0.52],
+      [1.08, -0.52],
+      [-1.08, 0.52],
+      [1.08, 0.52],
+    ].forEach(([lx, lz]) => {
+      const leg = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.09, 0.85, 0.09)), darkMetal);
+      leg.position.set(lx, 0.425, lz);
+      benchGroup.add(leg);
+    });
+
+    // Workbench props: Diagnostic monitor, Solder station, Device under lamp
+    const monScreen = new THREE.Mesh(
+      this.trackGeo(new THREE.BoxGeometry(0.75, 0.44, 0.04)),
+      this.trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0x0f172a,
+          emissive: 0x0284c7,
+          emissiveIntensity: 0.45,
+        }),
+      ),
+    );
+    monScreen.position.set(-0.55, 1.22, -0.38);
+    const monStand = new THREE.Mesh(this.trackGeo(new THREE.CylinderGeometry(0.04, 0.08, 0.3, 12)), darkMetal);
+    monStand.position.set(-0.55, 1.0, -0.4);
+
+    const solderBox = new THREE.Mesh(
+      this.trackGeo(new THREE.BoxGeometry(0.28, 0.18, 0.24)),
+      this.trackMat(new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.4 })),
+    );
+    solderBox.position.set(0.82, 0.99, -0.25);
+
+    const dmmProp = new THREE.Mesh(
+      this.trackGeo(new THREE.BoxGeometry(0.2, 0.06, 0.28)),
+      this.trackMat(new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.5 })),
+    );
+    dmmProp.position.set(0.45, 0.94, 0.18);
+
+    const samplePhone = new THREE.Mesh(
+      this.trackGeo(new THREE.BoxGeometry(0.22, 0.03, 0.38)),
+      this.trackMat(new THREE.MeshStandardMaterial({ color: 0x10b981, emissive: 0x064e3b, emissiveIntensity: 0.4 })),
+    );
+    samplePhone.position.set(-0.08, 0.935, 0.06);
+
+    // Interactive invisible hit volume + floating marker ring for workbench
+    const benchHit = new THREE.Mesh(
+      this.trackGeo(new THREE.BoxGeometry(2.5, 1.4, 1.4)),
+      this.trackMat(new THREE.MeshBasicMaterial({ visible: false })),
+    );
+    benchHit.position.y = 0.85;
+    benchHit.userData.interactKind = 'workbench';
+    this.interactMeshes.push(benchHit);
+
+    this.workbenchBeacon = new THREE.Mesh(
+      this.trackGeo(new THREE.RingGeometry(0.18, 0.24, 24)),
+      this.trackMat(
+        new THREE.MeshBasicMaterial({
+          color: 0xf59e0b,
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity: 0.85,
+        }),
+      ),
+    );
+    this.workbenchBeacon.rotation.x = -Math.PI / 2;
+    this.workbenchBeacon.position.set(-0.08, 0.96, 0.06);
+
+    benchGroup.add(
+      tableTop,
+      matPad,
+      monScreen,
+      monStand,
+      solderBox,
+      dmmProp,
+      samplePhone,
+      benchHit,
+      this.workbenchBeacon,
+    );
+    this.scene.add(benchGroup);
+    this.colliders.push({ minX: -3.75, maxX: -1.05, minZ: -1.05, maxZ: 0.45 });
+
+    // Pegboard behind left wall next to workbench
+    const pegboard = new THREE.Mesh(
+      this.trackGeo(new THREE.BoxGeometry(0.08, 1.4, 2.6)),
+      this.trackMat(new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.6 })),
+    );
+    pegboard.position.set(-4.98, 1.75, -0.3);
+    this.scene.add(pegboard);
+
+    // 3. Service Counter + Shop QR Standee (right-front near doorway)
+    const counterGroup = new THREE.Group();
+    counterGroup.position.set(1.9, 0, -1.55);
+    const counterBody = new THREE.Mesh(
+      this.trackGeo(new THREE.BoxGeometry(2.1, 0.98, 0.82)),
+      this.trackMat(new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.65 })),
+    );
+    counterBody.position.y = 0.49;
+    const counterTop = new THREE.Mesh(
+      this.trackGeo(new THREE.BoxGeometry(2.22, 0.07, 0.94)),
+      this.trackMat(new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.45 })),
+    );
+    counterTop.position.y = 1.01;
+
+    // QR Code Standee on counter!
+    const qrStandBase = new THREE.Mesh(
+      this.trackGeo(new THREE.BoxGeometry(0.24, 0.03, 0.16)),
+      darkMetal,
+    );
+    qrStandBase.position.set(-0.52, 1.06, -0.15);
+    const qrTex = this.trackTex(createQrStandeeTexture());
+    const qrCard = new THREE.Mesh(
+      this.trackGeo(new THREE.BoxGeometry(0.22, 0.28, 0.02)),
+      this.trackMat(new THREE.MeshStandardMaterial({ map: qrTex, roughness: 0.3 })),
+    );
+    qrCard.position.set(-0.52, 1.2, -0.15);
+    qrCard.rotation.x = -0.18;
+
+    // POS Terminal
+    const posMonitor = new THREE.Mesh(
+      this.trackGeo(new THREE.BoxGeometry(0.46, 0.34, 0.05)),
+      this.trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0x0f172a,
+          emissive: 0x10b981,
+          emissiveIntensity: 0.35,
+        }),
+      ),
+    );
+    posMonitor.position.set(0.42, 1.24, 0.06);
+    posMonitor.rotation.y = -0.25;
+
+    const counterHit = new THREE.Mesh(
+      this.trackGeo(new THREE.BoxGeometry(2.3, 1.5, 1.2)),
+      this.trackMat(new THREE.MeshBasicMaterial({ visible: false })),
+    );
+    counterHit.position.y = 0.9;
+    counterHit.userData.interactKind = 'counter';
+    this.interactMeshes.push(counterHit);
+
+    this.counterBeacon = new THREE.Mesh(
+      this.trackGeo(new THREE.RingGeometry(0.16, 0.22, 24)),
+      this.trackMat(
+        new THREE.MeshBasicMaterial({
+          color: 0x38bdf8,
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity: 0.85,
+        }),
+      ),
+    );
+    this.counterBeacon.rotation.x = -Math.PI / 2;
+    this.counterBeacon.position.set(0, 1.06, 0);
+
+    counterGroup.add(counterBody, counterTop, qrStandBase, qrCard, posMonitor, counterHit, this.counterBeacon);
+    this.scene.add(counterGroup);
+    this.colliders.push({ minX: 0.72, maxX: 3.08, minZ: -2.08, maxZ: -1.02 });
+
+    // 4. Spare Parts Storage Rack (right wall)
+    const rackGroup = new THREE.Group();
+    rackGroup.position.set(4.35, 0, 0.75);
+    const shelfMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.6, roughness: 0.4 }));
+    for (let s = 0; s < 4; s++) {
+      const shelf = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.7, 0.05, 2.2)), shelfMat);
+      shelf.position.y = 0.35 + s * 0.58;
+      rackGroup.add(shelf);
+      for (let b = 0; b < 4; b++) {
+        const binColor = [0x0284c7, 0xd97706, 0x059669, 0xdc2626][(s + b) % 4];
+        const bin = new THREE.Mesh(
+          this.trackGeo(new THREE.BoxGeometry(0.48, 0.22, 0.42)),
+          this.trackMat(new THREE.MeshStandardMaterial({ color: binColor, roughness: 0.55 })),
+        );
+        bin.position.set(-0.04, 0.49 + s * 0.58, -0.75 + b * 0.5);
+        rackGroup.add(bin);
+      }
+    }
+    const rackHit = new THREE.Mesh(
+      this.trackGeo(new THREE.BoxGeometry(1.0, 2.4, 2.3)),
+      this.trackMat(new THREE.MeshBasicMaterial({ visible: false })),
+    );
+    rackHit.position.y = 1.2;
+    rackHit.userData.interactKind = 'cabinet';
+    this.interactMeshes.push(rackHit);
+
+    this.cabinetBeacon = new THREE.Mesh(
+      this.trackGeo(new THREE.RingGeometry(0.14, 0.2, 20)),
+      this.trackMat(
+        new THREE.MeshBasicMaterial({
+          color: 0x10b981,
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity: 0.78,
+        }),
+      ),
+    );
+    this.cabinetBeacon.rotation.y = -Math.PI / 2;
+    this.cabinetBeacon.position.set(-0.42, 1.35, 0);
+
+    rackGroup.add(rackHit, this.cabinetBeacon);
+    this.scene.add(rackGroup);
+    this.colliders.push({ minX: 3.85, maxX: 5.0, minZ: -0.45, maxZ: 1.95 });
+
+    // 5. Waiting Bench (front-left near window)
+    const benchSeat = new THREE.Mesh(
+      this.trackGeo(new THREE.BoxGeometry(1.7, 0.1, 0.55)),
+      this.trackMat(new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.7 })),
+    );
+    benchSeat.position.set(-3.4, 0.48, -2.95);
+    this.scene.add(benchSeat);
+    this.colliders.push({ minX: -4.35, maxX: -2.45, minZ: -3.35, maxZ: -2.55 });
+
+    // ==============================================
+    // 6. VISIBLE CITY EXTERIOR OUTSIDE THE WORKSHOP!
+    // ==============================================
+    // Sidewalk & Curb
+    const sidewalk = new THREE.Mesh(
+      this.trackGeo(new THREE.BoxGeometry(64, 0.14, 3.8)),
+      this.trackMat(new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.9 })),
+    );
+    sidewalk.position.set(0, -0.04, -5.85);
+    this.scene.add(sidewalk);
+
+    // Asphalt Road
+    const road = new THREE.Mesh(
+      this.trackGeo(new THREE.PlaneGeometry(76, 8.6)),
+      this.trackMat(new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.92 })),
+    );
+    road.rotation.x = -Math.PI / 2;
+    road.position.set(0, -0.09, -12.0);
+    this.scene.add(road);
+
+    // Dashed Lane Markings
+    const laneMat = this.trackMat(
+      new THREE.MeshBasicMaterial({ color: 0xfacc15 }),
+    );
+    for (let lx = -30; lx <= 30; lx += 3.6) {
+      const dash = new THREE.Mesh(this.trackGeo(new THREE.PlaneGeometry(1.7, 0.16)), laneMat);
+      dash.rotation.x = -Math.PI / 2;
+      dash.position.set(lx, -0.075, -12.0);
+      this.scene.add(dash);
+    }
+
+    // Opposite Sidewalk
+    const farSidewalk = new THREE.Mesh(
+      this.trackGeo(new THREE.BoxGeometry(76, 0.16, 40)),
+      this.trackMat(new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.92 })),
+    );
+    farSidewalk.position.set(0, -0.04, -36.0);
+    this.scene.add(farSidewalk);
+
+    // Streetlamps with warm glowing globes
+    const poleMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.8, roughness: 0.3 }));
+    const lampBulbMat = this.trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0xfef3c7,
+        emissive: 0xfbbf24,
+        emissiveIntensity: 2.2,
+      }),
+    );
+    [-9, -2.5, 4.5, 11.5].forEach((px) => {
+      const pole = new THREE.Mesh(this.trackGeo(new THREE.CylinderGeometry(0.06, 0.08, 4.2, 8)), poleMat);
+      pole.position.set(px, 2.0, -7.2);
+      const arm = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.1, 0.08, 0.9)), poleMat);
+      arm.position.set(px, 4.05, -7.6);
+      const bulb = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.24, 0.1, 0.36)), lampBulbMat);
+      bulb.position.set(px, 3.98, -7.95);
+      this.scene.add(pole, arm, bulb);
+    });
+
+    // City Skyline Buildings across the street (composite towers + lit window facades)
+    const buildingSpecs = [
+      { x: -16, z: -23, w: 6.4, h: 16, d: 5.5, accent: '#38bdf8', seed: 11 },
+      { x: -9.5, z: -21, w: 5.0, h: 11.5, d: 4.8, accent: '#fbbf24', seed: 23 },
+      { x: -3.2, z: -22.5, w: 5.8, h: 19.5, d: 5.5, accent: '#34d399', seed: 37 },
+      { x: 3.4, z: -20.5, w: 5.2, h: 13.0, d: 5.0, accent: '#f472b6', seed: 49 },
+      { x: 10.2, z: -23.5, w: 6.8, h: 21.0, d: 6.0, accent: '#60a5fa', seed: 61 },
+      { x: 17.5, z: -21.5, w: 5.5, h: 14.0, d: 5.2, accent: '#f59e0b', seed: 73 },
+      // Second background skyline row
+      { x: -12, z: -33, w: 7.5, h: 26, d: 7, accent: '#38bdf8', seed: 83 },
+      { x: 0, z: -35, w: 8.2, h: 30, d: 7.5, accent: '#a78bfa', seed: 97 },
+      { x: 12.5, z: -32, w: 7.0, h: 24, d: 7, accent: '#fbbf24', seed: 109 },
+    ];
+
+    buildingSpecs.forEach((b) => {
+      const facadeTex = this.trackTex(createWindowFacadeTexture(b.seed, b.accent));
+      const bMat = this.trackMat(
+        new THREE.MeshStandardMaterial({
+          map: facadeTex,
+          emissiveMap: facadeTex,
+          emissive: 0xffffff,
+          emissiveIntensity: 0.42,
+          roughness: 0.65,
+        }),
+      );
+      const tower = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(b.w, b.h, b.d)), bMat);
+      tower.position.set(b.x, b.h * 0.5 - 0.1, b.z);
+      this.scene.add(tower);
+
+      // Rooftop cap + blinking-free beacon
+      const crown = new THREE.Mesh(
+        this.trackGeo(new THREE.BoxGeometry(b.w * 0.65, 0.8, b.d * 0.65)),
+        trimMat,
+      );
+      crown.position.set(b.x, b.h + 0.3, b.z);
+      this.scene.add(crown);
+
+      // Street-level neon awning sign on front buildings
+      if (b.z > -26) {
+        const neonSign = new THREE.Mesh(
+          this.trackGeo(new THREE.BoxGeometry(b.w * 0.62, 0.55, 0.25)),
+          this.trackMat(
+            new THREE.MeshStandardMaterial({
+              color: b.accent,
+              emissive: b.accent,
+              emissiveIntensity: 1.4,
+            }),
+          ),
+        );
+        neonSign.position.set(b.x, 3.1, b.z + b.d * 0.5 + 0.12);
+        this.scene.add(neonSign);
+      }
+    });
+
+    // Animated City Vehicles passing outside
+    const carColors = [0xef4444, 0x3b82f6, 0xf59e0b, 0xe2e8f0, 0x10b981];
+    const headLightMat = this.trackMat(
+      new THREE.MeshBasicMaterial({ color: 0xfef9c3 }),
+    );
+    const tailLightMat = this.trackMat(
+      new THREE.MeshBasicMaterial({ color: 0xef4444 }),
+    );
+
+    for (let i = 0; i < 6; i++) {
+      const car = new THREE.Group();
+      const bodyColor = carColors[i % carColors.length];
+      const carMat = this.trackMat(
+        new THREE.MeshStandardMaterial({ color: bodyColor, metalness: 0.55, roughness: 0.32 }),
+      );
+      const chassis = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(2.3, 0.58, 1.05)), carMat);
+      chassis.position.y = 0.42;
+      const cabin = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(1.25, 0.44, 0.92)), carMat);
+      cabin.position.set(-0.1, 0.88, 0);
+
+      const dir = i % 2 === 0 ? 1 : -1;
+      const frontX = dir > 0 ? 1.16 : -1.16;
+      const backX = -frontX;
+
+      [-0.36, 0.36].forEach((lz) => {
+        const hl = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.05, 0.14, 0.2)), headLightMat);
+        hl.position.set(frontX, 0.44, lz);
+        const tl = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.05, 0.14, 0.2)), tailLightMat);
+        tl.position.set(backX, 0.46, lz);
+        car.add(hl, tl);
+      });
+
+      car.add(chassis, cabin);
+      const laneZ = dir > 0 ? -9.8 : -14.1;
+      const startX = -26 + i * 9.5;
+      car.position.set(startX, -0.06, laneZ);
+      this.scene.add(car);
+
+      this.traffic.push({
+        mesh: car,
+        laneZ,
+        speed: dir * (4.2 + (i % 3) * 1.4),
+        minX: -32,
+        maxX: 32,
+      });
+    }
+  }
+
+  private createCustomerAvatar(order: CustomerOrder): CustomerAvatarNode {
+    const app = order.appearance;
+    const root = new THREE.Group();
+
+    const shirtMat = this.trackMat(new THREE.MeshStandardMaterial({ color: app.shirtHex, roughness: 0.72 }));
+    const pantsMat = this.trackMat(new THREE.MeshStandardMaterial({ color: app.pantsHex, roughness: 0.8 }));
+    const skinMat = this.trackMat(new THREE.MeshStandardMaterial({ color: app.skinHex, roughness: 0.65 }));
+    const hairMat = this.trackMat(new THREE.MeshStandardMaterial({ color: app.hairHex, roughness: 0.85 }));
+    const shoeMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.7 }));
+    const boxMat = this.trackMat(new THREE.MeshStandardMaterial({ color: app.accentHex, roughness: 0.45 }));
+
+    const leftLeg = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.15, 0.72, 0.17)), pantsMat);
+    leftLeg.position.set(-0.1, 0.36, 0);
+    const rightLeg = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.15, 0.72, 0.17)), pantsMat);
+    rightLeg.position.set(0.1, 0.36, 0);
+
+    const torso = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.42, 0.56, 0.24)), shirtMat);
+    torso.position.y = 1.02;
+
+    const head = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.27, 0.28, 0.26)), skinMat);
+    head.position.y = 1.47;
+
+    const hair = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.29, 0.12, 0.28)), hairMat);
+    hair.position.set(0, 1.59, -0.01);
+
+    const leftArm = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.12, 0.48, 0.13)), shirtMat);
+    leftArm.position.set(-0.29, 1.02, 0);
+    const rightArm = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.12, 0.48, 0.13)), shirtMat);
+    rightArm.position.set(0.29, 1.02, 0.08);
+    rightArm.rotation.x = -0.35;
+
+    // Small broken device parcel held in hand
+    const parcel = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.22, 0.08, 0.18)), boxMat);
+    parcel.position.set(0.22, 0.84, 0.24);
+
+    if (app.hasCap) {
+      const capBrim = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.3, 0.04, 0.16)), boxMat);
+      capBrim.position.set(0, 1.59, 0.14);
+      root.add(capBrim);
+    }
+    if (app.hasGlasses) {
+      const glassFrame = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.26, 0.06, 0.04)), shoeMat);
+      glassFrame.position.set(0, 1.49, 0.14);
+      root.add(glassFrame);
+    }
+
+    // Invisible interaction collider for customer
+    const hitBox = new THREE.Mesh(
+      this.trackGeo(new THREE.BoxGeometry(0.72, 1.75, 0.72)),
+      this.trackMat(new THREE.MeshBasicMaterial({ visible: false })),
+    );
+    hitBox.position.y = 0.88;
+    hitBox.userData.interactKind = 'customer';
+    hitBox.userData.customerId = order.id;
+    this.interactMeshes.push(hitBox);
+
+    root.add(leftLeg, rightLeg, torso, head, hair, leftArm, rightArm, parcel, hitBox);
+
+    // Spawn just outside the glass doorway so player sees them walk in from the street!
+    const pos = new THREE.Vector3(1.25, 0, -5.8);
+    root.position.copy(pos);
+    this.scene.add(root);
+
+    return {
+      id: order.id,
+      order,
+      root,
+      leftLeg,
+      rightLeg,
+      leftArm,
+      rightArm,
+      pos,
+      goal: new THREE.Vector3(1.85, 0, -2.55),
+      walkPhase: 0,
+      leaving: false,
+    };
+  }
+
+  public syncCustomers(orders: CustomerOrder[]): void {
+    const incomingIds = new Set(orders.map((o) => o.id));
+
+    // Remove or depart customers no longer in queue
+    for (const [id, node] of this.customers.entries()) {
+      if (!incomingIds.has(id)) {
+        node.leaving = true;
+        node.goal.set(1.25, 0, -6.5);
+      }
+    }
+
+    const waitingOrders = orders.filter((o) => o.status === 'waiting' || o.status === 'ready_to_pay');
+    waitingOrders.forEach((order, index) => {
+      let node = this.customers.get(order.id);
+      if (!node) {
+        node = this.createCustomerAvatar(order);
+        this.customers.set(order.id, node);
+      } else {
+        node.order = order;
+        node.leaving = false;
+      }
+
+      if (index === 0) {
+        // First customer stands right in front of the service counter
+        node.goal.set(1.88, 0, -2.52);
+      } else {
+        // Waiting customer stands near lounge / inside doorway
+        node.goal.set(-1.35 + index * 0.85, 0, -2.85);
+      }
+    });
+  }
+
+  public setMoveInput(x: number, z: number): void {
+    this.virtualMove.set(THREE.MathUtils.clamp(x, -1, 1), THREE.MathUtils.clamp(z, -1, 1));
+  }
+
+  public applySettings(next: RepairSettings): void {
+    this.settings = { ...next };
+    const dprBase = this.isSoftwareGl ? 1.0 : Math.min(window.devicePixelRatio || 1, 2);
+    const qualityCap =
+      next.graphicsQuality === 'low' ? 0.85 : next.graphicsQuality === 'medium' ? 1.25 : 2.0;
+    this.renderer.setPixelRatio(Math.max(0.65, Math.min(qualityCap, dprBase * next.renderScale)));
+  }
+
+  public triggerPrimaryInteract(): void {
+    this.callbacks.onPrimaryInteract?.(this.currentTarget);
+  }
+
+  private syncCameraPose(): void {
+    this.camera.position.set(
+      this.playerPos.x,
+      this.playerPos.y + Math.sin(this.walkBob) * 0.028,
+      this.playerPos.z,
+    );
+    this.camera.rotation.y = this.yaw;
+    this.camera.rotation.x = this.pitch;
+  }
+
+  private bindEvents(): void {
+    const dom = this.renderer.domElement;
+    dom.addEventListener('pointerdown', this.onPointerDown);
+    window.addEventListener('pointermove', this.onPointerMove);
+    window.addEventListener('pointerup', this.onPointerUp);
+    window.addEventListener('keydown', this.onKeyDown);
+    window.addEventListener('keyup', this.onKeyUp);
+    window.addEventListener('resize', this.onResize);
+    if (typeof ResizeObserver !== 'undefined') {
+      this.resizeObserver = new ResizeObserver(() => this.onResize());
+      this.resizeObserver.observe(this.container);
+    }
+  }
+
+  private isPortraitRotated(): boolean {
+    return window.innerHeight > window.innerWidth;
+  }
+
+  private onPointerDown = (e: PointerEvent): void => {
+    this.isDragging = true;
+    this.dragMoved = false;
+    this.lastPointerX = e.clientX;
+    this.lastPointerY = e.clientY;
+  };
+
+  private onPointerMove = (e: PointerEvent): void => {
+    if (!this.isDragging) return;
+    const rawDx = e.clientX - this.lastPointerX;
+    const rawDy = e.clientY - this.lastPointerY;
+    this.lastPointerX = e.clientX;
+    this.lastPointerY = e.clientY;
+
+    if (Math.abs(rawDx) + Math.abs(rawDy) > 3) {
+      this.dragMoved = true;
+    }
+
+    // Account for 90deg CSS landscape rotation on portrait mobile screens
+    const dx = this.isPortraitRotated() ? rawDy : rawDx;
+    const dy = this.isPortraitRotated() ? -rawDx : rawDy;
+
+    const sens = 0.0036;
+    this.yaw -= dx * sens;
+    this.pitch = THREE.MathUtils.clamp(this.pitch - dy * sens, -0.78, 0.72);
+  };
+
+  private onPointerUp = (): void => {
+    if (this.isDragging && !this.dragMoved && this.currentTarget) {
+      this.callbacks.onPrimaryInteract?.(this.currentTarget);
+    }
+    this.isDragging = false;
+  };
+
+  private onKeyDown = (e: KeyboardEvent): void => {
+    const tag = (e.target as HTMLElement | null)?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    const k = e.key.toLowerCase();
+    this.keysPressed.add(k);
+    if (k === 'e' && this.currentTarget) {
+      this.callbacks.onPrimaryInteract?.(this.currentTarget);
+    }
+  };
+
+  private onKeyUp = (e: KeyboardEvent): void => {
+    this.keysPressed.delete(e.key.toLowerCase());
+  };
+
+  private onResize = (): void => {
+    if (this.disposed) return;
+    const w = this.container.clientWidth || window.innerWidth;
+    const h = this.container.clientHeight || window.innerHeight;
+    this.camera.aspect = w / Math.max(1, h);
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(w, h);
+  };
+
+  private resolveCollisions(nx: number, nz: number): { x: number; z: number } {
+    let x = THREE.MathUtils.clamp(nx, -4.55, 4.55);
+    let z = THREE.MathUtils.clamp(nz, -3.45, 3.55);
+    const radius = 0.36;
+    for (const box of this.colliders) {
+      const cX = THREE.MathUtils.clamp(x, box.minX, box.maxX);
+      const cZ = THREE.MathUtils.clamp(z, box.minZ, box.maxZ);
+      const dx = x - cX;
+      const dz = z - cZ;
+      const distSq = dx * dx + dz * dz;
+      if (distSq < radius * radius) {
+        const dist = Math.sqrt(distSq) || 0.001;
+        const push = radius - dist;
+        x += (dx / dist) * push;
+        z += (dz / dist) * push;
+      }
+    }
+    return { x, z };
+  }
+
+  private updatePlayerMovement(delta: number): void {
+    let moveRight = this.virtualMove.x;
+    let moveFwd = this.virtualMove.y;
+
+    if (this.keysPressed.has('w') || this.keysPressed.has('arrowup')) moveFwd += 1;
+    if (this.keysPressed.has('s') || this.keysPressed.has('arrowdown')) moveFwd -= 1;
+    if (this.keysPressed.has('d') || this.keysPressed.has('arrowright')) moveRight += 1;
+    if (this.keysPressed.has('a') || this.keysPressed.has('arrowleft')) moveRight -= 1;
+
+    const len = Math.hypot(moveRight, moveFwd);
+    if (len > 0.01) {
+      const normR = moveRight / Math.max(1, len);
+      const normF = moveFwd / Math.max(1, len);
+      const speed = 3.25;
+
+      _forward.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
+      _right.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
+
+      _moveDelta
+        .set(0, 0, 0)
+        .addScaledVector(_forward, normF * speed * delta)
+        .addScaledVector(_right, normR * speed * delta);
+
+      const resolved = this.resolveCollisions(
+        this.playerPos.x + _moveDelta.x,
+        this.playerPos.z + _moveDelta.z,
+      );
+      this.playerPos.x = resolved.x;
+      this.playerPos.z = resolved.z;
+      this.walkBob += delta * 10.5;
+    } else {
+      this.walkBob = THREE.MathUtils.damp(this.walkBob, 0, 8, delta);
+    }
+
+    this.syncCameraPose();
+  }
+
+  private updateCustomersAndTraffic(delta: number, elapsed: number): void {
+    // 1. Update city traffic smoothly
+    for (const v of this.traffic) {
+      v.mesh.position.x += v.speed * delta;
+      if (v.speed > 0 && v.mesh.position.x > v.maxX) v.mesh.position.x = v.minX;
+      if (v.speed < 0 && v.mesh.position.x < v.minX) v.mesh.position.x = v.maxX;
+    }
+
+    // 2. Update customer avatars
+    for (const [id, node] of this.customers.entries()) {
+      const dx = node.goal.x - node.pos.x;
+      const dz = node.goal.z - node.pos.z;
+      const dist = Math.hypot(dx, dz);
+
+      if (dist > 0.08) {
+        const step = Math.min(dist, 1.45 * delta);
+        node.pos.x += (dx / dist) * step;
+        node.pos.z += (dz / dist) * step;
+        node.walkPhase += delta * 8.5;
+        const swing = Math.sin(node.walkPhase) * 0.42;
+        node.leftLeg.rotation.x = swing;
+        node.rightLeg.rotation.x = -swing;
+        node.leftArm.rotation.x = -swing * 0.7;
+        node.root.position.set(node.pos.x, Math.abs(Math.sin(node.walkPhase)) * 0.035, node.pos.z);
+        node.root.rotation.y = Math.atan2(dx, dz);
+      } else {
+        if (node.leaving) {
+          this.scene.remove(node.root);
+          node.root.traverse((obj) => {
+            const idx = this.interactMeshes.indexOf(obj);
+            if (idx !== -1) this.interactMeshes.splice(idx, 1);
+          });
+          this.customers.delete(id);
+          continue;
+        }
+        node.leftLeg.rotation.x = 0;
+        node.rightLeg.rotation.x = 0;
+        node.leftArm.rotation.x = 0;
+        node.root.position.set(node.pos.x, 0, node.pos.z);
+        // Face counter / player inside workshop
+        node.root.rotation.y = Math.atan2(
+          this.counterPos.x - node.pos.x,
+          this.counterPos.z - node.pos.z,
+        );
+      }
+    }
+
+    // 3. Beacon hover pulse
+    const s = 1 + Math.sin(elapsed * 4.5) * 0.08;
+    this.workbenchBeacon.scale.set(s, s, 1);
+    this.counterBeacon.scale.set(s, s, 1);
+    this.cabinetBeacon.scale.set(s, s, 1);
+  }
+
+  private updateInteractTarget(now: number): void {
+    if (now - this.lastInteractCheckTs < 90) return;
+    this.lastInteractCheckTs = now;
+
+    _raycaster.setFromCamera(_ndcCenter, this.camera);
+    _raycaster.far = 4.6;
+    const hits = _raycaster.intersectObjects(this.interactMeshes, false);
+
+    let next: WorkshopInteractTarget = null;
+    if (hits.length > 0) {
+      const ud = hits[0].object.userData;
+      if (ud.interactKind === 'workbench') {
+        next = { kind: 'workbench' };
+      } else if (ud.interactKind === 'cabinet') {
+        next = { kind: 'cabinet' };
+      } else if (ud.interactKind === 'customer' && ud.customerId) {
+        next = { kind: 'customer', customerId: ud.customerId as string };
+      } else if (ud.interactKind === 'counter') {
+        const firstCust = Array.from(this.customers.values()).find((c) => !c.leaving);
+        next = { kind: 'counter', customerId: firstCust?.id ?? null };
+      }
+    } else {
+      // Fallback proximity check if player walks right up to a station
+      const dBench = Math.hypot(
+        this.playerPos.x - this.workbenchPos.x,
+        this.playerPos.z - this.workbenchPos.z,
+      );
+      const dCounter = Math.hypot(
+        this.playerPos.x - this.counterPos.x,
+        this.playerPos.z - this.counterPos.z,
+      );
+      const dCab = Math.hypot(
+        this.playerPos.x - this.cabinetPos.x,
+        this.playerPos.z - this.cabinetPos.z,
+      );
+      if (dBench < 2.2) next = { kind: 'workbench' };
+      else if (dCounter < 2.2) {
+        const firstCust = Array.from(this.customers.values()).find((c) => !c.leaving);
+        next = { kind: 'counter', customerId: firstCust?.id ?? null };
+      } else if (dCab < 2.1) next = { kind: 'cabinet' };
+    }
+
+    const same =
+      (next === null && this.currentTarget === null) ||
+      (next !== null &&
+        this.currentTarget !== null &&
+        next.kind === this.currentTarget.kind &&
+        ((next.kind !== 'customer' && next.kind !== 'counter') ||
+          (this.currentTarget as { customerId?: string | null }).customerId ===
+            (next as { customerId?: string | null }).customerId));
+
+    if (!same) {
+      this.currentTarget = next;
+      this.callbacks.onInteractTargetChange(next);
+    }
+  }
+
+  private startLoop(): void {
+    const now = performance.now();
+    this.lastLoopTs = now;
+    this.lastRenderTs = now;
+    this.fpsWindowStart = now;
+
+    const afterDraw = (cb: () => void) => {
+      const gl = this.renderer.getContext() as WebGL2RenderingContext;
+      const sync = gl.fenceSync?.(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      gl.flush();
+      if (!sync) {
+        this.timeoutId = window.setTimeout(cb, 80);
+        return;
+      }
+      const poll = () => {
+        if (this.disposed) {
+          gl.deleteSync(sync);
+          return;
+        }
+        const status = gl.getSyncParameter(sync, gl.SYNC_STATUS);
+        if (status === gl.UNSIGNALED) {
+          this.timeoutId = window.setTimeout(poll, 5);
+        } else {
+          gl.deleteSync(sync);
+          this.timeoutId = window.setTimeout(cb, 80);
+        }
+      };
+      this.timeoutId = window.setTimeout(poll, 5);
+    };
+
+    const tick = () => {
+      if (this.disposed) return;
+
+      const ts = performance.now();
+      const fpsLimit = this.settings.fpsLimit;
+      const minInterval = fpsLimit > 0 ? 1000 / fpsLimit : 0;
+
+      if (minInterval > 0 && ts - this.lastRenderTs < minInterval * 0.92) {
+        if (this.isSoftwareGl) {
+          this.timeoutId = window.setTimeout(tick, 16);
+        } else {
+          this.rafId = requestAnimationFrame(tick);
+        }
+        return;
+      }
+
+      const delta = Math.min(0.1, (ts - this.lastLoopTs) / 1000);
+      this.lastLoopTs = ts;
+      this.lastRenderTs = ts;
+
+      this.updatePlayerMovement(delta);
+      this.updateCustomersAndTraffic(delta, ts / 1000);
+      this.updateInteractTarget(ts);
+
+      this.renderer.render(this.scene, this.camera);
+
+      this.fpsFrameCount++;
+      const winElapsed = ts - this.fpsWindowStart;
+      if (winElapsed >= 500) {
+        const fps = Math.round((this.fpsFrameCount * 1000) / winElapsed);
+        const frameMs = Math.round((winElapsed / Math.max(1, this.fpsFrameCount)) * 10) / 10;
+        this.fpsFrameCount = 0;
+        this.fpsWindowStart = ts;
+        this.callbacks.onTelemetry?.({
+          fps,
+          frameMs,
+          isSoftwareGl: this.isSoftwareGl,
+          gpuName: this.gpuName,
+        });
+      }
+
+      if (this.isSoftwareGl) {
+        afterDraw(tick);
+      } else {
+        this.rafId = requestAnimationFrame(tick);
+      }
+    };
+
+    if (this.isSoftwareGl) {
+      this.timeoutId = window.setTimeout(tick, 16);
+    } else {
+      this.rafId = requestAnimationFrame(tick);
+    }
+  }
+
+  public dispose(): void {
+    this.disposed = true;
+    cancelAnimationFrame(this.rafId);
+    window.clearTimeout(this.timeoutId);
+    this.resizeObserver?.disconnect();
+
+    const dom = this.renderer.domElement;
+    dom.removeEventListener('pointerdown', this.onPointerDown);
+    window.removeEventListener('pointermove', this.onPointerMove);
+    window.removeEventListener('pointerup', this.onPointerUp);
+    window.removeEventListener('keydown', this.onKeyDown);
+    window.removeEventListener('keyup', this.onKeyUp);
+    window.removeEventListener('resize', this.onResize);
+
+    this.geometries.forEach((g) => g.dispose());
+    this.materials.forEach((m) => m.dispose());
+    this.textures.forEach((t) => t.dispose());
+    this.envRenderTarget?.dispose();
+    this.renderer.dispose();
+    dom.remove();
+  }
+}
+
+// Unused helper suppression if needed
+void _rayOrigin;
+void _rayDir;
+void _tmpVec;

@@ -15,13 +15,14 @@ import {
   ShieldAlert,
   Smartphone,
   Speaker,
+  X,
   Zap,
 } from 'lucide-react';
 import {
-  formatRupiah,
   getDeviceMissingPartsCount,
   SPARE_PART_CATALOG,
 } from '../data/spareParts';
+import { ZAmount } from './ZCurrency';
 import {
   getLocalizedDeviceCase,
   getLocalizedDeviceList,
@@ -53,6 +54,7 @@ interface DeviceSelectScreenProps {
   onOpenSettings: () => void;
   onOpenGuide: () => void;
   onEnterFullscreenLandscape: () => void;
+  onClose?: () => void;
 }
 
 const DEVICE_ICONS: Record<DeviceId, typeof Smartphone> = {
@@ -80,6 +82,7 @@ export function DeviceSelectScreen({
   onOpenSettings,
   onOpenGuide,
   onEnterFullscreenLandscape,
+  onClose,
 }: DeviceSelectScreenProps) {
   const [selectedPhoneId, setSelectedPhoneId] = useState<
     'smartphone_android' | 'smartphone_4g' | 'smartphone_ios'
@@ -167,9 +170,7 @@ export function DeviceSelectScreen({
           >
             <Package className="h-3.5 w-3.5 text-amber-400 shrink-0" />
             <span className="hidden @[860px]:inline">{t.partsRoomBtn}</span>
-            <span className="font-mono-tabular text-amber-300">
-              {formatRupiah(inventory.balance)}
-            </span>
+            <ZAmount amount={inventory.balance} className="text-amber-300" iconClassName="h-3 w-3" />
           </button>
 
           <button
@@ -225,6 +226,16 @@ export function DeviceSelectScreen({
               {settings.fpsLimit === 0 ? 'Max' : settings.fpsLimit} FPS
             </span>
           </button>
+
+          {onClose && (
+            <button
+              onClick={onClose}
+              className="flex items-center gap-1 rounded-lg border border-slate-600 bg-slate-800 px-2 py-1 text-xs font-semibold text-slate-200 hover:bg-slate-700 transition-colors shrink-0"
+              aria-label="Close"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
         </div>
       </header>
 

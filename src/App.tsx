@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { TOOL_INFO } from './data/devices';
+import { repairAudio } from './engine/audio';
 import { RepairSceneEngine } from './engine/RepairSceneEngine';
+import { CustomerCounterModal, CustomerPaymentModal } from './components/CustomerModals';
 import { DeviceSelectScreen } from './components/DeviceSelectScreen';
 import { DifficultyModal } from './components/DifficultyModal';
 import { JournalModal } from './components/JournalModal';
@@ -8,6 +10,8 @@ import { RealLifeGuideModal } from './components/RealLifeGuideModal';
 import { SettingsModal } from './components/SettingsModal';
 import { SparePartsModal } from './components/SparePartsModal';
 import { WorkbenchHud } from './components/WorkbenchHud';
+import { WorkshopWalkthroughView } from './components/WorkshopWalkthroughView';
+import { generateRandomCustomerOrder } from './data/customers';
 import {
   computeServicePayout,
   EMERGENCY_WORKSHOP_GRANT,
@@ -28,6 +32,7 @@ import {
   CabinetPromptState,
   CameraPreset,
   CareerProgress,
+  CustomerOrder,
   DEFAULT_REPAIR_SETTINGS,
   DeviceId,
   DevicePowerState,
@@ -41,7 +46,9 @@ import {
   RepairJournalEntry,
   RepairJournalSession,
   RepairSettings,
+  ScrubCleanState,
   ServicePayoutSummary,
+  SolderThermalState,
   SparePartId,
   SparePartsInventoryState,
   SparePartTransaction,
@@ -392,6 +399,21 @@ export default function App() {
   const [activeHint, setActiveHint] = useState<RepairHint | null>(null);
   const [cabinetPrompt, setCabinetPrompt] = useState<CabinetPromptState | null>(null);
   const [actionProgress, setActionProgress] = useState<ActionProgressState | null>(null);
+  const [solderThermalState, setSolderThermalState] = useState<SolderThermalState | null>(null);
+  const [scrubState, setScrubState] = useState<ScrubCleanState | null>(null);
+
+  // Customer Mode & First-Person Workshop State
+  const [customerQueue, setCustomerQueue] = useState<CustomerOrder[]>([]);
+  const [activeCustomerOrder, setActiveCustomerOrder] = useState<CustomerOrder | null>(null);
+  const [counterModalOrder, setCounterModalOrder] = useState<CustomerOrder | null>(null);
+  const [paymentModalOpen, setPaymentModalOpen] = useState(false);
+  const [pendingCustomerPayout, setPendingCustomerPayout] = useState<{
+    order: CustomerOrder;
+    basePay: number;
+    safetyBonus: number;
+    totalEarned: number;
+  } | null>(null);
+  const [manualCatalogOpen, setManualCatalogOpen] = useState(false);
 
   const [hoveredPart, setHoveredPart] = useState<PartSpec | null>(null);
   const [selectedPart, setSelectedPart] = useState<PartSpec | null>(null);
@@ -450,12 +472,14 @@ export default function App() {
   const inventoryRef = useRef<SparePartsInventoryState>(inventory);
   const settingsRef = useRef<RepairSettings>(settings);
   const actionProgressRef = useRef<ActionProgressState | null>(actionProgress);
+  const activeCustomerOrderRef = useRef<CustomerOrder | null>(activeCustomerOrder);
 
   activeDeviceRef.current = activeDeviceId;
   difficultyRef.current = difficulty;
   inventoryRef.current = inventory;
   settingsRef.current = settings;
   actionProgressRef.current = actionProgress;
+  activeCustomerOrderRef.current = activeCustomerOrder;
 
   // Keep document <html lang="..."> synced with selected language
   useEffect(() => {
@@ -492,6 +516,36 @@ export default function App() {
     },
     [],
   );
+
+  // Relaxed Random Customer Arrivals when player is in the Workshop
+  useEffect(() => {
+    if (inWorkbench) return;
+    if (customerQueue.length >= 2) return;
+
+    const delayMs =
+      customerQueue.length === 0 && !activeCustomerOrder
+        ? 5000
+        : Math.round(22000 + Math.random() * 16000);
+
+    const timer = window.setTimeout(() => {
+      const langCur = settingsRef.current.language;
+      const avoid = customerQueue.map((c) => c.deviceId);
+      const nextCust = generateRandomCustomerOrder(langCur, avoid);
+      setCustomerQueue((prev) => (prev.length >= 2 ? prev : [...prev, nextCust]));
+      repairAudio.unlock();
+      repairAudio.playCustomerDoorbell();
+      const devName = getLocalizedDeviceCase(nextCust.deviceId, langCur).name;
+      const arrivalMsg =
+        langCur === 'en'
+          ? `New customer walked in: ${nextCust.customerName} (${devName})`
+          : langCur === 'id'
+            ? `Pelanggan baru masuk toko: ${nextCust.customerName} (${devName})`
+            : `Pelanggan baharu masuk ke bengkel: ${nextCust.customerName} (${devName})`;
+      showToast('info', arrivalMsg);
+    }, delayMs);
+
+    return () => window.clearTimeout(timer);
+  }, [inWorkbench, customerQueue, activeCustomerOrder, showToast]);
 
   // Track fullscreen state cleanly (always-landscape CSS stage handles portrait viewports automatically)
   useEffect(() => {
@@ -673,6 +727,8 @@ export default function App() {
       onToolSelected: (tool) => setCurrentTool(tool),
       onActionProgress: (state) => setActionProgress(state),
       onCabinetPromptChange: (prompt) => setCabinetPrompt(prompt),
+      onSolderThermalState: (state) => setSolderThermalState(state),
+      onScrubState: (state) => setScrubState(state),
       onFeedbackToast: (tone, msg) => showToast(tone, msg),
       onMistake: (count) => {
         setMistakeCount(count);
@@ -708,25 +764,47 @@ export default function App() {
           mistakes,
           inventoryRef.current.balance,
         );
-        setLastPayout(payout);
-        updateInventory((prev) => {
-          const tx: SparePartTransaction = {
-            id: `tx_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-            kind: 'reward',
-            title: misc.txServiceTitle(localizedCase.name),
-            detail: misc.txServiceDetail(
-              formatRupiah(payout.basePay),
-              payout.safetyBonus > 0 ? formatRupiah(payout.safetyBonus) : null,
-            ),
-            amountDelta: payout.totalEarned,
-            timestamp: new Date().toISOString(),
-          };
-          return {
-            ...prev,
-            balance: prev.balance + payout.totalEarned,
-            transactions: [tx, ...prev.transactions].slice(0, 60),
-          };
-        });
+
+        const activeCust = activeCustomerOrderRef.current;
+        if (activeCust) {
+          const basePay = activeCust.quotedReward;
+          const totalEarned = basePay + payout.safetyBonus;
+          setLastPayout({
+            deviceId: completedDevice,
+            basePay,
+            difficultyMultiplier: payout.difficultyMultiplier,
+            safetyBonus: payout.safetyBonus,
+            totalEarned,
+            newBalance: inventoryRef.current.balance + totalEarned,
+          });
+          setPendingCustomerPayout({
+            order: activeCust,
+            basePay,
+            safetyBonus: payout.safetyBonus,
+            totalEarned,
+          });
+        } else {
+          setLastPayout(payout);
+          updateInventory((prev) => {
+            const tx: SparePartTransaction = {
+              id: `tx_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+              kind: 'reward',
+              title: misc.txServiceTitle(localizedCase.name),
+              detail: misc.txServiceDetail(
+                formatRupiah(payout.basePay),
+                payout.safetyBonus > 0 ? formatRupiah(payout.safetyBonus) : null,
+              ),
+              amountDelta: payout.totalEarned,
+              timestamp: new Date().toISOString(),
+            };
+            return {
+              ...prev,
+              balance: prev.balance + payout.totalEarned,
+              transactions: [tx, ...prev.transactions].slice(0, 60),
+            };
+          });
+        }
+
         setCareer((prev) => {
           const prevRecord = prev.completedDevices[completedDevice];
           const next: CareerProgress = {
@@ -984,6 +1062,8 @@ export default function App() {
     setActiveHint(null);
     setCabinetPrompt(null);
     setActionProgress(null);
+    setSolderThermalState(null);
+    setScrubState(null);
     setShortageNotice(null);
     setLastPayout(null);
     setToast(null);
@@ -999,9 +1079,78 @@ export default function App() {
   }, []);
 
   const handleRequestDeviceService = useCallback((id: DeviceId) => {
+    setActiveCustomerOrder(null);
+    setManualCatalogOpen(false);
     setPendingDeviceId(id);
     setDifficultyOpen(true);
   }, []);
+
+  const handleAcceptCustomerOrder = useCallback(
+    (order: CustomerOrder) => {
+      setCounterModalOrder(null);
+      setCustomerQueue((prev) =>
+        prev.map((c) => (c.id === order.id ? { ...c, status: 'active' } : c)),
+      );
+      setActiveCustomerOrder({ ...order, status: 'active' });
+      setDifficulty(order.difficulty);
+      startDeviceRepair(order.deviceId, order.difficulty);
+    },
+    [startDeviceRepair],
+  );
+
+  const handleDeclineCustomerOrder = useCallback((orderId: string) => {
+    setCounterModalOrder(null);
+    setCustomerQueue((prev) => prev.filter((c) => c.id !== orderId));
+  }, []);
+
+  const handleCompleteCustomerPayment = useCallback(
+    (method: 'cash' | 'online_qr') => {
+      if (!pendingCustomerPayout) return;
+      const lang = settingsRef.current.language;
+      const misc = APP_MISC_TEXT[lang] ?? APP_MISC_TEXT.ms;
+      const { order, basePay, safetyBonus, totalEarned } = pendingCustomerPayout;
+      const localizedCase = getLocalizedDeviceCase(order.deviceId, lang);
+
+      if (method === 'cash') {
+        repairAudio.playPaymentCash();
+      } else {
+        repairAudio.playPaymentQrSuccess();
+      }
+
+      const methodTag = method === 'cash' ? 'Cash' : 'Online QR';
+      updateInventory((prev) => {
+        const tx: SparePartTransaction = {
+          id: `tx_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          kind: 'reward',
+          title: `${misc.txServiceTitle(localizedCase.name)} (${order.customerName})`,
+          detail: `${methodTag} · ${misc.txServiceDetail(
+            formatRupiah(basePay),
+            safetyBonus > 0 ? formatRupiah(safetyBonus) : null,
+          )}`,
+          amountDelta: totalEarned,
+          timestamp: new Date().toISOString(),
+        };
+        return {
+          ...prev,
+          balance: prev.balance + totalEarned,
+          transactions: [tx, ...prev.transactions].slice(0, 60),
+        };
+      });
+
+      setCustomerQueue((prev) => prev.filter((c) => c.id !== order.id));
+      setActiveCustomerOrder(null);
+      setPendingCustomerPayout(null);
+      setPaymentModalOpen(false);
+      const paidMsg =
+        lang === 'en'
+          ? `Payment collected via ${methodTag}: +${formatRupiah(totalEarned)}`
+          : lang === 'id'
+            ? `Pembayaran ${methodTag} diterima: +${formatRupiah(totalEarned)}`
+            : `Bayaran ${methodTag} diterima: +${formatRupiah(totalEarned)}`;
+      showToast('success', paidMsg);
+    },
+    [pendingCustomerPayout, showToast, updateInventory],
+  );
 
   const handleDifficultyChange = useCallback(
     (next: RepairDifficulty) => {
@@ -1305,8 +1454,41 @@ export default function App() {
       {/* Isolated WebGL Canvas Mount */}
       {inWorkbench && <div ref={canvasMountRef} className="fixed inset-0 z-0" />}
 
-      {/* Device Selection Home Screen */}
+      {/* First-Person 3D Workshop Walkthrough (Initial View) */}
       {!inWorkbench && (
+        <WorkshopWalkthroughView
+          settings={settings}
+          difficulty={difficulty}
+          inventory={inventory}
+          customerQueue={customerQueue}
+          activeCustomerOrder={activeCustomerOrder}
+          journalCount={journalSessions.length}
+          isFullscreen={isFullscreen}
+          onChangeLanguage={(language) => handleSettingsChange({ ...settings, language })}
+          onOpenManualCatalog={() => setManualCatalogOpen(true)}
+          onEnterWorkbench={() => {
+            if (activeCustomerOrder) {
+              startDeviceRepair(activeCustomerOrder.deviceId, activeCustomerOrder.difficulty);
+            } else {
+              startDeviceRepair(activeDeviceId, difficulty);
+            }
+          }}
+          onOpenCustomerCounter={(order) => setCounterModalOrder(order)}
+          onOpenDifficulty={() => {
+            setPendingDeviceId(null);
+            setDifficultyOpen(true);
+          }}
+          onOpenJournal={(deviceId) => handleOpenJournal(deviceId)}
+          onOpenInventory={() => handleOpenInventory(null, null)}
+          onOpenSettings={() => setSettingsOpen(true)}
+          onOpenGuide={() => setGuideOpen(true)}
+          onEnterFullscreenLandscape={() => handleEnterFullscreenLandscape(false)}
+          onTelemetry={(t) => setTelemetry(t)}
+        />
+      )}
+
+      {/* Manual Device Catalog Overlay (Optional Practice / Quick Select) */}
+      {!inWorkbench && manualCatalogOpen && (
         <DeviceSelectScreen
           career={career}
           settings={settings}
@@ -1325,10 +1507,11 @@ export default function App() {
           onOpenSettings={() => setSettingsOpen(true)}
           onOpenGuide={() => setGuideOpen(true)}
           onEnterFullscreenLandscape={() => handleEnterFullscreenLandscape(false)}
+          onClose={() => setManualCatalogOpen(false)}
         />
       )}
 
-      {/* Home Screen Feedback Toast */}
+      {/* Home / Workshop Feedback Toast */}
       {!inWorkbench && toast && (
         <div className="pointer-events-none fixed top-14 inset-x-0 z-50 flex justify-center px-4">
           <div
@@ -1381,6 +1564,9 @@ export default function App() {
           lastPayout={lastPayout}
           cabinetPrompt={cabinetPrompt}
           actionProgress={actionProgress}
+          solderThermalState={solderThermalState}
+          scrubState={scrubState}
+          activeCustomerOrder={activeCustomerOrder}
           onRequestHint={handleRequestHint}
           onDismissHint={handleDismissHint}
           onOpenJournal={() => handleOpenJournal(activeDeviceId)}
@@ -1425,16 +1611,41 @@ export default function App() {
             setActiveHint(null);
             setCabinetPrompt(null);
             setActionProgress(null);
+            setSolderThermalState(null);
+            setScrubState(null);
             setShortageNotice(null);
             setLastPayout(null);
             activeJournalSessionIdRef.current = null;
             setActiveJournalSessionId(null);
             setInWorkbench(false);
+            if (pendingCustomerPayout) {
+              setPaymentModalOpen(true);
+            }
           }}
           onRestartDevice={handleRestartDevice}
           onClosePowerTest={() => setPowerTestOpen(false)}
         />
       )}
+
+      {/* Customer Counter Order Intake Modal */}
+      <CustomerCounterModal
+        order={counterModalOrder}
+        language={lang}
+        onAcceptOrder={handleAcceptCustomerOrder}
+        onDeclineOrder={handleDeclineCustomerOrder}
+        onClose={() => setCounterModalOrder(null)}
+      />
+
+      {/* Customer Checkout Modal (Cash or Online Shop QR Code) */}
+      <CustomerPaymentModal
+        open={paymentModalOpen}
+        order={pendingCustomerPayout?.order ?? null}
+        basePay={pendingCustomerPayout?.basePay ?? 0}
+        safetyBonus={pendingCustomerPayout?.safetyBonus ?? 0}
+        totalEarned={pendingCustomerPayout?.totalEarned ?? 0}
+        language={lang}
+        onCompletePayment={handleCompleteCustomerPayment}
+      />
 
       {/* Difficulty Selection Modal (Easy / Normal / Hard) */}
       <DifficultyModal

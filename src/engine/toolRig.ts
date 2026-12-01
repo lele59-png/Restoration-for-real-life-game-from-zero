@@ -60,10 +60,18 @@ export class WorkbenchToolRig {
   private blackContactGlow = false;
   private redContactGlow = false;
 
-  // Soldering iron sub-parts & molten solder fillet beads
+  // Soldering iron sub-parts & molten solder fillet beads + visible component pins
   private solderWirePivot!: THREE.Group;
   private solderTipMat: THREE.MeshStandardMaterial;
   private solderBeads: Array<{ mesh: THREE.Mesh; mat: THREE.MeshPhysicalMaterial }> = [];
+  private solderPinMarkers: Array<{
+    group: THREE.Group;
+    padMat: THREE.MeshStandardMaterial;
+    legMesh: THREE.Mesh;
+    legMat: THREE.MeshStandardMaterial;
+    haloMesh: THREE.Mesh;
+    haloMat: THREE.MeshBasicMaterial;
+  }> = [];
 
   // Thermal IPA brush & paste syringe sub-parts
   private thermalBrushSubGroup: THREE.Group;
@@ -460,6 +468,64 @@ export class WorkbenchToolRig {
       this.worldFxGroup.add(mesh);
     }
 
+    // Pre-allocated pool of 8 Visible Component Solder Pins (copper PCB pad + protruding pin leg + thermal ring)
+    const padGeo = trackGeo(new THREE.RingGeometry(0.018, 0.044, 18));
+    const legGeo = trackGeo(new THREE.CylinderGeometry(0.011, 0.014, 0.056, 10));
+    const haloGeo = trackGeo(new THREE.RingGeometry(0.046, 0.068, 22));
+    for (let i = 0; i < 8; i++) {
+      const markerGroup = new THREE.Group();
+      const padMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0xd97745,
+          metalness: 0.88,
+          roughness: 0.24,
+          emissive: 0x000000,
+          emissiveIntensity: 0,
+          side: THREE.DoubleSide,
+        }),
+      );
+      const padMesh = new THREE.Mesh(padGeo, padMat);
+      padMesh.rotation.x = -Math.PI / 2;
+      padMesh.position.y = 0.008;
+
+      const legMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0xe2e8f0,
+          metalness: 0.94,
+          roughness: 0.14,
+          emissive: 0xff5500,
+          emissiveIntensity: 0,
+        }),
+      );
+      const legMesh = new THREE.Mesh(legGeo, legMat);
+      legMesh.position.y = 0.032;
+
+      const haloMat = trackMat(
+        new THREE.MeshBasicMaterial({
+          color: 0x38bdf8,
+          transparent: true,
+          opacity: 0.85,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        }),
+      );
+      const haloMesh = new THREE.Mesh(haloGeo, haloMat);
+      haloMesh.rotation.x = -Math.PI / 2;
+      haloMesh.position.y = 0.012;
+
+      markerGroup.add(padMesh, legMesh, haloMesh);
+      markerGroup.visible = false;
+      this.worldFxGroup.add(markerGroup);
+      this.solderPinMarkers.push({
+        group: markerGroup,
+        padMat,
+        legMesh,
+        legMat,
+        haloMesh,
+        haloMat,
+      });
+    }
+
     // 6. THERMAL / IPA DUAL TOOL
     const thermalGroup = new THREE.Group();
 
@@ -781,6 +847,105 @@ export class WorkbenchToolRig {
     if (opts.arcGlow && opts.arcGlow > 0.05) {
       this.actionLight.color.setHex(0x60a5fa);
       this.flashIntensity = opts.arcGlow * 3.2;
+    } else {
+      this.flashIntensity = 0;
+    }
+  }
+
+  public updateSolderPins(
+    pins: THREE.Vector3[] | null,
+    pinTempsC: number[] = [],
+    pinDone: boolean[] = [],
+    activePinIdx = -1,
+    elapsed = 0,
+  ): void {
+    if (!pins || pins.length === 0) {
+      for (const m of this.solderPinMarkers) {
+        m.group.visible = false;
+      }
+      return;
+    }
+
+    for (let i = 0; i < this.solderPinMarkers.length; i++) {
+      const m = this.solderPinMarkers[i];
+      if (i >= pins.length) {
+        m.group.visible = false;
+        continue;
+      }
+      m.group.visible = true;
+      m.group.position.copy(pins[i]);
+
+      const temp = pinTempsC[i] ?? 26;
+      const done = Boolean(pinDone[i]);
+      const isActive = i === activePinIdx;
+      const heat01 = THREE.MathUtils.clamp((temp - 140) / 260, 0, 1);
+
+      m.legMat.emissive.setHex(temp > 385 ? 0xff1e00 : 0xff6a00);
+      m.legMat.emissiveIntensity = done ? 0.15 : heat01 * 1.45;
+      m.padMat.emissive.setHex(temp > 385 ? 0xff1e00 : 0xff5500);
+      m.padMat.emissiveIntensity = done ? 0 : heat01 * 0.75;
+
+      if (done) {
+        m.haloMat.color.setHex(0x10b981);
+        m.haloMat.opacity = 0.72;
+        m.haloMesh.scale.set(1, 1, 1);
+      } else if (temp > 385) {
+        m.haloMat.color.setHex(0xef4444);
+        const s = 1.15 + Math.sin(elapsed * 16) * 0.2;
+        m.haloMesh.scale.set(s, s, 1);
+        m.haloMat.opacity = 0.95;
+      } else if (temp >= 285) {
+        m.haloMat.color.setHex(0x34d399);
+        const s = 1.08 + Math.sin(elapsed * 10) * 0.14;
+        m.haloMesh.scale.set(s, s, 1);
+        m.haloMat.opacity = 0.95;
+      } else if (isActive) {
+        m.haloMat.color.setHex(0xf59e0b);
+        const s = 1.05 + Math.sin(elapsed * 8) * 0.14;
+        m.haloMesh.scale.set(s, s, 1);
+        m.haloMat.opacity = 0.95;
+      } else {
+        m.haloMat.color.setHex(0x38bdf8);
+        const s = 0.95 + Math.sin(elapsed * 5 + i) * 0.08;
+        m.haloMesh.scale.set(s, s, 1);
+        m.haloMat.opacity = 0.8;
+      }
+    }
+  }
+
+  public setInteractiveScrubBrush(worldPos: THREE.Vector3 | null, sweepOffset = 0): void {
+    if (!worldPos) {
+      if (this.scriptedMode) this.endScriptedMode();
+      return;
+    }
+    this.setTool('thermal');
+    this.setThermalSubMode('clean');
+    this.scriptedMode = true;
+    this.dualProbeScriptActive = false;
+    this.scriptedWorldPos.set(worldPos.x, worldPos.y + 0.02, worldPos.z);
+    this.scriptedBrushSweep = sweepOffset;
+    this.flashIntensity = 0;
+  }
+
+  public setInteractiveSolderHold(
+    worldPos: THREE.Vector3 | null,
+    heat01: number,
+    isTouching: boolean,
+  ): void {
+    if (!worldPos) {
+      if (this.scriptedMode) this.endScriptedMode();
+      return;
+    }
+    this.setTool('solder');
+    this.scriptedMode = true;
+    this.dualProbeScriptActive = false;
+    const liftY = isTouching ? 0.032 : 0.24;
+    this.scriptedWorldPos.set(worldPos.x, worldPos.y + liftY, worldPos.z);
+    this.scriptedMoltenHeat = heat01;
+    this.scriptedWireFeed = isTouching && heat01 >= 0.45 ? 0.85 : 0;
+    if (isTouching && heat01 > 0.1) {
+      this.actionLight.color.setHex(heat01 > 0.85 ? 0xff2a00 : 0xff6b1a);
+      this.flashIntensity = 0.7 + heat01 * 1.9;
     } else {
       this.flashIntensity = 0;
     }

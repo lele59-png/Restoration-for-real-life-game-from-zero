@@ -1,0 +1,215 @@
+import { Flame, Thermometer } from 'lucide-react';
+import { AppLanguage, SolderThermalState } from '../types/repair';
+
+interface SolderThermalWidgetProps {
+  state: SolderThermalState;
+  language?: AppLanguage;
+}
+
+const SOLDER_TEXT: Record<
+  AppLanguage,
+  {
+    phaseDesolder: string;
+    phaseSolder: string;
+    phaseReflow: string;
+    pinLabel: (idx: number, total: number) => string;
+    touchingUp: string;
+    liftedDown: string;
+    hintHold: string;
+    statusCold: string;
+    statusWarming: string;
+    statusOptimal: string;
+    statusOverheat: string;
+    statusDone: string;
+  }
+> = {
+  ms: {
+    phaseDesolder: 'Nyahpateri Kaki Lama',
+    phaseSolder: 'Pateri Kaki Komponen Baru',
+    phaseReflow: 'Pateri Semula Kaki Komponen',
+    pinLabel: (idx, total) => `Kaki ${idx + 1}/${total}`,
+    touchingUp: 'Sentuh: Suhu Naik ↑',
+    liftedDown: 'Angkat: Suhu Turun ↓',
+    hintHold: 'Tekan & tahan hujung pateri pada kaki tembaga (285–365°C). Angkat jika >385°C!',
+    statusCold: 'Sejuk (<183°C)',
+    statusWarming: 'Memanas...',
+    statusOptimal: 'Suhu Sesuai · Memateri!',
+    statusOverheat: 'Terlalu Panas! Angkat!',
+    statusDone: 'Kaki Siap!',
+  },
+  id: {
+    phaseDesolder: 'Lepas Timah Kaki Lama',
+    phaseSolder: 'Solder Kaki Komponen Baru',
+    phaseReflow: 'Solder Ulang Kaki Komponen',
+    pinLabel: (idx, total) => `Kaki ${idx + 1}/${total}`,
+    touchingUp: 'Disentuh: Suhu Naik ↑',
+    liftedDown: 'Diangkat: Suhu Turun ↓',
+    hintHold: 'Tahan ujung solder di kaki tembaga (285–365°C). Angkat jika >385°C!',
+    statusCold: 'Dingin (<183°C)',
+    statusWarming: 'Memanas...',
+    statusOptimal: 'Suhu Pas · Menyolder!',
+    statusOverheat: 'Overheat! Angkat Solder!',
+    statusDone: 'Kaki Selesai!',
+  },
+  en: {
+    phaseDesolder: 'Desolder Old Component Pins',
+    phaseSolder: 'Solder New Component Pins',
+    phaseReflow: 'Reflow Component Pins',
+    pinLabel: (idx, total) => `Pin ${idx + 1}/${total}`,
+    touchingUp: 'Touching: Temp Rising ↑',
+    liftedDown: 'Lifted: Cooling Down ↓',
+    hintHold: 'Hold iron tip on copper pin (285–365°C). Lift off if >385°C!',
+    statusCold: 'Cold (<183°C)',
+    statusWarming: 'Warming...',
+    statusOptimal: 'Optimal Heat · Wetting!',
+    statusOverheat: 'Overheat! Lift Iron!',
+    statusDone: 'Pin Complete!',
+  },
+};
+
+export function SolderThermalWidget({ state, language = 'ms' }: SolderThermalWidgetProps) {
+  if (!state.active) return null;
+  const t = SOLDER_TEXT[language] ?? SOLDER_TEXT.ms;
+
+  const phaseTitle =
+    state.phase === 'desolder'
+      ? t.phaseDesolder
+      : state.phase === 'solder'
+        ? t.phaseSolder
+        : t.phaseReflow;
+
+  const tempClamped = Math.max(25, Math.min(440, state.activePinTempC));
+  const needlePct = ((tempClamped - 25) / (440 - 25)) * 100;
+  const optStartPct = ((state.optimalMinC - 25) / (440 - 25)) * 100;
+  const optEndPct = ((state.optimalMaxC - 25) / (440 - 25)) * 100;
+
+  const tempColor =
+    state.status === 'overheat'
+      ? 'text-red-400'
+      : state.status === 'optimal'
+        ? 'text-emerald-300'
+        : state.status === 'warming'
+          ? 'text-amber-300'
+          : 'text-sky-300';
+
+  const statusText =
+    state.status === 'overheat'
+      ? t.statusOverheat
+      : state.status === 'optimal'
+        ? t.statusOptimal
+        : state.status === 'warming'
+          ? t.statusWarming
+          : state.status === 'done'
+            ? t.statusDone
+            : t.statusCold;
+
+  const activeProg = state.pinProgress[state.activePinIndex] ?? 0;
+
+  return (
+    <div className="pointer-events-auto w-60 @[640px]:w-72 rounded-xl border border-amber-500/45 bg-[#0e1522]/96 p-3 text-slate-100 shadow-2xl space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <Flame className="h-4 w-4 text-amber-400 shrink-0" />
+          <div className="min-w-0">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-amber-300 truncate">
+              {phaseTitle}
+            </div>
+            <div className="text-[11px] font-semibold text-slate-200 truncate">
+              {state.partName} · {t.pinLabel(state.activePinIndex, state.pinCount)}
+            </div>
+          </div>
+        </div>
+        <div className={`font-mono-tabular text-base font-bold shrink-0 ${tempColor}`}>
+          {Math.round(state.activePinTempC)}°C
+        </div>
+      </div>
+
+      {/* Contact / Cooling Physics Badge */}
+      <div className="flex items-center justify-between gap-2 text-[10px] font-semibold">
+        <span
+          className={`flex items-center gap-1 rounded px-1.5 py-0.5 ${
+            state.isTouching
+              ? 'bg-orange-500/20 text-orange-200 border border-orange-500/40'
+              : 'bg-sky-500/15 text-sky-200 border border-sky-500/30'
+          }`}
+        >
+          <Thermometer className="h-3 w-3" />
+          {state.isTouching ? t.touchingUp : t.liftedDown}
+        </span>
+        <span className={tempColor}>{statusText}</span>
+      </div>
+
+      {/* Thermal Spectrum Gauge with Optimal Green Window */}
+      <div className="space-y-1">
+        <div className="relative h-3 w-full overflow-hidden rounded-full border border-slate-700 bg-slate-900">
+          {/* Optimal wetting temperature zone */}
+          <div
+            className="absolute inset-y-0 bg-emerald-500/45 border-x border-emerald-400/70"
+            style={{
+              left: `${optStartPct}%`,
+              width: `${optEndPct - optStartPct}%`,
+            }}
+          />
+          {/* Overheat danger tail */}
+          <div
+            className="absolute inset-y-0 right-0 bg-red-500/35"
+            style={{ width: `${100 - ((state.overheatTempC - 25) / (440 - 25)) * 100}%` }}
+          />
+          {/* Live Temp Needle */}
+          <div
+            className="absolute inset-y-0 w-1 bg-white shadow-[0_0_6px_#ffffff]"
+            style={{ left: `calc(${Math.max(1, Math.min(98, needlePct))}% - 2px)` }}
+          />
+        </div>
+        <div className="flex justify-between font-mono-tabular text-[9px] text-slate-400">
+          <span>26°C</span>
+          <span className="text-emerald-300">
+            {state.optimalMinC}–{state.optimalMaxC}°C
+          </span>
+          <span className="text-red-400">{state.overheatTempC}°C+</span>
+        </div>
+      </div>
+
+      {/* Active Pin Solder Wetting Progress */}
+      <div className="space-y-1">
+        <div className="flex items-center justify-between text-[10px] text-slate-300">
+          <span>{t.pinLabel(state.activePinIndex, state.pinCount)}</span>
+          <span className="font-mono-tabular font-bold text-amber-300">
+            {Math.round(Math.min(1, activeProg) * 100)}%
+          </span>
+        </div>
+        <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+          <div
+            className="h-full rounded-full bg-emerald-400 transition-[width] duration-75"
+            style={{ width: `${Math.round(Math.min(1, activeProg) * 100)}%` }}
+          />
+        </div>
+      </div>
+
+      {/* All Component Pins Status Strip */}
+      <div className="flex items-center gap-1 pt-0.5">
+        {Array.from({ length: state.pinCount }).map((_, idx) => {
+          const done = state.pinDone[idx];
+          const isActive = idx === state.activePinIndex;
+          const prog = state.pinProgress[idx] ?? 0;
+          return (
+            <div
+              key={idx}
+              className={`flex-1 rounded border px-1 py-0.5 text-center font-mono-tabular text-[9px] font-bold transition-colors ${
+                done
+                  ? 'border-emerald-500/60 bg-emerald-500/20 text-emerald-200'
+                  : isActive
+                    ? 'border-amber-400 bg-amber-500/20 text-amber-200'
+                    : 'border-slate-700 bg-slate-900 text-slate-400'
+              }`}
+            >
+              P{idx + 1} {done ? '✓' : prog > 0 ? `${Math.round(prog * 100)}%` : `${Math.round(state.pinTempsC[idx] ?? 26)}°`}
+            </div>
+          );
+        })}
+      </div>
+
+      <p className="text-[10px] text-slate-400 leading-snug">{t.hintHold}</p>
+    </div>
+  );
+}

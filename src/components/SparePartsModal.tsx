@@ -30,6 +30,7 @@ import {
   SparePartId,
   SparePartsInventoryState,
 } from '../types/repair';
+import { ZAmount, ZDollarIcon } from './ZCurrency';
 
 interface SparePartsModalProps {
   open: boolean;
@@ -173,13 +174,15 @@ export function SparePartsModal({
               <Coins className="h-4 w-4 text-amber-400 shrink-0" />
               <div className="text-right">
                 <div className="text-[10px] text-slate-400 leading-none">{sp.balanceLabel}</div>
-                <div className="font-mono-tabular text-xs @[640px]:text-sm font-bold text-amber-300 leading-tight">
-                  {formatRupiah(inventory.balance)}
-                </div>
+                <ZAmount
+                  amount={inventory.balance}
+                  className="text-xs @[640px]:text-sm font-bold text-amber-300 leading-tight"
+                  iconClassName="h-3.5 w-3.5"
+                />
               </div>
             </div>
 
-            {inventory.balance < 50000 && (
+            {inventory.balance < 80 && (
               <button
                 onClick={onClaimEmergencyGrant}
                 className="flex items-center gap-1.5 rounded-lg border border-emerald-500/50 bg-emerald-500/15 px-3 py-2 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/25 transition-colors whitespace-nowrap shrink-0"
@@ -443,7 +446,10 @@ export function SparePartsModal({
                           }`}
                         >
                           <span>{sp.buyOne}</span>
-                          <span className="font-mono-tabular">{formatRupiah(item.unitPrice)}</span>
+                          <span className="inline-flex items-center gap-0.5 font-mono-tabular">
+                            <ZDollarIcon className="h-3.5 w-3.5" />
+                            {item.unitPrice}
+                          </span>
                         </button>
 
                         <button
@@ -458,7 +464,10 @@ export function SparePartsModal({
                           <span>
                             {sp.buyBulk} {item.bulkQty}
                           </span>
-                          <span className="font-mono-tabular">{formatRupiah(item.bulkPrice)}</span>
+                          <span className="inline-flex items-center gap-0.5 font-mono-tabular">
+                            <ZDollarIcon className="h-3.5 w-3.5" />
+                            {item.bulkPrice}
+                          </span>
                         </button>
                       </div>
                     </div>

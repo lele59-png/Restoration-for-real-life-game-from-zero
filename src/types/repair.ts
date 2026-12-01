@@ -404,4 +404,53 @@ export interface ActionProgressState {
   progress: number; // 0..1
 }
 
+export type PaymentMethod = 'cash' | 'online_qr';
 
+export interface CustomerAppearance {
+  shirtHex: number;
+  pantsHex: number;
+  skinHex: number;
+  hairHex: number;
+  accentHex: number;
+  hasGlasses: boolean;
+  hasCap: boolean;
+}
+
+export interface CustomerOrder {
+  id: string;
+  customerName: string;
+  appearance: CustomerAppearance;
+  deviceId: DeviceId;
+  difficulty: RepairDifficulty;
+  serviceTag: string;
+  complaint: string;
+  quotedReward: number;
+  paymentMethod: PaymentMethod;
+  qrReference: string;
+  arrivedAt: number;
+  status: 'waiting' | 'active' | 'ready_to_pay';
+}
+
+export interface SolderThermalState {
+  active: boolean;
+  phase: 'desolder' | 'solder' | 'reflow';
+  partName: string;
+  activePinIndex: number;
+  pinCount: number;
+  pinTempsC: number[];
+  pinProgress: number[];
+  pinDone: boolean[];
+  isTouching: boolean;
+  activePinTempC: number;
+  optimalMinC: number;
+  optimalMaxC: number;
+  overheatTempC: number;
+  status: 'cold' | 'warming' | 'optimal' | 'overheat' | 'done';
+}
+
+export interface ScrubCleanState {
+  active: boolean;
+  partName: string;
+  progress: number;
+  isMoving: boolean;
+}

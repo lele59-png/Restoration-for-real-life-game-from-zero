@@ -24,9 +24,9 @@ export const SPARE_PART_CATALOG: SparePartCatalogItem[] = [
     name: 'Kapasitor Elco Low-ESR 2200µF 16V',
     category: 'Kapasitor & Fuse',
     specs: '105°C · Radial · Filter Rail +12V / +5V',
-    unitPrice: 18000,
+    unitPrice: 18,
     bulkQty: 5,
-    bulkPrice: 80000,
+    bulkPrice: 80,
     defaultStock: 2,
     defaultMinStock: 2,
     compatibleDevices: ['psu'],
@@ -38,9 +38,9 @@ export const SPARE_PART_CATALOG: SparePartCatalogItem[] = [
     name: 'Kapasitor Elco Primer 400V 470µF',
     category: 'Kapasitor & Fuse',
     specs: 'Snap-In · Bulk Bus 310V DC · 105°C',
-    unitPrice: 42000,
+    unitPrice: 42,
     bulkQty: 3,
-    bulkPrice: 112000,
+    bulkPrice: 112,
     defaultStock: 1,
     defaultMinStock: 1,
     compatibleDevices: ['psu', 'monitor'],
@@ -52,9 +52,9 @@ export const SPARE_PART_CATALOG: SparePartCatalogItem[] = [
     name: 'Sekring Kaca T5A 250V AC (Slow-Blow)',
     category: 'Kapasitor & Fuse',
     specs: '5×20mm · Kaca Transparan · Proteksi Primer',
-    unitPrice: 8000,
+    unitPrice: 8,
     bulkQty: 5,
-    bulkPrice: 35000,
+    bulkPrice: 35,
     defaultStock: 2,
     defaultMinStock: 2,
     compatibleDevices: ['psu'],
@@ -66,9 +66,9 @@ export const SPARE_PART_CATALOG: SparePartCatalogItem[] = [
     name: 'Resistor Keramik Semen 5W (2.2kΩ / 0.22Ω)',
     category: 'Resistor & SMD',
     specs: 'Wirewound ±5% · Tahan Panas Tinggi',
-    unitPrice: 12000,
+    unitPrice: 12,
     bulkQty: 5,
-    bulkPrice: 52000,
+    bulkPrice: 52,
     defaultStock: 3,
     defaultMinStock: 2,
     compatibleDevices: ['psu', 'amplifier'],
@@ -80,9 +80,9 @@ export const SPARE_PART_CATALOG: SparePartCatalogItem[] = [
     name: 'Kit Resistor SMD 0603 & Metal-Film 1/4W',
     category: 'Resistor & SMD',
     specs: '10Ω – 100kΩ · Toleransi ±1% (Strip 20 pcs)',
-    unitPrice: 22000,
+    unitPrice: 22,
     bulkQty: 3,
-    bulkPrice: 58000,
+    bulkPrice: 58,
     defaultStock: 2,
     defaultMinStock: 1,
     compatibleDevices: [
@@ -100,9 +100,9 @@ export const SPARE_PART_CATALOG: SparePartCatalogItem[] = [
     name: 'Baterai Li-Po Android 3.85V 4500mAh',
     category: 'Baterai & Display',
     specs: '17.3Wh · Konektor FPC B2B & IC BMS',
-    unitPrice: 95000,
+    unitPrice: 95,
     bulkQty: 2,
-    bulkPrice: 175000,
+    bulkPrice: 175,
     defaultStock: 1,
     defaultMinStock: 1,
     compatibleDevices: ['smartphone_android'],
@@ -114,9 +114,9 @@ export const SPARE_PART_CATALOG: SparePartCatalogItem[] = [
     name: 'Baterai Li-Ion 4G LTE 3.8V 4000mAh',
     category: 'Baterai & Display',
     specs: '15.2Wh · Pouch BMS & Konektor FPC',
-    unitPrice: 78000,
+    unitPrice: 78,
     bulkQty: 2,
-    bulkPrice: 145000,
+    bulkPrice: 145,
     defaultStock: 1,
     defaultMinStock: 1,
     compatibleDevices: ['smartphone_4g'],
@@ -128,9 +128,9 @@ export const SPARE_PART_CATALOG: SparePartCatalogItem[] = [
     name: 'Baterai Li-Ion L-Shape iPhone 3.87V 4422mAh',
     category: 'Baterai & Display',
     specs: '17.1Wh · Desain L-Shape & Strip Stretch-Release',
-    unitPrice: 118000,
+    unitPrice: 118,
     bulkQty: 2,
-    bulkPrice: 215000,
+    bulkPrice: 215,
     defaultStock: 1,
     defaultMinStock: 1,
     compatibleDevices: ['smartphone_ios'],
@@ -142,9 +142,9 @@ export const SPARE_PART_CATALOG: SparePartCatalogItem[] = [
     name: 'Strip Backlight SMD LED 3V (6-LED Bar)',
     category: 'Baterai & Display',
     specs: 'PCB Aluminium · 18V Seri · Lensa Diffuser',
-    unitPrice: 65000,
+    unitPrice: 65,
     bulkQty: 3,
-    bulkPrice: 178000,
+    bulkPrice: 178,
     defaultStock: 1,
     defaultMinStock: 1,
     compatibleDevices: ['monitor'],
@@ -156,9 +156,9 @@ export const SPARE_PART_CATALOG: SparePartCatalogItem[] = [
     name: 'Suntikan Pasta Termal 4g (8.5 W/m·K)',
     category: 'Termal & Solder',
     specs: 'Non-Konduktif · Viskositas Tinggi · CPU/GPU',
-    unitPrice: 45000,
+    unitPrice: 45,
     bulkQty: 3,
-    bulkPrice: 120000,
+    bulkPrice: 120,
     defaultStock: 2,
     defaultMinStock: 1,
     compatibleDevices: ['laptop'],
@@ -170,9 +170,9 @@ export const SPARE_PART_CATALOG: SparePartCatalogItem[] = [
     name: 'Cairan IPA 99% & Contact Cleaner',
     category: 'Termal & Solder',
     specs: 'Cepat Menguap · Tanpa Residu · ESD Safe',
-    unitPrice: 28000,
+    unitPrice: 28,
     bulkQty: 4,
-    bulkPrice: 98000,
+    bulkPrice: 98,
     defaultStock: 3,
     defaultMinStock: 2,
     compatibleDevices: ['smartphone_android', 'smartphone_4g', 'smartphone_ios', 'laptop', 'amplifier'],
@@ -184,9 +184,9 @@ export const SPARE_PART_CATALOG: SparePartCatalogItem[] = [
     name: 'Timah Solder 0.8mm + Flux Rosin No-Clean',
     category: 'Termal & Solder',
     specs: 'Sn63/Pb37 Eutektik · Titik Leleh 183°C',
-    unitPrice: 32000,
+    unitPrice: 32,
     bulkQty: 3,
-    bulkPrice: 86000,
+    bulkPrice: 86,
     defaultStock: 2,
     defaultMinStock: 1,
     compatibleDevices: [
@@ -205,23 +205,27 @@ export const SPARE_PART_MAP: Record<SparePartId, SparePartCatalogItem> = Object.
   SPARE_PART_CATALOG.map((item) => [item.id, item]),
 ) as Record<SparePartId, SparePartCatalogItem>;
 
-export const INITIAL_WORKSHOP_BALANCE = 350000;
-export const EMERGENCY_WORKSHOP_GRANT = 120000;
+export const INITIAL_WORKSHOP_BALANCE = 350;
+export const EMERGENCY_WORKSHOP_GRANT = 120;
 
 export const DEVICE_REPAIR_REWARDS: Record<DeviceId, number> = {
-  psu: 120000,
-  smartphone_4g: 125000,
-  smartphone_android: 145000,
-  smartphone_ios: 175000,
-  monitor: 165000,
-  amplifier: 185000,
-  laptop: 210000,
+  psu: 120,
+  smartphone_4g: 125,
+  smartphone_android: 145,
+  smartphone_ios: 175,
+  monitor: 165,
+  amplifier: 185,
+  laptop: 210,
 };
 
-export function formatRupiah(amount: number): string {
+export function formatZDollar(amount: number): string {
   const abs = Math.round(Math.abs(amount));
-  const formatted = abs.toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
-  return amount < 0 ? `-Rp ${formatted}` : `Rp ${formatted}`;
+  const formatted = abs.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  return amount < 0 ? `-Ƶ${formatted}` : `Ƶ${formatted}`;
+}
+
+export function formatRupiah(amount: number): string {
+  return formatZDollar(amount);
 }
 
 export function getRequiredSparePartForStep(
@@ -300,8 +304,8 @@ export function computeServicePayout(
 ): ServicePayoutSummary {
   const basePay = DEVICE_REPAIR_REWARDS[deviceId];
   const difficultyMultiplier = difficulty === 'hard' ? 1.35 : difficulty === 'easy' ? 0.85 : 1.0;
-  const scaledPay = Math.round((basePay * difficultyMultiplier) / 1000) * 1000;
-  const safetyBonus = safetyMistakes === 0 ? 35000 : 0;
+  const scaledPay = Math.round(basePay * difficultyMultiplier);
+  const safetyBonus = safetyMistakes === 0 ? 35 : 0;
   const totalEarned = scaledPay + safetyBonus;
   return {
     deviceId,
@@ -359,11 +363,17 @@ export function sanitizeInventoryState(raw: unknown): SparePartsInventoryState {
     }
   }
 
+  let balance =
+    typeof parsed.balance === 'number' && Number.isFinite(parsed.balance) && parsed.balance >= 0
+      ? Math.floor(parsed.balance)
+      : fallback.balance;
+  // Auto-migrate legacy Rupiah balance (>= 5000) cleanly to Z-Dollar
+  if (balance >= 5000) {
+    balance = Math.max(50, Math.round(balance / 1000));
+  }
+
   return {
-    balance:
-      typeof parsed.balance === 'number' && Number.isFinite(parsed.balance) && parsed.balance >= 0
-        ? Math.floor(parsed.balance)
-        : fallback.balance,
+    balance,
     stock,
     transactions: Array.isArray(parsed.transactions) ? parsed.transactions.slice(0, 60) : [],
   };

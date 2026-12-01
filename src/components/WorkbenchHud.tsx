@@ -45,6 +45,7 @@ import {
   ActionProgressState,
   CabinetPromptState,
   CameraPreset,
+  CustomerOrder,
   DeviceCase,
   DevicePowerState,
   DeviceTechnicianNotebook,
@@ -55,7 +56,9 @@ import {
   RepairDifficulty,
   RepairHint,
   RepairSettings,
+  ScrubCleanState,
   ServicePayoutSummary,
+  SolderThermalState,
   SparePartCatalogItem,
   SparePartId,
   SparePartsInventoryState,
@@ -65,8 +68,10 @@ import {
 } from '../types/repair';
 import { BatteryHealthWidget } from './BatteryHealthWidget';
 import { MultimeterWidget } from './MultimeterWidget';
+import { SolderThermalWidget } from './SolderThermalWidget';
 import { ThermalCameraWidget } from './ThermalCameraWidget';
 import { TechnicianNotesPanel } from './TechnicianNotesPanel';
+import { ZAmount } from './ZCurrency';
 
 interface WorkbenchHudProps {
   deviceCase: DeviceCase;
@@ -100,6 +105,9 @@ interface WorkbenchHudProps {
   lastPayout: ServicePayoutSummary | null;
   cabinetPrompt: CabinetPromptState | null;
   actionProgress: ActionProgressState | null;
+  solderThermalState?: SolderThermalState | null;
+  scrubState?: ScrubCleanState | null;
+  activeCustomerOrder?: CustomerOrder | null;
   onRequestHint: (level?: 'subtle' | 'detailed') => void;
   onDismissHint: () => void;
   onOpenJournal: () => void;
@@ -236,6 +244,9 @@ export function WorkbenchHud({
   lastPayout,
   cabinetPrompt,
   actionProgress,
+  solderThermalState = null,
+  scrubState = null,
+  activeCustomerOrder = null,
   onRequestHint,
   onDismissHint,
   onOpenJournal,
@@ -401,8 +412,8 @@ export function WorkbenchHud({
               title={`${hud.partsBtn} (I)`}
             >
               <Package className="h-3.5 w-3.5 text-amber-400 shrink-0" />
-              <span className="font-mono-tabular hidden @[768px]:inline">
-                {formatRupiah(inventory.balance)}
+              <span className="hidden @[768px]:inline">
+                <ZAmount amount={inventory.balance} iconClassName="h-3.5 w-3.5" />
               </span>
               <span className="@[768px]:hidden">{hud.partsBtn}</span>
             </button>
@@ -612,6 +623,46 @@ export function WorkbenchHud({
           </div>
         )}
 
+        {/* Interactive Motion-Based Cleaning Scrub Banner */}
+        {scrubState?.active && !actionProgress && (
+          <div className="pointer-events-auto w-full max-w-md rounded-xl border border-cyan-500/55 bg-[#0b1926] px-3.5 py-2 shadow-xl space-y-1.5">
+            <div className="flex items-center justify-between gap-2 text-[10px] font-bold uppercase tracking-wider text-cyan-300">
+              <span>
+                {lang === 'en'
+                  ? 'Drag Back & Forth to Scrub Clean'
+                  : lang === 'id'
+                    ? 'Geser Bolak-Balik untuk Membersihkan'
+                    : 'Seret Ulang-Alik untuk Bersihkan'}
+              </span>
+              <span className="font-mono-tabular text-amber-300">
+                {Math.round(Math.min(1, Math.max(0, scrubState.progress)) * 100)}%
+              </span>
+            </div>
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="font-bold text-slate-100 truncate">{scrubState.partName}</span>
+              <span className="text-[10px] font-semibold text-cyan-200 shrink-0">
+                {scrubState.isMoving
+                  ? lang === 'en'
+                    ? 'Scrubbing...'
+                    : lang === 'id'
+                      ? 'Menggosok...'
+                      : 'Memberus...'
+                  : lang === 'en'
+                    ? 'Hold & Move Brush'
+                    : lang === 'id'
+                      ? 'Tahan & Gerakkan Kuas'
+                      : 'Tekan & Gerak Berus'}
+              </span>
+            </div>
+            <div className="h-2 w-full overflow-hidden rounded-full bg-slate-800">
+              <div
+                className="h-full rounded-full bg-cyan-400 transition-[width] duration-75"
+                style={{ width: `${Math.round(Math.min(1, Math.max(0, scrubState.progress)) * 100)}%` }}
+              />
+            </div>
+          </div>
+        )}
+
         {/* Spare Part Shortage Action Banner */}
         {shortageNotice && (
           <div
@@ -738,7 +789,7 @@ export function WorkbenchHud({
           </div>
         </div>
 
-        {/* Digital Multimeter or Thermal Camera IR Live Panel */}
+        {/* Digital Multimeter, Thermal Camera IR, or Live Soldering Pin Thermal Panel */}
         <div className={`ml-auto transition-transform ${notesOpen ? '@[768px]:mr-[388px]' : ''}`}>
           {currentTool === 'multimeter' && (
             <MultimeterWidget
@@ -755,6 +806,11 @@ export function WorkbenchHud({
               language={lang}
             />
           )}
+          {solderThermalState?.active &&
+            currentTool !== 'multimeter' &&
+            currentTool !== 'thermal_cam' && (
+              <SolderThermalWidget state={solderThermalState} language={lang} />
+            )}
         </div>
       </div>
 
@@ -927,9 +983,12 @@ export function WorkbenchHud({
                   <span className="font-semibold text-amber-200">
                     {hud.powerResultModal.payoutTitle}
                   </span>
-                  <span className="font-mono-tabular font-bold text-emerald-300">
-                    +{formatRupiah(lastPayout.totalEarned)}
-                  </span>
+                  <ZAmount
+                    amount={lastPayout.totalEarned}
+                    showPlus
+                    className="font-bold text-emerald-300"
+                    iconClassName="h-3.5 w-3.5"
+                  />
                 </div>
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400 font-mono-tabular">
                   <span>
@@ -966,7 +1025,13 @@ export function WorkbenchHud({
                 onClick={onBackToMenu}
                 className="rounded-lg bg-amber-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-amber-400"
               >
-                {hud.powerResultModal.menuBtn}
+                {activeCustomerOrder
+                  ? lang === 'en'
+                    ? 'Proceed to Customer Payment'
+                    : lang === 'id'
+                      ? 'Lanjut Bayar Pelanggan'
+                      : 'Teruskan Bayaran Pelanggan'
+                  : hud.powerResultModal.menuBtn}
               </button>
             </div>
           </div>
