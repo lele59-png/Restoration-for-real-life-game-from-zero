@@ -62,11 +62,11 @@ export function ThermalCameraWidget({
   const StatusIcon = statusMeta.Icon;
 
   return (
-    <div className="w-52 @[640px]:w-68 rounded-xl border border-orange-500/45 bg-[#10141f]/96 p-2 @[640px]:p-2.5 shadow-xl text-slate-100 pointer-events-auto">
-      <div className="flex items-center justify-between mb-1.5">
+    <div className="w-46 @[640px]:w-58 @[920px]:w-68 rounded-xl border border-orange-500/45 bg-[#10141f]/96 p-1.5 @[640px]:p-2.5 shadow-xl text-slate-100 pointer-events-auto">
+      <div className="flex items-center justify-between mb-1">
         <div className="flex items-center gap-1.5">
           <Thermometer className="h-3.5 w-3.5 text-orange-400" />
-          <span className="font-display text-[11px] font-bold tracking-wide text-orange-300">
+          <span className="font-display text-[10px] @[640px]:text-[11px] font-bold tracking-wide text-orange-300">
             {tw.title}
           </span>
         </div>
@@ -76,10 +76,10 @@ export function ThermalCameraWidget({
       </div>
 
       {/* Live Spot Temperature Screen */}
-      <div className="rounded-lg border border-slate-700/80 bg-[#080a14] px-2.5 py-2 mb-2 space-y-1">
+      <div className="rounded-lg border border-slate-700/80 bg-[#080a14] px-2 py-1.5 mb-1.5 space-y-0.5">
         <div className="flex items-baseline justify-between gap-2">
           <span
-            className={`font-mono-tabular text-xl font-bold tracking-tight ${statusMeta.color}`}
+            className={`font-mono-tabular text-lg @[640px]:text-xl font-bold tracking-tight ${statusMeta.color}`}
           >
             {probe.spotTempC.toFixed(1)}
             <span className="text-xs font-semibold ml-0.5">°C</span>
@@ -95,7 +95,7 @@ export function ThermalCameraWidget({
       </div>
 
       {/* Thermal Color Legend Scale */}
-      <div className="mb-2 space-y-1">
+      <div className="mb-1.5 space-y-0.5">
         <div
           className="h-2 w-full rounded-sm border border-slate-700"
           style={{ background: activePalette.gradient }}
@@ -130,7 +130,7 @@ export function ThermalCameraWidget({
       </div>
 
       {/* Real-Life Thermal Diagnosis */}
-      <div className="mt-1.5 border-t border-slate-800 pt-1.5 text-[10px] leading-snug text-slate-200 line-clamp-3">
+      <div className="phone-hide-verbose mt-1.5 border-t border-slate-800 pt-1 text-[10px] leading-snug text-slate-200 line-clamp-2">
         {probe.diagnosis}
       </div>
     </div>

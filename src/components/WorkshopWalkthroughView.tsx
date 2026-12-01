@@ -767,17 +767,18 @@ export function WorkshopWalkthroughView({
       </div>
 
       {/* Top Navigation & Workshop Economy Bar */}
-      <div className="pointer-events-none fixed inset-x-0 top-0 z-20 safe-px pt-2 flex flex-col items-center gap-1.5">
-        <header className="pointer-events-auto flex w-full max-w-7xl items-center justify-between gap-2 rounded-xl border border-slate-700/80 bg-[#0d1420]/95 px-2.5 py-1.5 shadow-xl">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="font-display text-xs @[640px]:text-base font-bold tracking-wide text-slate-100 whitespace-nowrap shrink-0">
-              restoration from <span className="text-red-500">zer0</span>
+      <div className="pointer-events-none fixed inset-x-0 top-0 z-20 safe-px pt-1.5 flex flex-col items-center gap-1">
+        <header className="pointer-events-auto flex w-full max-w-7xl items-center justify-between gap-1.5 rounded-xl border border-slate-700/80 bg-[#0d1420]/95 px-2 py-1 shadow-xl">
+          <div className="flex items-center gap-1.5 @[640px]:gap-2.5 min-w-0">
+            <div className="font-display text-[11px] @[640px]:text-base font-bold tracking-wide text-slate-100 whitespace-nowrap shrink-0">
+              <span className="hidden @[560px]:inline">restoration from </span>
+              <span className="text-red-500">zer0</span>
             </div>
 
             {activeCustomerOrder ? (
               <button
                 onClick={onEnterWorkbench}
-                className="flex items-center gap-1.5 rounded-lg border border-amber-500/55 bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold text-amber-200 hover:bg-amber-500/25 truncate"
+                className="flex items-center gap-1 rounded-lg border border-amber-500/55 bg-amber-500/15 px-1.5 py-0.5 text-[10px] @[640px]:text-[11px] font-semibold text-amber-200 hover:bg-amber-500/25 truncate max-w-[150px] @[760px]:max-w-none"
               >
                 <Wrench className="h-3 w-3 shrink-0" />
                 <span className="truncate">
@@ -790,7 +791,7 @@ export function WorkshopWalkthroughView({
                   speakCustomerComplaint(nextCustomer, true);
                   onOpenCustomerCounter(nextCustomer);
                 }}
-                className="flex items-center gap-1.5 rounded-lg border border-sky-400/60 bg-sky-500/20 px-2.5 py-1 text-[11px] font-bold text-sky-100 hover:bg-sky-500/30 transition-colors shrink-0"
+                className="flex items-center gap-1 rounded-lg border border-sky-400/60 bg-sky-500/20 px-2 py-0.5 @[640px]:py-1 text-[10px] @[640px]:text-[11px] font-bold text-sky-100 hover:bg-sky-500/30 transition-colors shrink-0 whitespace-nowrap"
               >
                 <UserCheck className="h-3.5 w-3.5 text-sky-300" />
                 <span>
@@ -798,20 +799,20 @@ export function WorkshopWalkthroughView({
                 </span>
               </button>
             ) : (
-              <div className="hidden @[780px]:flex items-center gap-1 text-[11px] text-slate-400">
+              <div className="hidden @[860px]:flex items-center gap-1 text-[11px] text-slate-400">
                 <Users className="h-3.5 w-3.5 text-slate-500" />
                 <span>{t.waitingNone}</span>
               </div>
             )}
           </div>
 
-          <div className="flex items-center gap-1 @[640px]:gap-1.5 shrink-0 overflow-x-auto">
+          <div className="flex items-center gap-1 @[640px]:gap-1.5 min-w-0 overflow-x-auto no-scrollbar">
             <button
               onClick={onOpenManualCatalog}
-              className="flex items-center gap-1 rounded-lg border border-slate-700 bg-[#131c2b] px-2 py-1 text-[11px] font-semibold text-slate-200 hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
+              className="flex items-center gap-1 rounded-lg border border-slate-700 bg-[#131c2b] px-1.5 @[640px]:px-2 py-1 text-[11px] font-semibold text-slate-200 hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
             >
               <Grid className="h-3.5 w-3.5 text-sky-400" />
-              <span className="hidden @[640px]:inline">{t.manualCatalogBtn}</span>
+              <span className="hidden @[760px]:inline">{t.manualCatalogBtn}</span>
             </button>
 
             <button
@@ -1052,7 +1053,7 @@ export function WorkshopWalkthroughView({
         }`}
       >
         <div
-          className={`relative flex h-24 w-24 items-center justify-center rounded-full border-2 shadow-2xl ${
+          className={`relative flex h-20 w-20 @[760px]:h-24 @[760px]:w-24 items-center justify-center rounded-full border-2 shadow-2xl ${
             adjustMode
               ? 'border-dashed border-amber-400 bg-amber-500/20'
               : 'border-slate-600/80 bg-[#0b111c]/88'

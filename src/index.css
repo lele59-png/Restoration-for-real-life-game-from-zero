@@ -80,20 +80,41 @@ input[type="range"].bench-slider::-moz-range-thumb {
   cursor: pointer;
 }
 
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+@media (max-height: 460px) {
+  .phone-widget-scroll {
+    max-height: calc(100dvh - 156px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .phone-hide-verbose {
+    display: none;
+  }
+}
+
 @keyframes zer0ZMove {
   0% {
     opacity: 0;
-    transform: translateX(46px) scale(0.76);
+    transform: translateX(38px) scale(0.8);
   }
-  26% {
+  24% {
     opacity: 1;
-    transform: translateX(46px) scale(1);
+    transform: translateX(38px) scale(1);
   }
-  44% {
+  42% {
     opacity: 1;
-    transform: translateX(46px) scale(1);
+    transform: translateX(38px) scale(1);
   }
-  72%,
+  78%,
   100% {
     opacity: 1;
     transform: translateX(0px) scale(1);
@@ -102,12 +123,12 @@ input[type="range"].bench-slider::-moz-range-thumb {
 
 @keyframes zer0TailReveal {
   0%,
-  46% {
+  42% {
     opacity: 0;
-    transform: translateX(-18px);
+    transform: translateX(-14px);
     clip-path: inset(0 100% 0 0);
   }
-  78%,
+  82%,
   100% {
     opacity: 1;
     transform: translateX(0px);
@@ -117,9 +138,9 @@ input[type="range"].bench-slider::-moz-range-thumb {
 
 @keyframes zer0SubReveal {
   0%,
-  64% {
+  55% {
     opacity: 0;
-    transform: translateY(6px);
+    transform: translateY(4px);
   }
   100% {
     opacity: 1;
@@ -128,19 +149,15 @@ input[type="range"].bench-slider::-moz-range-thumb {
 }
 
 .zer0-splash-z {
-  animation: zer0ZMove 1.85s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: zer0ZMove 0.78s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 .zer0-splash-tail {
-  animation: zer0TailReveal 1.85s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: zer0TailReveal 0.78s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 .zer0-splash-sub {
-  animation: zer0SubReveal 2.1s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-}
-
-.zer0-splash-hint {
-  animation: zer0SubReveal 2.3s ease-out forwards;
+  animation: zer0SubReveal 0.88s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -2156,11 +2156,6 @@ export default function App() {
       {/* Branded Intro Splash Screen: Z -> slides -> zer0 */}
       {showSplash && (
         <Zer0SplashScreen
-          language={lang}
-          onUserGesture={() => {
-            repairAudio.unlock();
-            void tryEnterTrueLandscape(true);
-          }}
           onFinished={() => setShowSplash(false)}
         />
       )}

@@ -77,7 +77,7 @@ export function BatteryHealthWidget({
 
   return (
     <div
-      className={`pointer-events-auto w-44 @[640px]:w-60 rounded-xl border p-2 @[640px]:p-2.5 shadow-xl text-slate-100 transition-colors ${borderClasses}`}
+      className={`pointer-events-auto w-40 @[640px]:w-56 @[920px]:w-60 rounded-xl border p-1.5 @[640px]:p-2.5 shadow-xl text-slate-100 transition-colors ${borderClasses}`}
       role="status"
       aria-live="polite"
     >
@@ -95,7 +95,7 @@ export function BatteryHealthWidget({
       </div>
 
       {/* Charge Level Meter Bar */}
-      <div className="h-2 w-full overflow-hidden rounded-full bg-slate-800/95 border border-slate-700/70 mb-1.5">
+      <div className="h-1.5 @[640px]:h-2 w-full overflow-hidden rounded-full bg-slate-800/95 border border-slate-700/70 mb-1">
         <div
           className={`h-full rounded-full transition-all duration-300 ${barFill}`}
           style={{ width: `${clampedWidth}%` }}
@@ -111,21 +111,21 @@ export function BatteryHealthWidget({
           {statusLabel}
         </span>
       </div>
-      <div className="truncate text-[10px] text-slate-400 mt-0.5">{sourceLabel}</div>
+      <div className="phone-hide-verbose truncate text-[10px] text-slate-400 mt-0.5">{sourceLabel}</div>
 
       {/* Critical Power / Battery Warning */}
       {warningMessage && (
         <div
-          className={`mt-1.5 flex items-start gap-1.5 rounded-lg border px-2 py-1.5 text-[10px] leading-snug ${
+          className={`mt-1 flex items-start gap-1.5 rounded-lg border px-1.5 py-1 text-[10px] leading-snug ${
             isCritical
               ? 'border-red-500/45 bg-red-950/55 text-red-200'
               : 'border-amber-500/40 bg-amber-950/40 text-amber-200'
           }`}
         >
           <AlertTriangle
-            className={`h-3.5 w-3.5 shrink-0 mt-0.5 ${isCritical ? 'text-red-400' : 'text-amber-300'}`}
+            className={`h-3 w-3 shrink-0 mt-0.5 ${isCritical ? 'text-red-400' : 'text-amber-300'}`}
           />
-          <span>{warningMessage}</span>
+          <span className="line-clamp-2">{warningMessage}</span>
         </div>
       )}
     </div>

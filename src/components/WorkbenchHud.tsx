@@ -352,22 +352,22 @@ export function WorkbenchHud({
       )}
 
       {/* TOP BAR + COMPACT ACTIVE STEP STRIP */}
-      <div className="safe-px flex flex-col items-center gap-1 pt-1.5">
-        <header className="pointer-events-auto flex w-full max-w-6xl items-center justify-between gap-2 rounded-xl border border-slate-800 bg-[#0e141f]/95 px-2.5 py-1 shadow-lg">
-          <div className="flex items-center gap-2 min-w-0">
+      <div className="safe-px flex flex-col items-center gap-1 pt-1">
+        <header className="pointer-events-auto flex w-full max-w-6xl items-center justify-between gap-1.5 rounded-xl border border-slate-800 bg-[#0e141f]/95 px-2 py-1 shadow-lg">
+          <div className="flex items-center gap-1.5 min-w-0">
             <button
               onClick={onBackToMenu}
-              className="flex items-center gap-1 rounded-lg bg-slate-800/90 px-2 py-1 text-xs font-semibold text-slate-200 hover:bg-slate-700 transition-colors shrink-0"
+              className="flex items-center gap-1 rounded-lg bg-slate-800/90 px-1.5 @[640px]:px-2 py-1 text-[11px] font-semibold text-slate-200 hover:bg-slate-700 transition-colors shrink-0"
               title={hud.backLabel}
             >
               <ArrowLeft className="h-3.5 w-3.5" />
-              <span className="hidden @[640px]:inline">{hud.backLabel}</span>
+              <span className="hidden @[760px]:inline">{hud.backLabel}</span>
             </button>
-            <div className="flex items-baseline gap-2 min-w-0">
-              <div className="truncate font-display text-xs @[640px]:text-sm font-bold text-slate-100">
+            <div className="flex items-baseline gap-1.5 min-w-0">
+              <div className="truncate font-display text-[11px] @[640px]:text-sm font-bold text-slate-100 max-w-[125px] @[720px]:max-w-none">
                 {displayDeviceTitle}
               </div>
-              <div className="font-mono-tabular text-[11px] text-slate-400 whitespace-nowrap shrink-0 flex items-center gap-1.5">
+              <div className="font-mono-tabular text-[10px] @[640px]:text-[11px] text-slate-400 whitespace-nowrap shrink-0 flex items-center gap-1">
                 <span>
                   {Math.min(currentStepIndex + 1, totalSteps)}/{totalSteps}
                 </span>
@@ -383,13 +383,13 @@ export function WorkbenchHud({
                   · {hud.mistakesShort} {mistakeCount}/{maxMistakes}
                 </span>
                 {settings.showFpsCounter && (
-                  <span className="text-emerald-400">· {telemetry.fps} FPS</span>
+                  <span className="text-emerald-400">· {telemetry.fps}</span>
                 )}
               </div>
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1 @[640px]:gap-1.5 min-w-0 overflow-x-auto no-scrollbar">
             <button
               onClick={onToggleNotes}
               className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
@@ -808,8 +808,8 @@ export function WorkbenchHud({
       </div>
 
       {/* MIDDLE LEFT/RIGHT CORNERS ONLY */}
-      <div className="safe-px flex items-end justify-between gap-2 py-0.5 min-h-0">
-        <div className="flex flex-col items-start gap-1.5">
+      <div className="safe-px flex items-end justify-between gap-2 py-0.5 min-h-0 flex-1 overflow-hidden">
+        <div className="phone-widget-scroll no-scrollbar flex flex-col items-start gap-1.5">
           <BatteryHealthWidget powerState={powerState} language={lang} />
           <div className="hidden @[1024px]:block">
             {inspectedPart && (
@@ -833,7 +833,7 @@ export function WorkbenchHud({
 
         {/* Digital Multimeter, Thermal Camera IR, Hot Air 858D, or Live Soldering Pin Thermal Panel */}
         <div
-          className={`ml-auto flex flex-col items-end gap-2 transition-transform ${
+          className={`phone-widget-scroll no-scrollbar ml-auto flex flex-col items-end gap-1.5 transition-transform ${
             notesOpen ? '@[768px]:mr-[388px]' : ''
           }`}
         >
@@ -942,8 +942,8 @@ export function WorkbenchHud({
             </div>
 
             {/* Row 2: Exploded View Slider + Camera Presets + Power Test CTA */}
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 pt-1">
-              <div className="flex items-center gap-2 flex-1 min-w-[150px]">
+            <div className="flex items-center justify-between gap-1.5 border-t border-slate-800 pt-1 overflow-x-auto no-scrollbar">
+              <div className="flex items-center gap-1.5 shrink-0 min-w-[118px] @[720px]:min-w-[155px]">
                 <Layers className="h-3.5 w-3.5 text-slate-400 shrink-0" />
                 <span className="text-[10px] @[640px]:text-[11px] font-medium text-slate-300 whitespace-nowrap">
                   {hud.xrayBtn}
@@ -954,15 +954,15 @@ export function WorkbenchHud({
                   max={100}
                   value={Math.round(explodedAmount * 100)}
                   onChange={(e) => onExplodedChange(Number(e.target.value) / 100)}
-                  className="bench-slider flex-1 max-w-[140px]"
+                  className="bench-slider w-14 @[640px]:w-24"
                   aria-label={hud.xrayBtn}
                 />
-                <span className="font-mono-tabular text-[10px] text-slate-400 w-8 text-right">
+                <span className="font-mono-tabular text-[10px] text-slate-400 w-7 text-right">
                   {Math.round(explodedAmount * 100)}%
                 </span>
               </div>
 
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-1 shrink-0">
                 <button
                   onClick={onToggleCabinet}
                   className={`flex items-center gap-1 rounded-lg border px-2 py-0.5 @[640px]:py-1 text-[10px] @[640px]:text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 ${

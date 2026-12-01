@@ -98,12 +98,12 @@ export function HotAirWidget({
         : 'text-amber-300';
 
   return (
-    <div className="pointer-events-auto w-56 @[640px]:w-68 rounded-xl border border-orange-500/45 bg-[#111824]/95 p-2.5 text-slate-100 shadow-xl space-y-2">
+    <div className="pointer-events-auto w-48 @[640px]:w-60 @[920px]:w-68 rounded-xl border border-orange-500/45 bg-[#111824]/95 p-2 text-slate-100 shadow-xl space-y-1.5">
       {/* Header + Health */}
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 min-w-0">
-          <Wind className="h-4 w-4 text-orange-400 shrink-0" />
-          <span className="font-display text-[11px] font-bold tracking-wide text-orange-300 truncate">
+          <Wind className="h-3.5 w-3.5 text-orange-400 shrink-0" />
+          <span className="font-display text-[10px] @[640px]:text-[11px] font-bold tracking-wide text-orange-300 truncate">
             {t.title}
           </span>
         </div>
@@ -126,16 +126,16 @@ export function HotAirWidget({
       </div>
 
       {/* Digital Dual LED Readout */}
-      <div className="grid grid-cols-2 gap-1.5 rounded-lg border border-slate-700 bg-[#0b1018] p-2">
+      <div className="grid grid-cols-2 gap-1.5 rounded-lg border border-slate-700 bg-[#0b1018] px-2 py-1.5">
         <div>
           <div className="text-[9px] uppercase tracking-wider text-slate-400">{t.tempLabel}</div>
-          <div className={`font-mono-tabular text-lg font-bold leading-tight ${tempColor}`}>
+          <div className={`font-mono-tabular text-base @[640px]:text-lg font-bold leading-tight ${tempColor}`}>
             {Math.round(settings.tempC)}°C
           </div>
         </div>
         <div className="border-l border-slate-800 pl-2">
           <div className="text-[9px] uppercase tracking-wider text-slate-400">{t.airflowLabel}</div>
-          <div className="font-mono-tabular text-lg font-bold leading-tight text-sky-300">
+          <div className="font-mono-tabular text-base @[640px]:text-lg font-bold leading-tight text-sky-300">
             {Math.round(settings.airflow)}%
           </div>
         </div>
@@ -240,7 +240,7 @@ export function HotAirWidget({
         </div>
       )}
 
-      <p className="text-[10px] text-slate-400 leading-snug">{t.guideHint}</p>
+      <p className="phone-hide-verbose text-[10px] text-slate-400 leading-snug">{t.guideHint}</p>
     </div>
   );
 }

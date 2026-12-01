@@ -66,9 +66,9 @@ export function MultimeterWidget({
           : 'text-emerald-300';
 
   return (
-    <div className="w-48 @[640px]:w-64 rounded-xl border border-slate-700/80 bg-[#111824]/95 p-2 @[640px]:p-2.5 shadow-xl text-slate-100 pointer-events-auto">
-      <div className="flex items-center justify-between mb-1.5 gap-1">
-        <span className="font-display text-[11px] font-bold tracking-wide text-amber-400 truncate">
+    <div className="w-44 @[640px]:w-56 @[920px]:w-64 rounded-xl border border-slate-700/80 bg-[#111824]/95 p-1.5 @[640px]:p-2.5 shadow-xl text-slate-100 pointer-events-auto">
+      <div className="flex items-center justify-between mb-1 gap-1">
+        <span className="font-display text-[10px] @[640px]:text-[11px] font-bold tracking-wide text-amber-400 truncate">
           {mw.title}
         </span>
         <div className="flex items-center gap-1 shrink-0">
@@ -92,9 +92,9 @@ export function MultimeterWidget({
       </div>
 
       {/* Backlit LCD Screen */}
-      <div className="rounded-lg border border-slate-700 bg-[#0b1512] px-2.5 py-1.5 mb-2">
+      <div className="rounded-lg border border-slate-700 bg-[#0b1512] px-2 py-1 mb-1.5">
         <div className="flex items-baseline justify-between">
-          <span className={`font-mono-tabular text-xl font-bold tracking-tight ${statusColor}`}>
+          <span className={`font-mono-tabular text-lg @[640px]:text-xl font-bold tracking-tight ${statusColor}`}>
             {isDead ? 'LO BAT' : reading ? reading.display : '---'}
           </span>
           <span className="font-mono-tabular text-xs font-semibold text-slate-300">
@@ -121,8 +121,8 @@ export function MultimeterWidget({
                   : 'bg-slate-800/90 text-slate-300 hover:bg-slate-700'
               }`}
             >
-              <div className="font-mono-tabular text-[11px]">{m.short}</div>
-              <div className="text-[9px] leading-tight truncate px-0.5">{m.label.split(' ')[0]}</div>
+              <div className="font-mono-tabular text-[10px] @[640px]:text-[11px]">{m.short}</div>
+              <div className="text-[8px] @[640px]:text-[9px] leading-tight truncate px-0.5">{m.label.split(' ')[0]}</div>
             </button>
           );
         })}
@@ -148,7 +148,7 @@ export function MultimeterWidget({
 
       {/* Real-Life Interpretation */}
       {reading && !isDead && (
-        <div className="mt-1.5 border-t border-slate-800 pt-1.5 text-[10px] leading-snug text-slate-200 line-clamp-2">
+        <div className="phone-hide-verbose mt-1.5 border-t border-slate-800 pt-1 text-[10px] leading-snug text-slate-200 line-clamp-2">
           {reading.interpretation}
         </div>
       )}
