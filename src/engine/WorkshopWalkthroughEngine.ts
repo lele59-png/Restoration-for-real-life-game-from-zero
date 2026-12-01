@@ -682,7 +682,7 @@ export class WorkshopWalkthroughEngine {
     for (let i = 0; i < 5; i++) {
       const ang = (i / 5) * Math.PI * 2;
       const spoke = new THREE.Mesh(
-        this.trackGeo(createPillBarGeo(0.28, 0.026, 4)),
+        this.trackGeo(createPillBarGeo(0.28, 0.026, 0.036, 4)),
         chromeMat,
       );
       spoke.position.set(Math.cos(ang) * 0.14, 0.06, Math.sin(ang) * 0.14);
@@ -711,7 +711,7 @@ export class WorkshopWalkthroughEngine {
     );
     seatBracket.position.y = 0.43;
     const heightLever = new THREE.Mesh(
-      this.trackGeo(createPillBarGeo(0.16, 0.012, 3)),
+      this.trackGeo(createPillBarGeo(0.16, 0.012, 0.028, 3)),
       darkMetal,
     );
     heightLever.position.set(0.14, 0.42, 0.02);
@@ -733,7 +733,7 @@ export class WorkshopWalkthroughEngine {
     // Left & Right ergonomic armrests
     [-0.27, 0.27].forEach((ax) => {
       const post = new THREE.Mesh(
-        this.trackGeo(createPillBarGeo(0.18, 0.02, 3)),
+        this.trackGeo(createPillBarGeo(0.18, 0.024, 0.042, 3)),
         darkMetal,
       );
       post.rotation.z = Math.PI / 2;
@@ -748,26 +748,26 @@ export class WorkshopWalkthroughEngine {
 
     // Curved spine + high-back ergonomic backrest (chair sits on +Z facing workbench -Z, so backrest is at +Z)
     const spine = new THREE.Mesh(
-      this.trackGeo(createPillBarGeo(0.46, 0.028, 4)),
+      this.trackGeo(createPillBarGeo(0.46, 0.028, 0.056, 4)),
       chromeMat,
     );
     spine.rotation.z = Math.PI / 2;
-    spine.rotation.x = 0.14;
-    spine.position.set(0, 0.67, 0.24);
+    spine.rotation.x = 0.1;
+    spine.position.set(0, 0.66, 0.245);
 
     const backrest = new THREE.Mesh(
       this.trackGeo(createRoundedSlabGeo(0.44, 0.46, 0.07, 0.07, 0.015, 4)),
       cushionMat,
     );
-    backrest.position.set(0, 0.85, 0.225);
-    backrest.rotation.x = -0.1;
+    backrest.position.set(0, 0.85, 0.235);
+    backrest.rotation.x = 0.1;
 
     const lumbarPad = new THREE.Mesh(
       this.trackGeo(createRoundedSlabGeo(0.32, 0.11, 0.035, 0.03, 0.008, 3)),
       cushionTrimMat,
     );
-    lumbarPad.position.set(0, 0.69, 0.188);
-    lumbarPad.rotation.x = -0.08;
+    lumbarPad.position.set(0, 0.69, 0.195);
+    lumbarPad.rotation.x = 0.08;
     this.benchChairGroup.add(spine, backrest, lumbarPad);
 
     // Invisible interaction hit box for chair + subtle floor beacon
