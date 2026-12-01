@@ -7,7 +7,7 @@ interface ParticleSlot {
   vx: number;
   vy: number;
   vz: number;
-  kind: 'smoke' | 'spark' | 'hotair';
+  kind: 'smoke' | 'spark' | 'hotair' | 'wire_cut';
 }
 
 const MAX_PARTICLES = 64;
@@ -62,7 +62,7 @@ export class RepairParticleSystem {
 
   public emit(
     worldPos: THREE.Vector3,
-    kind: 'smoke' | 'spark' | 'hotair',
+    kind: 'smoke' | 'spark' | 'hotair' | 'wire_cut',
     count = 14,
     airflowScale = 1,
   ): void {
@@ -92,6 +92,16 @@ export class RepairParticleSystem {
         this.colors[i * 3] = 1.0;
         this.colors[i * 3 + 1] = 0.62;
         this.colors[i * 3 + 2] = 0.24;
+      } else if (kind === 'wire_cut') {
+        const angle = Math.random() * Math.PI * 2;
+        const speed = 1.1 + Math.random() * 1.4;
+        slot.maxLife = 0.34 + Math.random() * 0.18;
+        slot.vx = Math.cos(angle) * speed;
+        slot.vy = 1.1 + Math.random() * 1.25;
+        slot.vz = Math.sin(angle) * speed;
+        this.colors[i * 3] = 0.88;
+        this.colors[i * 3 + 1] = 0.92;
+        this.colors[i * 3 + 2] = 0.98;
       } else {
         slot.maxLife = 0.28 + Math.random() * 0.18;
         slot.vx = (Math.random() - 0.5) * 2.4;
@@ -126,6 +136,8 @@ export class RepairParticleSystem {
       }
       if (slot.kind === 'spark') {
         slot.vy -= 5.2 * delta;
+      } else if (slot.kind === 'wire_cut') {
+        slot.vy -= 6.8 * delta;
       } else if (slot.kind === 'hotair') {
         slot.vx *= 1 - Math.min(0.6, delta * 1.5);
         slot.vz *= 1 - Math.min(0.6, delta * 1.5);
@@ -146,6 +158,10 @@ export class RepairParticleSystem {
         this.colors[i * 3] = 1.0 * fade;
         this.colors[i * 3 + 1] = 0.58 * fade;
         this.colors[i * 3 + 2] = 0.22 * fade;
+      } else if (slot.kind === 'wire_cut') {
+        this.colors[i * 3] = 0.86 * fade;
+        this.colors[i * 3 + 1] = 0.91 * fade;
+        this.colors[i * 3 + 2] = 0.98 * fade;
       } else {
         this.colors[i * 3] = 1.0 * fade;
         this.colors[i * 3 + 1] = 0.75 * fade;

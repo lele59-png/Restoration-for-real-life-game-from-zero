@@ -38,6 +38,7 @@ export const TOOL_MAINTENANCE_ORDER: ToolId[] = [
   'inspect',
   'thermal',
   'safety',
+  'cutter',
 ];
 
 export const TOOL_MAINTENANCE_SPECS: Record<ToolId, ToolMaintenanceSpec> = {
@@ -292,6 +293,37 @@ export const TOOL_MAINTENANCE_SPECS: Record<ToolId, ToolMaintenanceSpec> = {
         repairActionLabel: 'Service ESD Probe',
         buyActionLabel: 'Buy New Safety Kit',
         wearNote: 'HV discharge resistor probe and ESD ground cord require periodic servicing.',
+      },
+    },
+  },
+  cutter: {
+    toolId: 'cutter',
+    kind: 'hardware',
+    batteryCost: 0,
+    repairCost: 14,
+    buyNewCost: 35,
+    wearPerUse: 2,
+    localized: {
+      ms: {
+        name: 'Pemotong Kaki (Flush Cutter)',
+        componentLabel: 'Mata Keluli CR-V & Spring Balik',
+        repairActionLabel: 'Asah & Servis Mata',
+        buyActionLabel: 'Beli Pemotong Baharu',
+        wearNote: 'Mata keluli menjadi tumpul selepas memotong banyak kaki komponen THT tembaga.',
+      },
+      id: {
+        name: 'Tang Potong Kaki (Flush Cutter)',
+        componentLabel: 'Mata Baja CR-V & Pegas Balik',
+        repairActionLabel: 'Asah & Servis Mata',
+        buyActionLabel: 'Beli Tang Potong Baru',
+        wearNote: 'Mata potong perlahan tumpul setelah memotong banyak kaki komponen THT.',
+      },
+      en: {
+        name: 'Flush Wire Cutter',
+        componentLabel: 'CR-V Steel Jaws & Return Spring',
+        repairActionLabel: 'Sharpen & Service Jaws',
+        buyActionLabel: 'Buy New Cutter',
+        wearNote: 'Hardened steel blades dull gradually when snipping copper THT component leads.',
       },
     },
   },

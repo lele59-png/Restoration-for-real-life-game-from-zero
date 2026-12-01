@@ -16,8 +16,10 @@ import {
   DIFFICULTY_PROFILES,
   HotAirSettings,
   JournalMilestoneKind,
+  LeadTrimState,
   MultimeterMode,
   MultimeterProbeState,
+  PartMountKind,
   PartSpec,
   PerformanceTelemetry,
   PhoneFaultType,
@@ -38,6 +40,7 @@ import {
   ToolId,
   ToolMaintenanceState,
 } from '../types/repair';
+import { getPartMountKind } from '../data/devices';
 import {
   createDefaultToolMaintenanceState,
   TOOL_MAINTENANCE_SPECS,
@@ -152,6 +155,7 @@ export interface EngineCallbacks {
   onCabinetOpenChange?: (isOpen: boolean) => void;
   onToolSelected?: (tool: ToolId) => void;
   onSolderThermalState?: (state: SolderThermalState | null) => void;
+  onLeadTrimState?: (state: LeadTrimState | null) => void;
   onScrubState?: (state: ScrubCleanState | null) => void;
   onToolWear?: (toolId: ToolId, drainAmount: number) => void;
   onToolUnavailable?: (toolId: ToolId, reason: 'battery_empty' | 'broken') => void;
@@ -253,6 +257,7 @@ export class RepairSceneEngine {
     stepId: string;
     partId: string;
     partName: string;
+    mountKind: PartMountKind;
     phase: 'desolder' | 'solder' | 'reflow';
     pins: THREE.Vector3[];
     pinTempsC: number[];
@@ -266,6 +271,18 @@ export class RepairSceneEngine {
     lastUiEmitTs: number;
     coords: PartProcessCoordinates;
   } | null = null;
+
+  // Interactive THT wire lead trimming session (Flush Cutter tool)
+  private trimSession: {
+    stepId: string;
+    partId: string;
+    partName: string;
+    pins: THREE.Vector3[];
+    trimmedPins: boolean[];
+    activePinIndex: number;
+    trimLengthMm: number;
+  } | null = null;
+  private savedJointPartIds = new Set<string>();
 
   // Adjustable Hot Air Blower (858D) settings & Tool Maintenance state
   private hotAirSettings: HotAirSettings = { tempC: 350, airflow: 60 };
@@ -641,6 +658,8 @@ export class RepairSceneEngine {
     this.interactiveScrub = null;
     this.freeHotAirHold = null;
     this.solderSession = null;
+    this.trimSession = null;
+    this.savedJointPartIds.clear();
     this.controls.enabled = true;
     this.activeSequence = null;
     this.hoveredPartId = null;
@@ -654,6 +673,7 @@ export class RepairSceneEngine {
     this.currentTool = 'inspect';
     this.toolRig.endScriptedMode();
     this.toolRig.clearSolderBeads();
+    this.toolRig.clearCompletedJoints();
     this.toolRig.updateSolderPins(null);
     this.toolRig.setTool('inspect');
     this.toolRack.setActiveTool('inspect');
@@ -704,11 +724,13 @@ export class RepairSceneEngine {
     this.callbacks.onStepCompleted(0);
     this.callbacks.onActionProgress?.(null);
     this.callbacks.onSolderThermalState?.(null);
+    this.callbacks.onLeadTrimState?.(null);
     this.callbacks.onScrubState?.(null);
     this.callbacks.onPowerTestProgress?.(null);
     this.emitCabinetPrompt();
     this.emitPowerState();
     this.syncSolderSessionForStep();
+    this.syncTrimSessionForStep();
 
     const phoneSpec = getPhoneModelSpec(this.phoneModelId, deviceId);
     const startDesc = phoneSpec
@@ -862,6 +884,9 @@ export class RepairSceneEngine {
     this.emitSolderThermalState(true);
     if ((tool === 'solder' || tool === 'hot_air') && this.solderSession) {
       this.focusSolderPins(this.solderSession.activePinIndex);
+    }
+    if (tool === 'cutter' && this.trimSession) {
+      this.focusLeadTrimPins(this.trimSession.activePinIndex);
     }
     repairAudio.unlock();
     if (changed) {
@@ -1235,6 +1260,50 @@ export class RepairSceneEngine {
         _camGoalTarget.x + 0.2 * zoomScale,
         _camGoalTarget.y + 1.06 * zoomScale,
         _camGoalTarget.z + 0.78 * zoomScale,
+      );
+    }
+    this.camTransitionActive = true;
+  }
+
+  public setLeadTrimLength(mm: number): void {
+    const clamped = Math.max(0.5, Math.min(4.0, Math.round(mm * 10) / 10));
+    if (!this.trimSession) return;
+    this.trimSession.trimLengthMm = clamped;
+    this.emitLeadTrimState();
+  }
+
+  public focusLeadTrimPins(pinIndex?: number): void {
+    const t = this.trimSession;
+    if (!t || t.pins.length === 0) return;
+
+    const width = this.container.clientWidth || window.innerWidth;
+    const height = this.container.clientHeight || window.innerHeight;
+    const isShortLandscape = height < 460 || width / Math.max(1, height) > 1.9;
+    const zoomScale = isShortLandscape ? 1.16 : 1.0;
+
+    if (typeof pinIndex === 'number' && pinIndex >= 0 && pinIndex < t.pins.length) {
+      const p = t.pins[pinIndex];
+      _camGoalTarget.set(p.x, p.y + 0.05, p.z);
+      _camGoalPos.set(
+        p.x + 0.14 * zoomScale,
+        p.y + 0.85 * zoomScale,
+        p.z + 0.62 * zoomScale,
+      );
+    } else {
+      let sx = 0;
+      let sy = 0;
+      let sz = 0;
+      for (let i = 0; i < t.pins.length; i++) {
+        sx += t.pins[i].x;
+        sy += t.pins[i].y;
+        sz += t.pins[i].z;
+      }
+      const inv = 1 / t.pins.length;
+      _camGoalTarget.set(sx * inv, sy * inv + 0.05, sz * inv);
+      _camGoalPos.set(
+        _camGoalTarget.x + 0.2 * zoomScale,
+        _camGoalTarget.y + 1.02 * zoomScale,
+        _camGoalTarget.z + 0.76 * zoomScale,
       );
     }
     this.camTransitionActive = true;
@@ -2789,6 +2858,71 @@ export class RepairSceneEngine {
         break;
       }
 
+      case 'trim_leads': {
+        this.syncTrimSessionForStep();
+        const t = this.trimSession;
+        if (!t || t.partId !== partId) break;
+
+        if (t.trimLengthMm < 1.0) {
+          repairAudio.playErrorBuzz();
+          this.callbacks.onFeedbackToast('warning', ui.engine.trimTooShort(t.trimLengthMm));
+          break;
+        }
+        if (t.trimLengthMm > 2.0) {
+          repairAudio.playErrorBuzz();
+          this.callbacks.onFeedbackToast('warning', ui.engine.trimTooLong(t.trimLengthMm));
+          break;
+        }
+
+        // Find closest untrimmed pin to click point
+        let chosenIdx = -1;
+        let bestDist = Infinity;
+        for (let i = 0; i < t.pins.length; i++) {
+          if (t.trimmedPins[i]) continue;
+          const d = t.pins[i].distanceTo(hitPoint);
+          if (d < bestDist) {
+            bestDist = d;
+            chosenIdx = i;
+          }
+        }
+        if (chosenIdx === -1) {
+          chosenIdx = t.trimmedPins.findIndex((done) => !done);
+        }
+        if (chosenIdx === -1) break;
+
+        const pinPos = t.pins[chosenIdx];
+        this.toolRig.triggerAction('snip', pinPos);
+        this.particles.emit(pinPos, 'wire_cut', 11);
+        repairAudio.playWireCutSnip();
+        this.toolRig.trimCompletedPin(t.partId, chosenIdx);
+        this.emitToolWear('cutter', 0.6);
+
+        t.trimmedPins[chosenIdx] = true;
+        const nextIdx = t.trimmedPins.findIndex((done) => !done);
+        if (nextIdx !== -1) {
+          t.activePinIndex = nextIdx;
+          this.toolRig.updateTrimPinVisuals(t.partId, t.trimmedPins, nextIdx, performance.now() / 1000);
+          this.emitLeadTrimState();
+          this.focusLeadTrimPins(nextIdx);
+          const leftCount = t.trimmedPins.filter((d) => !d).length;
+          const pinMsg =
+            lang === 'en'
+              ? `Snipped Pin ${chosenIdx + 1} (${t.trimLengthMm.toFixed(1)} mm) — ${leftCount} lead(s) remaining.`
+              : lang === 'id'
+                ? `Kaki Pin ${chosenIdx + 1} dipotong (${t.trimLengthMm.toFixed(1)} mm) — sisa ${leftCount} kaki lagi.`
+                : `Kaki Pin ${chosenIdx + 1} dipotong (${t.trimLengthMm.toFixed(1)} mm) — baki ${leftCount} kaki lagi.`;
+          this.callbacks.onFeedbackToast('info', pinMsg);
+        } else {
+          const cutMm = t.trimLengthMm;
+          const cutName = t.partName;
+          this.trimSession = null;
+          this.toolRig.updateTrimPinVisuals(null, [], -1, 0);
+          this.callbacks.onLeadTrimState?.(null);
+          this.markSubTargetOrAdvance(partId, ui.engine.trimmedSuccess(cutName, cutMm));
+        }
+        break;
+      }
+
       case 'reconnect_battery':
         this.startSequence({
           kind: 'spudger_toggle',
@@ -2970,12 +3104,15 @@ export class RepairSceneEngine {
     this.interactiveScrub = null;
     this.freeHotAirHold = null;
     this.solderSession = null;
+    this.trimSession = null;
     this.controls.enabled = true;
     this.toolRig.endScriptedMode();
     this.toolRig.clearSolderBeads();
     this.toolRig.updateSolderPins(null);
+    this.toolRig.updateTrimPinVisuals(null, [], -1, 0);
     this.callbacks.onScrubState?.(null);
     this.callbacks.onSolderThermalState?.(null);
+    this.callbacks.onLeadTrimState?.(null);
     this.hintPulsePartId = null;
     this.hintPulseUntilTs = 0;
     this.currentStepIndex++;
@@ -2984,6 +3121,7 @@ export class RepairSceneEngine {
       completedStep.actionKind !== 'measure_multimeter' &&
       completedStep.actionKind !== 'desolder_replace' &&
       completedStep.actionKind !== 'reflow_solder' &&
+      completedStep.actionKind !== 'trim_leads' &&
       completedStep.actionKind !== 'power_test'
     ) {
       this.emitToolWear(completedStep.requiredTool, 1);
@@ -2993,6 +3131,7 @@ export class RepairSceneEngine {
     this.refreshThermalSnapshot();
     this.emitPowerState();
     this.syncSolderSessionForStep();
+    this.syncTrimSessionForStep();
     this.callbacks.onFeedbackToast('success', msg);
     this.callbacks.onStepCompleted(this.currentStepIndex);
 
@@ -3014,7 +3153,8 @@ export class RepairSceneEngine {
         completedStep.actionKind === 'clean_thermal' ||
         completedStep.actionKind === 'apply_thermal' ||
         completedStep.actionKind === 'desolder_replace' ||
-        completedStep.actionKind === 'reflow_solder'
+        completedStep.actionKind === 'reflow_solder' ||
+        completedStep.actionKind === 'trim_leads'
       ) {
         milestoneKind = 'repair_action';
         delayMs = 150;
@@ -3920,6 +4060,14 @@ export class RepairSceneEngine {
     this.toolRack.update(delta, elapsed);
     this.updateActiveSequence(delta);
     this.updateInteractiveSolderPhysics(delta, elapsed);
+    if (this.trimSession) {
+      this.toolRig.updateTrimPinVisuals(
+        this.trimSession.partId,
+        this.trimSession.trimmedPins,
+        this.trimSession.activePinIndex,
+        elapsed,
+      );
+    }
     this.toolRig.update(delta, elapsed);
     if (this.thermalActive) {
       this.syncThermalUniforms(elapsed);
@@ -3993,11 +4141,13 @@ export class RepairSceneEngine {
     coords.solderPins.forEach((p) => p.add(partOffset));
 
     const pinCount = Math.max(1, coords.solderPins.length);
+    const mountKind = getPartMountKind(this.deviceId, remainingPartId);
     this.toolRig.clearSolderBeads();
     this.solderSession = {
       stepId: step.id,
       partId: remainingPartId,
       partName: partSpec.name,
+      mountKind,
       phase: step.actionKind === 'desolder_replace' ? 'desolder' : 'reflow',
       pins: coords.solderPins,
       pinTempsC: Array(pinCount).fill(26),
@@ -4017,9 +4167,87 @@ export class RepairSceneEngine {
       this.solderSession.pinDone,
       0,
       0,
+      mountKind,
     );
     this.emitSolderThermalState(true);
     this.focusSolderPins(0);
+  }
+
+  private syncTrimSessionForStep(): void {
+    const lang = this.settings.language;
+    const deviceCase = this.getActiveDeviceCase(lang);
+    const step = deviceCase.steps[this.currentStepIndex];
+
+    if (!step || step.actionKind !== 'trim_leads') {
+      this.trimSession = null;
+      this.toolRig.updateTrimPinVisuals(null, [], -1, 0);
+      this.callbacks.onLeadTrimState?.(null);
+      return;
+    }
+
+    const targets = this.getEffectiveStepTargets(step);
+    const remainingPartId = targets.find((t) => !this.completedSubTargets.has(t)) ?? targets[0];
+    if (!remainingPartId) return;
+
+    if (
+      this.trimSession &&
+      this.trimSession.stepId === step.id &&
+      this.trimSession.partId === remainingPartId
+    ) {
+      return;
+    }
+
+    const partNode = this.assembly?.parts.get(remainingPartId);
+    const partSpec = deviceCase.parts[remainingPartId];
+    if (!partNode || !partSpec) return;
+
+    const coords = getPartProcessCoordinates(
+      this.deviceId,
+      remainingPartId,
+      partNode.group.position.clone(),
+    );
+    const partOffset = partNode.group.position;
+    coords.solderPins.forEach((p) => p.add(partOffset));
+
+    if (!this.savedJointPartIds.has(remainingPartId)) {
+      this.savedJointPartIds.add(remainingPartId);
+      this.toolRig.saveCompletedJoints(remainingPartId, coords.solderPins, 'tht');
+    }
+
+    const pinCount = Math.max(1, coords.solderPins.length);
+    const trimmedPins = Array(pinCount).fill(false);
+    this.trimSession = {
+      stepId: step.id,
+      partId: remainingPartId,
+      partName: partSpec.name,
+      pins: coords.solderPins,
+      trimmedPins,
+      activePinIndex: 0,
+      trimLengthMm: 2.8,
+    };
+    this.toolRig.updateTrimPinVisuals(remainingPartId, trimmedPins, 0, performance.now() / 1000);
+    this.emitLeadTrimState();
+    this.focusLeadTrimPins(0);
+  }
+
+  private emitLeadTrimState(): void {
+    if (!this.callbacks.onLeadTrimState) return;
+    const t = this.trimSession;
+    if (!t) {
+      this.callbacks.onLeadTrimState(null);
+      return;
+    }
+    this.callbacks.onLeadTrimState({
+      active: true,
+      partId: t.partId,
+      partName: t.partName,
+      pinCount: t.pins.length,
+      trimmedPins: [...t.trimmedPins],
+      activePinIndex: t.activePinIndex,
+      trimLengthMm: t.trimLengthMm,
+      idealMinMm: 1.0,
+      idealMaxMm: 2.0,
+    });
   }
 
   private emitSolderThermalState(force = false): void {
@@ -4137,6 +4365,7 @@ export class RepairSceneEngine {
             s.pins[idx],
             THREE.MathUtils.clamp((temp - 183) / 200, 0.1, 1),
             0.35 + s.pinProgress[idx] * 0.65,
+            s.mountKind,
           );
         }
 
@@ -4177,7 +4406,7 @@ export class RepairSceneEngine {
           s.pinDone[idx] = true;
           this.emitToolWear(isHotAir ? 'hot_air' : 'solder', 0.55);
           repairAudio.playSolderPinTick(idx);
-          this.toolRig.placeSolderBead(idx, s.pins[idx], 0.2, 1.0);
+          this.toolRig.placeSolderBead(idx, s.pins[idx], 0.2, 1.0, s.mountKind);
           this.particles.emit(s.pins[idx], 'smoke', 6);
 
           const nextUndone = s.pinDone.findIndex((d) => !d);
@@ -4231,12 +4460,17 @@ export class RepairSceneEngine {
             const completedPartId = s.partId;
             const completedPartName = s.partName;
             const completedPhase = s.phase;
+            const completedPins = s.pins;
+            const completedMountKind = s.mountKind;
             const partNode = this.assembly?.parts.get(completedPartId);
             this.solderSession = null;
             this.controls.enabled = true;
             this.toolRig.endScriptedMode();
             this.toolRig.clearSolderBeads();
             this.toolRig.updateSolderPins(null);
+            // Persist realistic finished solder fillets (THT volcano + tall uncut legs, or clean SMD pin-to-pad bridge)
+            this.savedJointPartIds.add(completedPartId);
+            this.toolRig.saveCompletedJoints(completedPartId, completedPins, completedMountKind);
             this.cabinet.consumeStaged();
             this.repairedParts.add(completedPartId);
             partNode?.onVisualRepair?.('repaired');
@@ -4268,6 +4502,7 @@ export class RepairSceneEngine {
       s.pinDone,
       s.activePinIndex,
       elapsed,
+      s.mountKind,
     );
     this.emitSolderThermalState(false);
   }

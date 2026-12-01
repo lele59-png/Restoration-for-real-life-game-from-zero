@@ -20,7 +20,8 @@ export type ToolId =
   | 'solder'
   | 'hot_air'
   | 'thermal'
-  | 'thermal_cam';
+  | 'thermal_cam'
+  | 'cutter';
 
 export type ThermalPalette = 'ironbow' | 'lava' | 'arctic';
 
@@ -185,6 +186,7 @@ export type StepActionKind =
   | 'apply_glue'
   | 'desolder_replace'
   | 'reflow_solder'
+  | 'trim_leads'
   | 'reinstall_cover'
   | 'fasten_screws'
   | 'power_test';
@@ -510,6 +512,20 @@ export interface SolderThermalState {
   optimalMaxC: number;
   overheatTempC: number;
   status: 'cold' | 'warming' | 'optimal' | 'overheat' | 'done';
+}
+
+export type PartMountKind = 'tht' | 'smd' | 'wire';
+
+export interface LeadTrimState {
+  active: boolean;
+  partId: string;
+  partName: string;
+  pinCount: number;
+  trimmedPins: boolean[];
+  activePinIndex: number;
+  trimLengthMm: number;
+  idealMinMm: number;
+  idealMaxMm: number;
 }
 
 export interface ScrubCleanState {

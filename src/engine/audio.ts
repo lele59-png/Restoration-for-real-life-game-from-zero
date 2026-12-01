@@ -493,6 +493,21 @@ class RepairAudioEngine {
       return;
     }
 
+    if (tool === 'cutter') {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(1650, now);
+      osc.frequency.exponentialRampToValueAtTime(720, now + 0.045);
+      gain.gain.setValueAtTime(0.05, now);
+      gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.055);
+      osc.connect(gain);
+      gain.connect(out);
+      osc.start(now);
+      osc.stop(now + 0.06);
+      return;
+    }
+
     if (tool === 'hot_air') {
       const src = ctx.createBufferSource();
       src.buffer = this.getNoiseBuffer(ctx);
@@ -1693,6 +1708,60 @@ class RepairAudioEngine {
         osc.stop(t + 0.24);
       });
     }
+  }
+
+  public playWireCutSnip(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const out = this.getOutputNode(ctx);
+
+    // Sharp hardened blade snap
+    const osc = ctx.createOscillator();
+    const oscGain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(2850, now);
+    osc.frequency.exponentialRampToValueAtTime(880, now + 0.042);
+    oscGain.gain.setValueAtTime(0.095, now);
+    oscGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.052);
+    osc.connect(oscGain);
+    oscGain.connect(out);
+    osc.start(now);
+    osc.stop(now + 0.058);
+
+    // Metallic copper lead ping
+    const ping = ctx.createOscillator();
+    const pingGain = ctx.createGain();
+    ping.type = 'sine';
+    ping.frequency.setValueAtTime(4200, now + 0.012);
+    ping.frequency.exponentialRampToValueAtTime(2900, now + 0.085);
+    pingGain.gain.setValueAtTime(0.036, now + 0.012);
+    pingGain.gain.exponentialRampToValueAtTime(0.0006, now + 0.092);
+    ping.connect(pingGain);
+    pingGain.connect(out);
+    ping.start(now + 0.012);
+    ping.stop(now + 0.096);
+
+    // Crisp transient click noise
+    const dur = 0.04;
+    const len = Math.floor(ctx.sampleRate * dur);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (len * 0.25));
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'highpass';
+    filter.frequency.setValueAtTime(2600, now);
+    const nGain = ctx.createGain();
+    nGain.gain.setValueAtTime(0.085, now);
+    nGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    src.connect(filter);
+    filter.connect(nGain);
+    nGain.connect(out);
+    src.start(now);
   }
 }
 

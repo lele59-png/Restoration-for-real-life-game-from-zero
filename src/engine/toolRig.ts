@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ToolId } from '../types/repair';
+import { PartMountKind, ToolId } from '../types/repair';
 import { createCeramicResistorTexture, createThermalCamScreenTexture } from './textures';
 
 const _vProbeTail = new THREE.Vector3();
@@ -63,15 +63,43 @@ export class WorkbenchToolRig {
   // Soldering iron sub-parts & molten solder fillet beads + visible component pins
   private solderWirePivot!: THREE.Group;
   private solderTipMat: THREE.MeshStandardMaterial;
+  private wireBeadGeo!: THREE.BufferGeometry;
+  private thtVolcanoGeo!: THREE.BufferGeometry;
+  private smdBridgeGeo!: THREE.BufferGeometry;
+  private padGeo!: THREE.BufferGeometry;
+  private smdPadGeo!: THREE.BufferGeometry;
+  private legGeo!: THREE.BufferGeometry;
+  private haloGeo!: THREE.BufferGeometry;
   private solderBeads: Array<{ mesh: THREE.Mesh; mat: THREE.MeshPhysicalMaterial }> = [];
   private solderPinMarkers: Array<{
     group: THREE.Group;
+    padMesh: THREE.Mesh;
     padMat: THREE.MeshStandardMaterial;
+    smdPadMesh: THREE.Mesh;
+    smdPadMat: THREE.MeshStandardMaterial;
     legMesh: THREE.Mesh;
     legMat: THREE.MeshStandardMaterial;
     haloMesh: THREE.Mesh;
     haloMat: THREE.MeshBasicMaterial;
   }> = [];
+
+  // Persistent soldered joints left on PCB (volcano + uncut THT leads & clean SMD bridges)
+  private completedJointsGroup = new THREE.Group();
+  private completedJointEntries = new Map<
+    string,
+    Array<{
+      group: THREE.Group;
+      legMesh: THREE.Mesh;
+      haloMesh: THREE.Mesh;
+      haloMat: THREE.MeshBasicMaterial;
+      trimmed: boolean;
+    }>
+  >();
+  private completedJointMaterials: THREE.Material[] = [];
+
+  // Flush wire cutter articulated jaws
+  private cutterJawLPivot!: THREE.Group;
+  private cutterJawRPivot!: THREE.Group;
 
   // Thermal IPA brush, paste syringe, and B-7000 frame glue tube sub-parts
   private thermalBrushSubGroup: THREE.Group;
@@ -104,7 +132,7 @@ export class WorkbenchToolRig {
   // Quick hover-click feedback timer
   private actionTimer = 0;
   private actionDuration = 0.42;
-  private actionKind: 'none' | 'spin' | 'probe' | 'solder' | 'brush' | 'pry' | 'discharge' | 'scan' = 'none';
+  private actionKind: 'none' | 'spin' | 'probe' | 'solder' | 'brush' | 'pry' | 'discharge' | 'scan' | 'snip' = 'none';
   private flashIntensity = 0;
 
   // Multi-phase scripted choreography mode (controlled by RepairSceneEngine)
@@ -458,8 +486,26 @@ export class WorkbenchToolRig {
     solderGroup.rotation.z = -0.44;
     solderGroup.add(ironTip, tipSleeve, heaterBarrel, flangeNut, corkCollar, ironGrip, powerTail, this.solderWirePivot);
 
-    // Pre-allocated pool of 8 molten-to-chrome solder fillet beads
-    const beadGeo = trackGeo(new THREE.SphereGeometry(0.024, 12, 12));
+    // Pre-allocated pool of 8 molten-to-chrome solder fillet geometries (Wire ball, THT concave volcano, SMD gull-wing bridge)
+    this.wireBeadGeo = trackGeo(new THREE.SphereGeometry(0.024, 12, 12));
+    this.thtVolcanoGeo = trackGeo(
+      new THREE.LatheGeometry(
+        [
+          new THREE.Vector2(0.044, 0.002),
+          new THREE.Vector2(0.031, 0.011),
+          new THREE.Vector2(0.021, 0.029),
+          new THREE.Vector2(0.015, 0.051),
+          new THREE.Vector2(0.008, 0.062),
+          new THREE.Vector2(0.0, 0.062),
+        ],
+        18,
+      ),
+    );
+    this.smdBridgeGeo = trackGeo(new THREE.CylinderGeometry(0.014, 0.023, 0.048, 12));
+    this.smdBridgeGeo.rotateZ(Math.PI / 2);
+
+    this.worldFxGroup.add(this.completedJointsGroup);
+
     for (let i = 0; i < 8; i++) {
       const mat = trackMat(
         new THREE.MeshPhysicalMaterial({
@@ -471,16 +517,17 @@ export class WorkbenchToolRig {
           emissiveIntensity: 0,
         }),
       );
-      const mesh = new THREE.Mesh(beadGeo, mat);
+      const mesh = new THREE.Mesh(this.wireBeadGeo, mat);
       mesh.visible = false;
       this.solderBeads.push({ mesh, mat });
       this.worldFxGroup.add(mesh);
     }
 
-    // Pre-allocated pool of 8 Visible Component Solder Pins (copper PCB pad + protruding pin leg + thermal ring)
-    const padGeo = trackGeo(new THREE.RingGeometry(0.018, 0.044, 18));
-    const legGeo = trackGeo(new THREE.CylinderGeometry(0.011, 0.014, 0.056, 10));
-    const haloGeo = trackGeo(new THREE.RingGeometry(0.046, 0.068, 22));
+    // Pre-allocated pool of 8 Visible Component Solder Pins (THT ring + SMD rectangular pad + pin leg + thermal ring)
+    this.padGeo = trackGeo(new THREE.RingGeometry(0.018, 0.044, 18));
+    this.smdPadGeo = trackGeo(new THREE.BoxGeometry(0.072, 0.006, 0.036));
+    this.legGeo = trackGeo(new THREE.CylinderGeometry(0.01, 0.013, 0.056, 10));
+    this.haloGeo = trackGeo(new THREE.RingGeometry(0.046, 0.068, 22));
     for (let i = 0; i < 8; i++) {
       const markerGroup = new THREE.Group();
       const padMat = trackMat(
@@ -493,9 +540,22 @@ export class WorkbenchToolRig {
           side: THREE.DoubleSide,
         }),
       );
-      const padMesh = new THREE.Mesh(padGeo, padMat);
+      const padMesh = new THREE.Mesh(this.padGeo, padMat);
       padMesh.rotation.x = -Math.PI / 2;
       padMesh.position.y = 0.008;
+
+      const smdPadMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0xd97745,
+          metalness: 0.88,
+          roughness: 0.22,
+          emissive: 0x000000,
+          emissiveIntensity: 0,
+        }),
+      );
+      const smdPadMesh = new THREE.Mesh(this.smdPadGeo, smdPadMat);
+      smdPadMesh.position.set(0.012, 0.006, 0);
+      smdPadMesh.visible = false;
 
       const legMat = trackMat(
         new THREE.MeshStandardMaterial({
@@ -506,7 +566,7 @@ export class WorkbenchToolRig {
           emissiveIntensity: 0,
         }),
       );
-      const legMesh = new THREE.Mesh(legGeo, legMat);
+      const legMesh = new THREE.Mesh(this.legGeo, legMat);
       legMesh.position.y = 0.032;
 
       const haloMat = trackMat(
@@ -518,16 +578,19 @@ export class WorkbenchToolRig {
           depthWrite: false,
         }),
       );
-      const haloMesh = new THREE.Mesh(haloGeo, haloMat);
+      const haloMesh = new THREE.Mesh(this.haloGeo, haloMat);
       haloMesh.rotation.x = -Math.PI / 2;
       haloMesh.position.y = 0.012;
 
-      markerGroup.add(padMesh, legMesh, haloMesh);
+      markerGroup.add(padMesh, smdPadMesh, legMesh, haloMesh);
       markerGroup.visible = false;
       this.worldFxGroup.add(markerGroup);
       this.solderPinMarkers.push({
         group: markerGroup,
+        padMesh,
         padMat,
+        smdPadMesh,
+        smdPadMat,
         legMesh,
         legMat,
         haloMesh,
@@ -727,6 +790,44 @@ export class WorkbenchToolRig {
       this.hotAirConeMesh,
     );
 
+    // 9. FLUSH WIRE CUTTER (Tang Potong Kaki Komponen THT)
+    const cutterGroup = new THREE.Group();
+    const matTealGrip = trackMat(
+      new THREE.MeshStandardMaterial({ color: 0x14b8a6, roughness: 0.58, metalness: 0.08 }),
+    );
+    const pivotHead = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.036, 0.036, 0.036, 16)), matDarkSteel);
+    pivotHead.rotation.x = Math.PI / 2;
+    pivotHead.position.y = 0.2;
+
+    this.cutterJawLPivot = new THREE.Group();
+    this.cutterJawLPivot.position.set(0, 0.2, 0);
+    const bladeL = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(0.026, 0.21, 6)), matChrome);
+    bladeL.rotation.z = Math.PI - 0.16;
+    bladeL.position.set(-0.02, -0.1, 0);
+    const handleArmL = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.024, 0.022, 0.44, 12)), matTealGrip);
+    handleArmL.rotation.z = 0.22;
+    handleArmL.position.set(-0.065, 0.22, 0);
+    this.cutterJawLPivot.add(bladeL, handleArmL);
+    this.cutterJawLPivot.rotation.z = -0.1;
+
+    this.cutterJawRPivot = new THREE.Group();
+    this.cutterJawRPivot.position.set(0, 0.2, 0);
+    const bladeR = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(0.026, 0.21, 6)), matChrome);
+    bladeR.rotation.z = Math.PI + 0.16;
+    bladeR.position.set(0.02, -0.1, 0);
+    const handleArmR = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.024, 0.022, 0.44, 12)), matTealGrip);
+    handleArmR.rotation.z = -0.22;
+    handleArmR.position.set(0.065, 0.22, 0);
+    this.cutterJawRPivot.add(bladeR, handleArmR);
+    this.cutterJawRPivot.rotation.z = 0.1;
+
+    const springStrip = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.08, 0.012, 0.012)), matChrome);
+    springStrip.position.set(0, 0.36, 0);
+
+    cutterGroup.rotation.x = 0.32;
+    cutterGroup.rotation.z = -0.16;
+    cutterGroup.add(pivotHead, this.cutterJawLPivot, this.cutterJawRPivot, springStrip);
+
     this.toolGroups = {
       inspect: inspectGroup,
       screwdriver: screwGroup,
@@ -736,6 +837,7 @@ export class WorkbenchToolRig {
       hot_air: hotAirGroup,
       thermal: thermalGroup,
       thermal_cam: camGroup,
+      cutter: cutterGroup,
     };
 
     Object.values(this.toolGroups).forEach((g) => {
@@ -813,6 +915,7 @@ export class WorkbenchToolRig {
       hot_air: 0xfb923c,
       thermal: 0x22d3ee,
       thermal_cam: 0xf97316,
+      cutter: 0x14b8a6,
     };
     this.reticleMat.color.setHex(colors[tool]);
   }
@@ -922,12 +1025,30 @@ export class WorkbenchToolRig {
     worldPos: THREE.Vector3,
     moltenHeat: number,
     scale = 1.0,
+    mountKind: PartMountKind = 'wire',
   ): void {
     const slot = this.solderBeads[index];
     if (!slot) return;
     slot.mesh.visible = true;
     slot.mesh.position.copy(worldPos);
-    slot.mesh.scale.set(scale, scale * 0.72, scale);
+    if (mountKind === 'tht') {
+      if (slot.mesh.geometry !== this.thtVolcanoGeo) {
+        slot.mesh.geometry = this.thtVolcanoGeo;
+      }
+      const s = 0.85 + scale * 0.25;
+      slot.mesh.scale.set(s, s, s);
+    } else if (mountKind === 'smd') {
+      if (slot.mesh.geometry !== this.smdBridgeGeo) {
+        slot.mesh.geometry = this.smdBridgeGeo;
+      }
+      slot.mesh.position.y = worldPos.y + 0.018;
+      slot.mesh.scale.set(scale * 0.95, scale * 0.82, scale * 0.92);
+    } else {
+      if (slot.mesh.geometry !== this.wireBeadGeo) {
+        slot.mesh.geometry = this.wireBeadGeo;
+      }
+      slot.mesh.scale.set(scale, scale * 0.72, scale);
+    }
     slot.mat.emissive.setHex(0xff6600);
     slot.mat.emissiveIntensity = Math.max(0, moltenHeat) * 2.2;
     slot.mat.roughness = THREE.MathUtils.lerp(0.08, 0.35, Math.min(1, moltenHeat));
@@ -938,6 +1059,164 @@ export class WorkbenchToolRig {
       b.mesh.visible = false;
       b.mat.emissiveIntensity = 0;
     });
+  }
+
+  public saveCompletedJoints(key: string, pins: THREE.Vector3[], mountKind: PartMountKind): void {
+    const existing = this.completedJointEntries.get(key);
+    if (existing) {
+      for (const e of existing) {
+        this.completedJointsGroup.remove(e.group);
+        e.haloMat.dispose();
+      }
+      this.completedJointEntries.delete(key);
+    }
+
+    const solderMat = new THREE.MeshPhysicalMaterial({
+      color: 0xe2e8f0,
+      metalness: 0.96,
+      roughness: 0.07,
+      clearcoat: 0.85,
+    });
+    const padMat = new THREE.MeshStandardMaterial({
+      color: 0xd97745,
+      metalness: 0.88,
+      roughness: 0.22,
+      side: THREE.DoubleSide,
+    });
+    const legMat = new THREE.MeshStandardMaterial({
+      color: 0xe2e8f0,
+      metalness: 0.95,
+      roughness: 0.14,
+    });
+    this.completedJointMaterials.push(solderMat, padMat, legMat);
+
+    const list: Array<{
+      group: THREE.Group;
+      legMesh: THREE.Mesh;
+      haloMesh: THREE.Mesh;
+      haloMat: THREE.MeshBasicMaterial;
+      trimmed: boolean;
+    }> = [];
+
+    for (const pin of pins) {
+      const g = new THREE.Group();
+      g.position.copy(pin);
+
+      const haloMat = new THREE.MeshBasicMaterial({
+        color: 0x14b8a6,
+        transparent: true,
+        opacity: 0.85,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const haloMesh = new THREE.Mesh(this.haloGeo, haloMat);
+      haloMesh.rotation.x = -Math.PI / 2;
+      haloMesh.position.y = 0.014;
+      haloMesh.visible = false;
+
+      const legMesh = new THREE.Mesh(this.legGeo, legMat);
+
+      if (mountKind === 'tht') {
+        const padMesh = new THREE.Mesh(this.padGeo, padMat);
+        padMesh.rotation.x = -Math.PI / 2;
+        padMesh.position.y = 0.008;
+
+        const volcanoMesh = new THREE.Mesh(this.thtVolcanoGeo, solderMat);
+        volcanoMesh.scale.set(1.06, 1.06, 1.06);
+
+        // Tall uncut copper/tinned wire lead protruding cleanly above the volcano cone
+        legMesh.scale.set(0.95, 3.25, 0.95);
+        legMesh.position.set(0, 0.098, 0);
+        g.add(padMesh, volcanoMesh, legMesh, haloMesh);
+      } else if (mountKind === 'smd') {
+        const smdPadMesh = new THREE.Mesh(this.smdPadGeo, padMat);
+        smdPadMesh.position.set(0.012, 0.006, 0);
+
+        // Horizontal gull-wing SMD pin seated cleanly onto copper PCB pad
+        legMesh.rotation.z = Math.PI / 2;
+        legMesh.scale.set(0.85, 0.85, 0.85);
+        legMesh.position.set(-0.016, 0.02, 0);
+
+        const bridgeMesh = new THREE.Mesh(this.smdBridgeGeo, solderMat);
+        bridgeMesh.position.set(0.004, 0.018, 0);
+        g.add(smdPadMesh, legMesh, bridgeMesh, haloMesh);
+      } else {
+        const padMesh = new THREE.Mesh(this.padGeo, padMat);
+        padMesh.rotation.x = -Math.PI / 2;
+        padMesh.position.y = 0.008;
+
+        const beadMesh = new THREE.Mesh(this.wireBeadGeo, solderMat);
+        beadMesh.scale.set(1.02, 0.72, 1.02);
+
+        legMesh.scale.set(0.8, 0.65, 0.8);
+        legMesh.position.set(0, 0.02, 0);
+        g.add(padMesh, beadMesh, legMesh, haloMesh);
+      }
+
+      this.completedJointsGroup.add(g);
+      list.push({
+        group: g,
+        legMesh,
+        haloMesh,
+        haloMat,
+        trimmed: mountKind !== 'tht',
+      });
+    }
+
+    this.completedJointEntries.set(key, list);
+  }
+
+  public updateTrimPinVisuals(
+    key: string | null,
+    trimmedPins: boolean[],
+    activePinIdx: number,
+    elapsed: number,
+  ): void {
+    this.completedJointEntries.forEach((entries, entryKey) => {
+      const isTarget = key !== null && entryKey === key;
+      entries.forEach((entry, idx) => {
+        if (!isTarget || trimmedPins[idx]) {
+          entry.haloMesh.visible = false;
+          return;
+        }
+        entry.haloMesh.visible = true;
+        if (idx === activePinIdx) {
+          entry.haloMat.color.setHex(0xf59e0b);
+          const s = 1.08 + Math.sin(elapsed * 9) * 0.16;
+          entry.haloMesh.scale.set(s, s, 1);
+          entry.haloMat.opacity = 0.95;
+        } else {
+          entry.haloMat.color.setHex(0x14b8a6);
+          const s = 0.96 + Math.sin(elapsed * 5 + idx) * 0.08;
+          entry.haloMesh.scale.set(s, s, 1);
+          entry.haloMat.opacity = 0.82;
+        }
+      });
+    });
+  }
+
+  public trimCompletedPin(key: string, pinIndex: number): boolean {
+    const entries = this.completedJointEntries.get(key);
+    const entry = entries?.[pinIndex];
+    if (!entry) return false;
+    // Cut the tall protruding wire lead down to a neat ~1.5 mm stub right above the volcano cone tip
+    entry.legMesh.scale.set(0.95, 0.28, 0.95);
+    entry.legMesh.position.set(0, 0.068, 0);
+    entry.haloMesh.visible = false;
+    entry.trimmed = true;
+    return true;
+  }
+
+  public clearCompletedJoints(): void {
+    this.completedJointEntries.forEach((entries) => {
+      for (const e of entries) {
+        this.completedJointsGroup.remove(e.group);
+        e.haloMat.dispose();
+      }
+    });
+    this.completedJointEntries.clear();
+    this.completedJointMaterials.forEach((m) => m.dispose());
+    this.completedJointMaterials = [];
   }
 
   public setScriptedTool(worldPos: THREE.Vector3, opts: ScriptedToolOptions = {}): void {
@@ -964,6 +1243,7 @@ export class WorkbenchToolRig {
     pinDone: boolean[] = [],
     activePinIdx = -1,
     elapsed = 0,
+    mountKind: PartMountKind = 'wire',
   ): void {
     if (!pins || pins.length === 0) {
       for (const m of this.solderPinMarkers) {
@@ -981,6 +1261,26 @@ export class WorkbenchToolRig {
       m.group.visible = true;
       m.group.position.copy(pins[i]);
 
+      if (mountKind === 'tht') {
+        m.padMesh.visible = true;
+        m.smdPadMesh.visible = false;
+        m.legMesh.rotation.set(0, 0, 0);
+        m.legMesh.scale.set(0.95, 3.25, 0.95);
+        m.legMesh.position.set(0, 0.098, 0);
+      } else if (mountKind === 'smd') {
+        m.padMesh.visible = false;
+        m.smdPadMesh.visible = true;
+        m.legMesh.rotation.set(0, 0, Math.PI / 2);
+        m.legMesh.scale.set(0.85, 0.85, 0.85);
+        m.legMesh.position.set(-0.016, 0.02, 0);
+      } else {
+        m.padMesh.visible = true;
+        m.smdPadMesh.visible = false;
+        m.legMesh.rotation.set(0, 0, 0);
+        m.legMesh.scale.set(1, 1, 1);
+        m.legMesh.position.set(0, 0.032, 0);
+      }
+
       const temp = pinTempsC[i] ?? 26;
       const done = Boolean(pinDone[i]);
       const isActive = i === activePinIdx;
@@ -990,6 +1290,8 @@ export class WorkbenchToolRig {
       m.legMat.emissiveIntensity = done ? 0.15 : heat01 * 1.45;
       m.padMat.emissive.setHex(temp > 385 ? 0xff1e00 : 0xff5500);
       m.padMat.emissiveIntensity = done ? 0 : heat01 * 0.75;
+      m.smdPadMat.emissive.setHex(temp > 385 ? 0xff1e00 : 0xff5500);
+      m.smdPadMat.emissiveIntensity = done ? 0 : heat01 * 0.75;
 
       if (done) {
         m.haloMat.color.setHex(0x10b981);
@@ -1090,7 +1392,7 @@ export class WorkbenchToolRig {
   }
 
   public triggerAction(
-    kind: 'spin' | 'probe' | 'solder' | 'brush' | 'pry' | 'discharge' | 'spark_fail' | 'scan',
+    kind: 'spin' | 'probe' | 'solder' | 'brush' | 'pry' | 'discharge' | 'spark_fail' | 'scan' | 'snip',
     point: THREE.Vector3,
   ): void {
     this.targetPos.copy(point);
@@ -1105,7 +1407,7 @@ export class WorkbenchToolRig {
     }
 
     this.actionKind = kind;
-    this.actionDuration = kind === 'solder' || kind === 'spin' ? 0.48 : 0.36;
+    this.actionDuration = kind === 'solder' || kind === 'spin' ? 0.48 : kind === 'snip' ? 0.32 : 0.36;
 
     if (kind === 'solder') {
       this.actionLight.color.setHex(0xff6b1a);
@@ -1119,6 +1421,9 @@ export class WorkbenchToolRig {
     } else if (kind === 'scan') {
       this.actionLight.color.setHex(0xf97316);
       this.flashIntensity = 1.25;
+    } else if (kind === 'snip') {
+      this.actionLight.color.setHex(0x2dd4bf);
+      this.flashIntensity = 1.65;
     } else {
       this.flashIntensity = 0;
     }
@@ -1350,6 +1655,11 @@ export class WorkbenchToolRig {
       } else if (this.actionKind === 'scan') {
         activeGroup.position.y = Math.sin(p * Math.PI) * 0.05;
         activeGroup.rotation.x = 0.55 + Math.sin(p * Math.PI) * 0.14;
+      } else if (this.actionKind === 'snip') {
+        const snap = Math.sin(p * Math.PI);
+        activeGroup.position.y = -snap * 0.045;
+        this.cutterJawLPivot.rotation.z = -0.1 + snap * 0.14;
+        this.cutterJawRPivot.rotation.z = 0.1 - snap * 0.14;
       }
 
       if (this.actionTimer >= this.actionDuration) {
@@ -1359,6 +1669,10 @@ export class WorkbenchToolRig {
         if (this.activeTool === 'screwdriver') activeGroup.rotation.y = 0;
         if (this.activeTool === 'inspect') activeGroup.rotation.z = -0.22;
         if (this.activeTool === 'thermal_cam') activeGroup.rotation.x = 0.55;
+        if (this.activeTool === 'cutter') {
+          this.cutterJawLPivot.rotation.z = -0.1;
+          this.cutterJawRPivot.rotation.z = 0.1;
+        }
       }
     }
 
@@ -1367,6 +1681,7 @@ export class WorkbenchToolRig {
   }
 
   public dispose(): void {
+    this.clearCompletedJoints();
     this.geometries.forEach((g) => g.dispose());
     this.materials.forEach((m) => m.dispose());
     this.textures.forEach((t) => t.dispose());

@@ -83,6 +83,13 @@ const TOOL_INFO_BY_LANG: Record<AppLanguage, LocalizedToolItem[]> = {
       shortName: 'Hot Air',
       desc: 'Penyejat haba SMD boleh laras suhu (100–480°C) & angin (10–100%) untuk rework IC, port cas & pelekat skrin.',
     },
+    {
+      id: 'cutter',
+      key: '9',
+      name: 'Pemotong Kaki (Flush Cutter)',
+      shortName: 'Pemotong',
+      desc: 'Potong lebihan kaki komponen THT (1.0–2.0 mm) tepat di atas timah gunung selepas siap dipateri.',
+    },
   ],
   id: [
     {
@@ -141,6 +148,13 @@ const TOOL_INFO_BY_LANG: Record<AppLanguage, LocalizedToolItem[]> = {
       shortName: 'Hot Air',
       desc: 'Blower udara panas SMD pengatur suhu (100–480°C) & angin (10–100%) untuk lepas/pasang IC, port & lem layar.',
     },
+    {
+      id: 'cutter',
+      key: '9',
+      name: 'Tang Potong Kaki (Flush Cutter)',
+      shortName: 'Cutter',
+      desc: 'Potong sisa kaki panjang komponen THT (1.0–2.0 mm) tepat di atas timah gunung setelah selesai disolder.',
+    },
   ],
   en: [
     {
@@ -198,6 +212,13 @@ const TOOL_INFO_BY_LANG: Record<AppLanguage, LocalizedToolItem[]> = {
       name: 'Hot Air Blower (858D)',
       shortName: 'Hot Air',
       desc: 'Adjustable SMD hot air gun (100–480°C) & airflow (10–100%) for IC rework, charging ports & screen adhesive.',
+    },
+    {
+      id: 'cutter',
+      key: '9',
+      name: 'Flush Wire Cutter',
+      shortName: 'Cutter',
+      desc: 'Trim long THT component leads (1.0–2.0 mm) cleanly above each volcano solder fillet after soldering.',
     },
   ],
 };
@@ -588,6 +609,7 @@ export interface UiTextDictionary {
   difficultyModal: {
     title: string;
     subtitle: string;
+    randomBadge: string;
     activeLabel: string;
     maxMistakesLabel: string;
     targetHighlightLabel: string;
@@ -802,6 +824,9 @@ export interface UiTextDictionary {
     needCleanBeforePaste: string;
     replacedPart: (partName: string) => string;
     reflowedPart: (partName: string) => string;
+    trimmedSuccess: (partName: string, lengthMm: number) => string;
+    trimTooShort: (lengthMm: number) => string;
+    trimTooLong: (lengthMm: number) => string;
     powerTestBlocked: string;
     powerTestSuccess: string;
     hintSubtle: (stepNum: number, focus: string, tool: string, modeNote: string) => string;
@@ -940,16 +965,17 @@ export const UI_TEXT: Record<AppLanguage, UiTextDictionary> = {
       closeBtn: 'Simpan & Tutup',
     },
     difficultyModal: {
-      title: 'Pilih Tahap Kesukaran',
-      subtitle: 'Tentukan toleransi kesilapan K3, kerumitan diagnosis, & bantuan sorotan komponen.',
-      activeLabel: 'Aktif',
+      title: 'Tahap Kesukaran Rawak',
+      subtitle: 'Setiap kes pelanggan & sesi baharu menentukan tahap kesukaran secara rawak (Mudah / Normal / Sukar).',
+      randomBadge: 'Mod Rawak Aktif',
+      activeLabel: 'Sedang Aktif',
       maxMistakesLabel: 'Had Kesilapan',
       targetHighlightLabel: 'Sorotan Sasaran',
       targetHighlightOn: 'Biru Berpandu',
       targetHighlightOff: 'Dimatikan (Manual)',
       diagnosisLabel: 'Diagnosis:',
       safetyLabel: 'K3 & Had:',
-      useModeBtn: 'Guna Mod Ini',
+      useModeBtn: 'Tutup',
     },
     guideModal: {
       badge: 'Ensiklopedia Bengkel Real-Life',
@@ -1162,6 +1188,7 @@ export const UI_TEXT: Record<AppLanguage, UiTextDictionary> = {
         hot_air: 'Hot Air Blower',
         thermal: 'Berus IPA / Pes Termal',
         thermal_cam: 'Kamera Termal IR',
+        cutter: 'Pemotong Kaki (Cutter)',
       },
       toolPickedFromRack: (name) => `Alat servis diambil dari rak: ${name}`,
       readyMessage: 'Meja kerja 3D sedia. Ikut langkah pembaikan di panel kiri atas.',
@@ -1190,6 +1217,9 @@ export const UI_TEXT: Record<AppLanguage, UiTextDictionary> = {
       needCleanBeforePaste: 'Bersihkan sisa pes lama / habuk pada die dahulu sebelum menyapu pes baharu!',
       replacedPart: (p) => `${p} diganti baharu dengan pateri berkilat & kukuh!`,
       reflowedPart: (p) => `Pateri semula (reflow) kaki ${p} selesai — sambungan kukuh & berkilat!`,
+      trimmedSuccess: (p, mm) => `Semua kaki panjang ${p} dipotong kemas pada ${mm.toFixed(1)} mm di atas timah gunung!`,
+      trimTooShort: (mm) => `Panjang ${mm.toFixed(1)} mm terlalu pendek — risiko meretakkan timah gunung! Laraskan ke 1.0–2.0 mm.`,
+      trimTooLong: (mm) => `Panjang ${mm.toFixed(1)} mm masih terlalu panjang — risiko pintasan casing! Laraskan ke 1.0–2.0 mm.`,
       powerTestBlocked: 'Selesaikan semua langkah pemasangan semula sebelum menekan Uji Nyala!',
       powerTestSuccess: 'Ujian kuasa berjaya! Peranti kembali normal sepenuhnya.',
       hintSubtle: (num, focus, tool, modeNote) =>
@@ -1328,16 +1358,17 @@ export const UI_TEXT: Record<AppLanguage, UiTextDictionary> = {
       closeBtn: 'Simpan & Tutup',
     },
     difficultyModal: {
-      title: 'Pilih Tingkat Kesulitan',
-      subtitle: 'Sesuaikan toleransi kesalahan K3, kompleksitas diagnosa, dan bantuan sorotan komponen.',
-      activeLabel: 'Aktif',
+      title: 'Tingkat Kesulitan Acak',
+      subtitle: 'Setiap order pelanggan & sesi servis menentukan tingkat kesulitan secara acak (Mudah / Normal / Sulit).',
+      randomBadge: 'Mode Acak Aktif',
+      activeLabel: 'Sedang Aktif',
       maxMistakesLabel: 'Batas Kesalahan',
       targetHighlightLabel: 'Sorotan Target',
       targetHighlightOn: 'Biru Terpandu',
       targetHighlightOff: 'Dimatikan (Manual)',
       diagnosisLabel: 'Diagnosa:',
       safetyLabel: 'K3 & Batas:',
-      useModeBtn: 'Gunakan Mode Ini',
+      useModeBtn: 'Tutup',
     },
     guideModal: {
       badge: 'Ensiklopedia Bengkel Real-Life',
@@ -1550,6 +1581,7 @@ export const UI_TEXT: Record<AppLanguage, UiTextDictionary> = {
         hot_air: 'Hot Air Blower',
         thermal: 'Kuas IPA / Pasta Termal',
         thermal_cam: 'Kamera Termal IR',
+        cutter: 'Tang Potong Kaki (Cutter)',
       },
       toolPickedFromRack: (name) => `Alat servis diambil dari rak: ${name}`,
       readyMessage: 'Meja kerja 3D siap. Ikuti langkah perbaikan di panel kiri atas.',
@@ -1578,6 +1610,9 @@ export const UI_TEXT: Record<AppLanguage, UiTextDictionary> = {
       needCleanBeforePaste: 'Bersihkan kerak pasta lama / debu pada die dulu sebelum mengoles pasta baru!',
       replacedPart: (p) => `${p} diganti baru dengan solderan mengilap & kokoh!`,
       reflowedPart: (p) => `Solder ulang (reflow) kaki ${p} selesai — sambungan solid & mengilap!`,
+      trimmedSuccess: (p, mm) => `Semua kaki panjang ${p} dipotong rapi pada ${mm.toFixed(1)} mm di atas timah gunung!`,
+      trimTooShort: (mm) => `Panjang potong ${mm.toFixed(1)} mm terlalu pendek — berisiko meretakkan timah gunung! Atur ke 1.0–2.0 mm.`,
+      trimTooLong: (mm) => `Panjang potong ${mm.toFixed(1)} mm masih terlalu panjang — berisiko short ke casing! Atur ke 1.0–2.0 mm.`,
       powerTestBlocked: 'Selesaikan semua langkah pemasangan kembali sebelum menekan Uji Nyala!',
       powerTestSuccess: 'Uji nyala berhasil! Perangkat kembali beroperasi normal.',
       hintSubtle: (num, focus, tool, modeNote) =>
@@ -1716,16 +1751,17 @@ export const UI_TEXT: Record<AppLanguage, UiTextDictionary> = {
       closeBtn: 'Save & Close',
     },
     difficultyModal: {
-      title: 'Select Repair Difficulty',
-      subtitle: 'Choose safety tolerance, multi-fault complexity, and blue target highlight assistance.',
-      activeLabel: 'Active',
+      title: 'Random Repair Difficulty',
+      subtitle: 'Every customer order & repair session rolls a random difficulty tier (Easy / Normal / Hard).',
+      randomBadge: 'Random Mode Active',
+      activeLabel: 'Active Roll',
       maxMistakesLabel: 'Mistake Limit',
       targetHighlightLabel: 'Target Highlights',
       targetHighlightOn: 'Guided Blue Glow',
       targetHighlightOff: 'Disabled (Manual)',
       diagnosisLabel: 'Diagnosis:',
       safetyLabel: 'Safety & Limit:',
-      useModeBtn: 'Use This Mode',
+      useModeBtn: 'Close',
     },
     guideModal: {
       badge: 'Real-Life Workshop Reference',
@@ -1938,6 +1974,7 @@ export const UI_TEXT: Record<AppLanguage, UiTextDictionary> = {
         hot_air: 'Hot Air Blower',
         thermal: 'IPA Brush / Paste',
         thermal_cam: 'IR Thermal Camera',
+        cutter: 'Flush Wire Cutter',
       },
       toolPickedFromRack: (name) => `Picked service tool from rack: ${name}`,
       readyMessage: '3D workbench ready. Follow the active procedure on the top-left panel.',
@@ -1966,6 +2003,9 @@ export const UI_TEXT: Record<AppLanguage, UiTextDictionary> = {
       needCleanBeforePaste: 'Clean old crusty paste / dust off the die first before applying fresh paste!',
       replacedPart: (p) => `${p} replaced with clean, shiny solder joints!`,
       reflowedPart: (p) => `Reflowed ${p} pins — solid shiny fillets restored!`,
+      trimmedSuccess: (p, mm) => `All protruding ${p} leads trimmed cleanly to ${mm.toFixed(1)} mm above the volcano fillets!`,
+      trimTooShort: (mm) => `${mm.toFixed(1)} mm cut is too flush — risks cracking the solder volcano! Set to 1.0–2.0 mm.`,
+      trimTooLong: (mm) => `${mm.toFixed(1)} mm lead is still too long — clearance hazard! Set to 1.0–2.0 mm.`,
       powerTestBlocked: 'Complete all reassembly steps before running Power Test!',
       powerTestSuccess: 'Power test passed! Device is fully restored.',
       hintSubtle: (num, focus, tool, modeNote) =>

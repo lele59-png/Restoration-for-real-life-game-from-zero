@@ -679,6 +679,11 @@ const DEVICE_OVERLAYS_MS: Record<DeviceId, DeviceCaseOverlay> = {
         instruction: 'Pilih Solder & Fluks (5) lalu klik Fius Kaca F1 dan Elco Sekunder untuk menggantikan kedua-duanya.',
         realLifeTip: 'PENTING: Padankan jalur putih bertanda negatif (-) pada elco baharu dengan tanda arsiran (-) di PCB!',
       },
+      psu_step_trim_caps: {
+        title: 'Potong Kaki Elco THT (1.0–2.0 mm)',
+        instruction: 'Pilih Pemotong Kaki (9), laraskan panjang potong ke 1.0–2.0 mm di panel kanan, lalu klik kaki Elco yang panjang di atas timah gunung!',
+        realLifeTip: 'Potong lebihan kaki 1–2 mm di atas puncak timah gunung supaya tidak merosakkan sambungan pateri atau menyentuh casing.',
+      },
       psu_step_7: {
         title: 'Pasang Semula Tutup Keluli & Kipas 120mm',
         instruction: 'Pilih Inspeksi (1) dan klik Casing Keluli PSU untuk menutup rapat badan PSU.',
@@ -1076,6 +1081,11 @@ const DEVICE_OVERLAYS_MS: Record<DeviceId, DeviceCaseOverlay> = {
         instruction: 'Pilih Solder & Fluks (5) lalu klik Bank MOSFET untuk membuang MOSFET pintas dan memateri IRFZ44N baharu.',
         realLifeTip: 'Pastikan pelapik penebat mika atau pad silikon antara belakang MOSFET dan aluminium dipasang semula.',
       },
+      inv_step_trim_mosfet: {
+        title: 'Potong Kaki MOSFET TO-220 (1.0–2.0 mm)',
+        instruction: 'Pilih Pemotong Kaki (9), laraskan panjang potong ke 1.0–2.0 mm, lalu potong kaki MOSFET yang panjang di atas timah gunung.',
+        realLifeTip: 'Kaki komponen kuasa yang dibiarkan terlalu panjang boleh menyentuh heatsink atau casis dan menyebabkan pintasan 12V!',
+      },
       inv_step_8: {
         title: 'Pasang Semula Casing Aluminium',
         instruction: 'Pilih Inspeksi (1) dan klik Casing Aluminium untuk menutup semula badan inverter.',
@@ -1171,10 +1181,20 @@ const DEVICE_OVERLAYS_MS: Record<DeviceId, DeviceCaseOverlay> = {
         instruction: 'Pilih Solder & Fluks (5) lalu klik Elco Output untuk membuang elco kembung dan memateri elco Low-ESR baharu.',
         realLifeTip: 'Perhatikan jalur putih (-) pada badan elco supaya kekutuban tidak terbalik.',
       },
+      adp_step_trim_caps: {
+        title: 'Potong Kaki Elco Output (1.0–2.0 mm)',
+        instruction: 'Pilih Pemotong Kaki (9), set ke 1.0–2.0 mm, lalu potong kaki Elco Output yang panjang di atas timah gunung.',
+        realLifeTip: 'Pastikan serpihan dawai kaki komponen tidak terjatuh ke ruang litar primer.',
+      },
       adp_step_7: {
         title: 'Ganti Diod Penerus Schottky Baharu',
         instruction: 'Pilih Solder & Fluks (5) lalu klik Diod Penerus Berkembar untuk menggantikannya dengan komponen baharu.',
         realLifeTip: 'Sapukan sedikit pes termal pada belakang diod jika dipasang pada heatsink aluminium.',
+      },
+      adp_step_trim_rect: {
+        title: 'Potong Kaki Diod Schottky (1.0–2.0 mm)',
+        instruction: 'Pilih Pemotong Kaki (9), laraskan ke 1.0–2.0 mm, lalu potong kaki Diod Schottky di atas timah gunung.',
+        realLifeTip: 'Tinggalkan ~1.5 mm di atas timah gunung supaya sambungan THT kekal kukuh.',
       },
       adp_step_8: {
         title: 'Pasang Semula Casing Penyesuai',
@@ -1798,6 +1818,11 @@ const DEVICE_OVERLAYS_EN: Record<DeviceId, DeviceCaseOverlay> = {
         instruction: 'Select Solder & Flux (5) and click both Glass Fuse F1 and Secondary Elcos to install fresh parts.',
         realLifeTip: 'CRITICAL: Match the white negative (-) stripe on new caps to the shaded (-) silkscreen on the PCB!',
       },
+      psu_step_trim_caps: {
+        title: 'Trim THT Elco Leads (1.0–2.0 mm)',
+        instruction: 'Select Flush Cutter (9), set cut length to 1.0–2.0 mm in the right panel, and click each tall Elco lead above its volcano fillet!',
+        realLifeTip: 'Leave 1–2 mm above the solder cone peak so the fillet stays uncracked while clearing the steel lid safely.',
+      },
       psu_step_7: {
         title: 'Reinstall Steel Enclosure & 120mm Fan',
         instruction: 'Select Inspect (1) and click the PSU Steel Cover to close the power supply chassis.',
@@ -2195,6 +2220,11 @@ const DEVICE_OVERLAYS_EN: Record<DeviceId, DeviceCaseOverlay> = {
         instruction: 'Select Solder & Flux (5) and click the MOSFET Bank to desolder shorted FETs and solder new IRFZ44Ns.',
         realLifeTip: 'Reinstall mica/silicone thermal pads between MOSFET tabs and the aluminum heatsink.',
       },
+      inv_step_trim_mosfet: {
+        title: 'Trim TO-220 MOSFET Leads (1.0–2.0 mm)',
+        instruction: 'Select Flush Cutter (9), adjust cut length to 1.0–2.0 mm, and snip each protruding MOSFET leg above its solder volcano.',
+        realLifeTip: 'Uncut TO-220 legs can short against the aluminum enclosure and blow the 30A fuse instantly!',
+      },
       inv_step_8: {
         title: 'Reinstall Aluminum Heatsink Cover',
         instruction: 'Select Inspect (1) and click the Top Cover to close the inverter chassis.',
@@ -2290,10 +2320,20 @@ const DEVICE_OVERLAYS_EN: Record<DeviceId, DeviceCaseOverlay> = {
         instruction: 'Select Solder & Flux (5) and click the Output Elco Caps to swap in fresh low-ESR capacitors.',
         realLifeTip: 'Match the white negative (-) stripe carefully so polarity is never reversed.',
       },
+      adp_step_trim_caps: {
+        title: 'Trim Output Elco Leads (1.0–2.0 mm)',
+        instruction: 'Select Flush Cutter (9), set cut length to 1.0–2.0 mm, and trim the tall Elco leads above each volcano solder joint.',
+        realLifeTip: 'Keep clipped wire offcuts out of the high-voltage isolation slot.',
+      },
       adp_step_7: {
         title: 'Replace Shorted Dual Schottky Rectifier',
         instruction: 'Select Solder & Flux (5) and click the Dual Schottky Rectifier to install a new diode package.',
         realLifeTip: 'Apply a dab of thermal paste if the rectifier bolts to an aluminum heatsink tab.',
+      },
+      adp_step_trim_rect: {
+        title: 'Trim Schottky Diode Leads (1.0–2.0 mm)',
+        instruction: 'Select Flush Cutter (9), adjust cut length to 1.0–2.0 mm, and trim the protruding rectifier leads cleanly.',
+        realLifeTip: 'Leave ~1.5 mm above the volcano meniscus to preserve mechanical joint strength.',
       },
       adp_step_8: {
         title: 'Reinstall Adapter Top Shell',

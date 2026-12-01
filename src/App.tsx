@@ -14,7 +14,7 @@ import { VisualInspectionModal } from './components/VisualInspectionModal';
 import { WorkbenchHud } from './components/WorkbenchHud';
 import { WorkshopWalkthroughView } from './components/WorkshopWalkthroughView';
 import { Zer0SplashScreen } from './components/Zer0SplashScreen';
-import { generateRandomCustomerOrder } from './data/customers';
+import { generateRandomCustomerOrder, pickRandomDifficulty } from './data/customers';
 import { getDefaultPhoneModelForDevice, getPhoneModelSpec } from './data/phoneModels';
 import {
   computeServicePayout,
@@ -50,6 +50,7 @@ import {
   DevicePowerState,
   DeviceTechnicianNotebook,
   HotAirSettings,
+  LeadTrimState,
   MultimeterMode,
   MultimeterProbeState,
   PartSpec,
@@ -78,7 +79,6 @@ import {
 const SETTINGS_STORAGE_KEY = 'bengkel_elektronika_settings_v1';
 const CAREER_STORAGE_KEY = 'bengkel_elektronika_career_v1';
 const NOTES_STORAGE_KEY = 'rfz_technician_notes_v1';
-const DIFFICULTY_STORAGE_KEY = 'rfz_difficulty_v1';
 const JOURNAL_STORAGE_KEY = 'rfz_repair_journal_v1';
 const INVENTORY_STORAGE_KEY = 'rfz_spare_parts_inventory_v1';
 const MAX_JOURNAL_SESSIONS = 15;
@@ -254,16 +254,6 @@ function persistJournalSessions(sessions: RepairJournalSession[]): void {
   }
 }
 
-function loadDifficulty(): RepairDifficulty {
-  try {
-    const raw = localStorage.getItem(DIFFICULTY_STORAGE_KEY);
-    if (raw === 'easy' || raw === 'normal' || raw === 'hard') return raw;
-    return 'normal';
-  } catch {
-    return 'normal';
-  }
-}
-
 function createEmptyNotebook(): DeviceTechnicianNotebook {
   return {
     faultyParts: [],
@@ -383,10 +373,7 @@ export default function App() {
   const [activeDeviceId, setActiveDeviceId] = useState<DeviceId>('smartphone_android');
   const [activePhoneModelId, setActivePhoneModelId] = useState<PhoneModelId | undefined>('redmi_note_11');
   const [activePhoneFault, setActivePhoneFault] = useState<PhoneFaultType | undefined>('swollen_battery');
-  const [difficulty, setDifficulty] = useState<RepairDifficulty>(() => loadDifficulty());
-  const [pendingDeviceId, setPendingDeviceId] = useState<DeviceId | null>(null);
-  const [pendingPhoneModelId, setPendingPhoneModelId] = useState<PhoneModelId | undefined>(undefined);
-  const [pendingPhoneFault, setPendingPhoneFault] = useState<PhoneFaultType | undefined>(undefined);
+  const [difficulty, setDifficulty] = useState<RepairDifficulty>(() => pickRandomDifficulty());
   const [settings, setSettings] = useState<RepairSettings>(() => loadSettings());
   const [career, setCareer] = useState<CareerProgress>(() => loadCareer());
   const [notebooks, setNotebooks] = useState<Partial<Record<DeviceId, DeviceTechnicianNotebook>>>(() =>
@@ -439,6 +426,7 @@ export default function App() {
   const [cabinetOpen, setCabinetOpen] = useState(false);
   const [actionProgress, setActionProgress] = useState<ActionProgressState | null>(null);
   const [solderThermalState, setSolderThermalState] = useState<SolderThermalState | null>(null);
+  const [leadTrimState, setLeadTrimState] = useState<LeadTrimState | null>(null);
   const [scrubState, setScrubState] = useState<ScrubCleanState | null>(null);
   const [powerTestProgress, setPowerTestProgress] = useState<PowerTestProgressState | null>(null);
   const [visualInspectionTarget, setVisualInspectionTarget] = useState<{
@@ -807,6 +795,7 @@ export default function App() {
       onCabinetPromptChange: (prompt) => setCabinetPrompt(prompt),
       onCabinetOpenChange: (isOpen) => setCabinetOpen(isOpen),
       onSolderThermalState: (state) => setSolderThermalState(state),
+      onLeadTrimState: (state) => setLeadTrimState(state),
       onScrubState: (state) => setScrubState(state),
       onPowerTestProgress: (state) => setPowerTestProgress(state),
       onFeedbackToast: (tone, msg) => showToast(tone, msg),
@@ -1215,6 +1204,7 @@ export default function App() {
       setCabinetPrompt(null);
       setActionProgress(null);
       setSolderThermalState(null);
+      setLeadTrimState(null);
       setScrubState(null);
       setPowerTestProgress(null);
       setShortageNotice(null);
@@ -1237,14 +1227,27 @@ export default function App() {
 
   const handleRequestDeviceService = useCallback(
     (id: DeviceId, phoneModelId?: PhoneModelId, phoneFault?: PhoneFaultType) => {
+      const rolledDifficulty = pickRandomDifficulty();
+      const langCur = settingsRef.current.language;
+      const rolledProfile = getDifficultyProfiles(langCur)[rolledDifficulty];
       setActiveCustomerOrder(null);
       setManualCatalogOpen(false);
-      setPendingDeviceId(id);
-      setPendingPhoneModelId(phoneModelId ?? getDefaultPhoneModelForDevice(id));
-      setPendingPhoneFault(phoneFault);
-      setDifficultyOpen(true);
+      setDifficulty(rolledDifficulty);
+      setVisualInspectionTarget({
+        deviceId: id,
+        difficulty: rolledDifficulty,
+        phoneModelId: phoneModelId ?? getDefaultPhoneModelForDevice(id),
+        phoneFault,
+      });
+      const rollMsg =
+        langCur === 'en'
+          ? `Random Difficulty Rolled: ${rolledProfile.name}`
+          : langCur === 'id'
+            ? `Tingkat Kesulitan Acak: ${rolledProfile.name}`
+            : `Tahap Kesukaran Rawak: ${rolledProfile.name}`;
+      showToast('info', rollMsg);
     },
-    [],
+    [showToast],
   );
 
   const handleAcceptCustomerOrder = useCallback((order: CustomerOrder) => {
@@ -1317,39 +1320,6 @@ export default function App() {
     },
     [pendingCustomerPayout, showToast, updateInventory],
   );
-
-  const handleDifficultyChange = useCallback(
-    (next: RepairDifficulty) => {
-      setDifficulty(next);
-      try {
-        localStorage.setItem(DIFFICULTY_STORAGE_KEY, next);
-      } catch {
-        // ignore storage quota
-      }
-      if (inWorkbench && !pendingDeviceId) {
-        startDeviceRepair(activeDeviceId, next, activePhoneModelId, activePhoneFault);
-      }
-    },
-    [activeDeviceId, activePhoneFault, activePhoneModelId, inWorkbench, pendingDeviceId, startDeviceRepair],
-  );
-
-  const handleConfirmDifficultyStart = useCallback(() => {
-    setDifficultyOpen(false);
-    if (pendingDeviceId) {
-      const targetId = pendingDeviceId;
-      const targetModelId = pendingPhoneModelId;
-      const targetFault = pendingPhoneFault;
-      setPendingDeviceId(null);
-      setPendingPhoneModelId(undefined);
-      setPendingPhoneFault(undefined);
-      setVisualInspectionTarget({
-        deviceId: targetId,
-        difficulty,
-        phoneModelId: targetModelId,
-        phoneFault: targetFault,
-      });
-    }
-  }, [difficulty, pendingDeviceId, pendingPhoneFault, pendingPhoneModelId]);
 
   const handleCompleteVisualInspection = useCallback(
     (summaryLines: string[]) => {
@@ -1469,8 +1439,12 @@ export default function App() {
   }, []);
 
   const handleRestartDevice = useCallback(() => {
-    startDeviceRepair(activeDeviceId, difficulty, activePhoneModelId, activePhoneFault);
-  }, [activeDeviceId, activePhoneFault, activePhoneModelId, difficulty, startDeviceRepair]);
+    const nextDifficulty = activeCustomerOrder
+      ? activeCustomerOrder.difficulty
+      : pickRandomDifficulty();
+    setDifficulty(nextDifficulty);
+    startDeviceRepair(activeDeviceId, nextDifficulty, activePhoneModelId, activePhoneFault);
+  }, [activeCustomerOrder, activeDeviceId, activePhoneFault, activePhoneModelId, startDeviceRepair]);
 
   const handleOpenInventory = useCallback(
     (
@@ -1797,9 +1771,6 @@ export default function App() {
     }
     if (difficultyOpen) {
       setDifficultyOpen(false);
-      setPendingDeviceId(null);
-      setPendingPhoneModelId(undefined);
-      setPendingPhoneFault(undefined);
       return true;
     }
     if (visualInspectionTarget) {
@@ -1851,6 +1822,7 @@ export default function App() {
     setCabinetOpen(false);
     setActionProgress(null);
     setSolderThermalState(null);
+    setLeadTrimState(null);
     setScrubState(null);
     setShortageNotice(null);
     setLastPayout(null);
@@ -1989,6 +1961,7 @@ export default function App() {
           onOpenManualCatalog={() => setManualCatalogOpen(true)}
           onEnterWorkbench={() => {
             if (activeCustomerOrder) {
+              setDifficulty(activeCustomerOrder.difficulty);
               setVisualInspectionTarget({
                 deviceId: activeCustomerOrder.deviceId,
                 difficulty: activeCustomerOrder.difficulty,
@@ -1998,21 +1971,18 @@ export default function App() {
                 complaint: activeCustomerOrder.complaint,
               });
             } else {
+              const rolled = pickRandomDifficulty();
+              setDifficulty(rolled);
               setVisualInspectionTarget({
                 deviceId: activeDeviceId,
-                difficulty,
+                difficulty: rolled,
                 phoneModelId: activePhoneModelId,
                 phoneFault: activePhoneFault,
               });
             }
           }}
           onOpenCustomerCounter={(order) => setCounterModalOrder(order)}
-          onOpenDifficulty={() => {
-            setPendingDeviceId(null);
-            setPendingPhoneModelId(undefined);
-            setPendingPhoneFault(undefined);
-            setDifficultyOpen(true);
-          }}
+          onOpenDifficulty={() => setDifficultyOpen(true)}
           onOpenJournal={(deviceId) => handleOpenJournal(deviceId)}
           onOpenInventory={(section) => handleOpenInventory(null, null, section ?? 'all')}
           onOpenMaintenance={() => handleOpenMaintenance()}
@@ -2032,10 +2002,7 @@ export default function App() {
           inventory={inventory}
           onSelectDevice={handleRequestDeviceService}
           onChangeLanguage={(language) => handleSettingsChange({ ...settings, language })}
-          onOpenDifficulty={() => {
-            setPendingDeviceId(null);
-            setDifficultyOpen(true);
-          }}
+          onOpenDifficulty={() => setDifficultyOpen(true)}
           onOpenJournal={(deviceId) => handleOpenJournal(deviceId)}
           onOpenInventory={(deviceId) => handleOpenInventory(deviceId ?? null, null)}
           onOpenSettings={() => setSettingsOpen(true)}
@@ -2099,6 +2066,7 @@ export default function App() {
           cabinetOpen={cabinetOpen}
           actionProgress={actionProgress}
           solderThermalState={solderThermalState}
+          leadTrimState={leadTrimState}
           scrubState={scrubState}
           phoneFault={activePhoneFault}
           powerTestProgress={powerTestProgress}
@@ -2129,16 +2097,15 @@ export default function App() {
           onAdvancePowerTest={() => engineRef.current?.advancePowerTestStep()}
           onConfirmPowerTest={() => engineRef.current?.confirmPowerTestCompletion()}
           onFocusSolderPin={(pinIdx) => engineRef.current?.focusSolderPins(pinIdx)}
+          onTrimLengthChange={(mm) => engineRef.current?.setLeadTrimLength(mm)}
+          onFocusTrimPin={(pinIdx) => engineRef.current?.focusLeadTrimPins(pinIdx)}
           onToggleCabinet={() => {
             engineRef.current?.toggleCabinet();
           }}
           onToggleDock={() => setDockCollapsed((c) => !c)}
           onToggleNotes={() => setNotesOpen((n) => !n)}
           onUpdateNotebook={handleUpdateNotebook}
-          onOpenDifficulty={() => {
-            setPendingDeviceId(null);
-            setDifficultyOpen(true);
-          }}
+          onOpenDifficulty={() => setDifficultyOpen(true)}
           onOpenSettings={() => setSettingsOpen(true)}
           onOpenGuide={() => setGuideOpen(true)}
           onToggleServiceTools={() =>
@@ -2188,28 +2155,13 @@ export default function App() {
         onCompletePayment={handleCompleteCustomerPayment}
       />
 
-      {/* Difficulty Selection Modal (Easy / Normal / Hard) */}
+      {/* Random Difficulty Info Modal (Easy / Normal / Hard) */}
       <DifficultyModal
         open={difficultyOpen}
         difficulty={difficulty}
-        pendingDeviceName={
-          pendingDeviceId
-            ? (pendingPhoneModelId
-                ? (getPhoneModelSpec(pendingPhoneModelId, pendingDeviceId)?.name ??
-                  getLocalizedDeviceCase(pendingDeviceId, lang).name)
-                : getLocalizedDeviceCase(pendingDeviceId, lang).name)
-            : null
-        }
         inWorkbench={inWorkbench}
         language={lang}
-        onSelectDifficulty={handleDifficultyChange}
-        onConfirmStart={handleConfirmDifficultyStart}
-        onClose={() => {
-          setDifficultyOpen(false);
-          setPendingDeviceId(null);
-          setPendingPhoneModelId(undefined);
-          setPendingPhoneFault(undefined);
-        }}
+        onClose={() => setDifficultyOpen(false)}
       />
 
       {/* FPS, Graphics & Language Settings Modal */}

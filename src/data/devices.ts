@@ -57,7 +57,39 @@ export const TOOL_INFO = [
     shortName: 'Hot Air',
     desc: 'Blower udara panas SMD boleh laras suhu (100–480°C) dan kelajuan angin (10–100%) untuk rework IC, port & gam skrin.',
   },
+  {
+    id: 'cutter' as const,
+    key: '9',
+    name: 'Tang Potong Kaki (Flush Cutter)',
+    shortName: 'Cutter',
+    desc: 'Memotong sisa kaki komponen THT (1.0–2.0 mm) tepat di atas timah gunung setelah disolder rapi.',
+  },
 ];
+
+const THT_PART_IDS = new Set([
+  'psu_out_caps',
+  'inv_mosfet',
+  'adp_out_caps',
+  'adp_rectifier',
+]);
+
+const SMD_PART_IDS = new Set([
+  'sm_usbc_board',
+  'sm_mainboard',
+  'sm_power_btn',
+  's4g_usb_board',
+  's4g_mainboard',
+  's4g_power_btn',
+  'ios_charge_flex',
+  'ios_mainboard',
+  'ios_power_btn',
+]);
+
+export function getPartMountKind(_deviceId: DeviceId, partId: string): 'tht' | 'smd' | 'wire' {
+  if (THT_PART_IDS.has(partId)) return 'tht';
+  if (SMD_PART_IDS.has(partId)) return 'smd';
+  return 'wire';
+}
 
 export const MULTIMETER_REAL_LIFE_CHEATSHEET = [
   {
@@ -1476,6 +1508,15 @@ export const DEVICE_CASES: Record<DeviceId, DeviceCase> = {
         realLifeTip: 'PENTING: Saat menyolder Elco baru, cocokkan garis putih bertanda (-) di bodi kapasitor dengan bagian arsiran putih (-) di papan PCB!',
       },
       {
+        id: 'psu_step_trim_caps',
+        title: 'Potong Kaki Elco THT (1.0–2.0 mm)',
+        actionKind: 'trim_leads',
+        requiredTool: 'cutter',
+        targetPartIds: ['psu_out_caps'],
+        instruction: 'Pilih Tang Potong (9), atur panjang potong ke 1.0–2.0 mm di panel kanan, lalu klik kaki Elco yang menjulang di atas timah gunung!',
+        realLifeTip: 'Potong kaki tepat 1–2 mm di atas puncak timah gunung (jangan terlalu rapat agar fillet solderan tidak retak, dan jangan kepanjangan agar tidak short ke casing).',
+      },
+      {
         id: 'psu_step_7',
         title: 'Pasang Kembali Tutup Baja & Kipas 120mm',
         actionKind: 'reinstall_cover',
@@ -2449,6 +2490,15 @@ export const DEVICE_CASES: Record<DeviceId, DeviceCase> = {
         realLifeTip: 'Pasang kembali isolator mika atau silicon pad antara punggung MOSFET dan sasis aluminium agar tidak short ke ground.',
       },
       {
+        id: 'inv_step_trim_mosfet',
+        title: 'Potong Kaki MOSFET TO-220 (1.0–2.0 mm)',
+        actionKind: 'trim_leads',
+        requiredTool: 'cutter',
+        targetPartIds: ['inv_mosfet'],
+        instruction: 'Pilih Tang Potong (9), atur panjang potong ke 1.0–2.0 mm, lalu potong setiap kaki panjang MOSFET di atas timah gunung.',
+        realLifeTip: 'Kaki komponen daya TO-220 yang dibiarkan terlalu panjang bisa menyentuh heatsink atau bodi aluminium dan menyebabkan korsleting 12V!',
+      },
+      {
         id: 'inv_step_8',
         title: 'Pasang Kembali Casing Aluminium',
         actionKind: 'reinstall_cover',
@@ -2700,6 +2750,15 @@ export const DEVICE_CASES: Record<DeviceId, DeviceCase> = {
         realLifeTip: 'Perhatikan tanda garis putih (-) pada bodi elco agar tidak terbalik polaritasnya.',
       },
       {
+        id: 'adp_step_trim_caps',
+        title: 'Potong Kaki Elco Output (1.0–2.0 mm)',
+        actionKind: 'trim_leads',
+        requiredTool: 'cutter',
+        targetPartIds: ['adp_out_caps'],
+        instruction: 'Pilih Tang Potong (9), setel panjang potong ke 1.0–2.0 mm, lalu potong kaki Elco Output yang panjang di atas timah gunung.',
+        realLifeTip: 'Pastikan potongan kaki kawat tidak terjatuh di sela jalur primer-sekunder adaptor.',
+      },
+      {
         id: 'adp_step_7',
         title: 'Ganti Dioda Penyearah Schottky Baru',
         actionKind: 'desolder_replace',
@@ -2707,6 +2766,15 @@ export const DEVICE_CASES: Record<DeviceId, DeviceCase> = {
         targetPartIds: ['adp_rectifier'],
         instruction: 'Pilih Solder & Flux (5) lalu klik Dioda Penyearah Ganda untuk menggantinya dengan komponen baru.',
         realLifeTip: 'Oleskan sedikit pasta termal pada punggung dioda jika menempel ke pelat heatsink aluminium.',
+      },
+      {
+        id: 'adp_step_trim_rect',
+        title: 'Potong Kaki Dioda Schottky (1.0–2.0 mm)',
+        actionKind: 'trim_leads',
+        requiredTool: 'cutter',
+        targetPartIds: ['adp_rectifier'],
+        instruction: 'Pilih Tang Potong (9), atur panjang potong ke 1.0–2.0 mm, lalu rapikan kaki Dioda Schottky di atas timah gunung.',
+        realLifeTip: 'Sisakan ~1.5 mm di atas gunung timah agar sambungan THT tetap kuat menahan getaran termal.',
       },
       {
         id: 'adp_step_8',

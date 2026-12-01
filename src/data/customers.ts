@@ -239,6 +239,11 @@ function pickRandom<T>(arr: readonly T[]): T {
   return arr[Math.floor(Math.random() * arr.length)];
 }
 
+export function pickRandomDifficulty(): RepairDifficulty {
+  const difficulties: RepairDifficulty[] = ['easy', 'normal', 'hard'];
+  return pickRandom(difficulties);
+}
+
 export function generateRandomCustomerOrder(
   lang: AppLanguage = 'ms',
   avoidDeviceIds: DeviceId[] = [],
@@ -247,8 +252,7 @@ export function generateRandomCustomerOrder(
   const pool = candidateDevices.length > 0 ? candidateDevices : ALL_DEVICE_IDS;
   const deviceId = pickRandom(pool);
 
-  const difficulties: RepairDifficulty[] = ['easy', 'normal', 'normal', 'hard'];
-  const difficulty = pickRandom(difficulties);
+  const difficulty = pickRandomDifficulty();
   const basePay = DEVICE_REPAIR_REWARDS[deviceId];
   const diffMult = difficulty === 'hard' ? 1.35 : difficulty === 'easy' ? 0.85 : 1.0;
   const marketJitter = Math.round((Math.random() * 16 - 4)); // -4 to +12 Z$

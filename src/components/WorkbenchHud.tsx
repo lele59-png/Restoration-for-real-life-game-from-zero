@@ -17,6 +17,7 @@ import {
   Package,
   Power,
   RotateCcw,
+  Scissors,
   ShieldAlert,
   ShieldCheck,
   ShoppingBag,
@@ -51,6 +52,7 @@ import {
   DevicePowerState,
   DeviceTechnicianNotebook,
   HotAirSettings,
+  LeadTrimState,
   MultimeterMode,
   MultimeterProbeState,
   PartSpec,
@@ -74,6 +76,7 @@ import {
 } from '../types/repair';
 import { BatteryHealthWidget } from './BatteryHealthWidget';
 import { HotAirWidget } from './HotAirWidget';
+import { LeadCutterWidget } from './LeadCutterWidget';
 import { MultimeterWidget } from './MultimeterWidget';
 import { PowerTestOverlay } from './PowerTestOverlay';
 import { SolderThermalWidget } from './SolderThermalWidget';
@@ -115,6 +118,7 @@ interface WorkbenchHudProps {
   cabinetOpen: boolean;
   actionProgress: ActionProgressState | null;
   solderThermalState?: SolderThermalState | null;
+  leadTrimState?: LeadTrimState | null;
   scrubState?: ScrubCleanState | null;
   phoneFault?: PhoneFaultType;
   powerTestProgress?: PowerTestProgressState | null;
@@ -138,6 +142,8 @@ interface WorkbenchHudProps {
   onAdvancePowerTest?: () => void;
   onConfirmPowerTest?: () => void;
   onFocusSolderPin?: (pinIndex?: number) => void;
+  onTrimLengthChange?: (mm: number) => void;
+  onFocusTrimPin?: (pinIndex?: number) => void;
   onToggleCabinet: () => void;
   onToggleDock: () => void;
   onToggleNotes: () => void;
@@ -160,6 +166,7 @@ const TOOL_ICONS: Record<ToolId, typeof Eye> = {
   hot_air: Wind,
   thermal: Droplets,
   thermal_cam: Thermometer,
+  cutter: Scissors,
 };
 
 const CONTEXT_LOST_TEXT = {
@@ -262,6 +269,7 @@ export function WorkbenchHud({
   cabinetOpen,
   actionProgress,
   solderThermalState = null,
+  leadTrimState = null,
   scrubState = null,
   phoneFault,
   powerTestProgress = null,
@@ -285,6 +293,8 @@ export function WorkbenchHud({
   onAdvancePowerTest,
   onConfirmPowerTest,
   onFocusSolderPin,
+  onTrimLengthChange,
+  onFocusTrimPin,
   onToggleCabinet,
   onToggleDock,
   onToggleNotes,
@@ -890,10 +900,24 @@ export function WorkbenchHud({
               )}
               {solderThermalState?.active &&
                 currentTool !== 'multimeter' &&
-                currentTool !== 'thermal_cam' && (
+                currentTool !== 'thermal_cam' &&
+                currentTool !== 'cutter' && (
                   <SolderThermalWidget
                     state={solderThermalState}
                     onFocusPin={onFocusSolderPin}
+                    language={lang}
+                  />
+                )}
+              {leadTrimState?.active &&
+                currentTool !== 'multimeter' &&
+                currentTool !== 'thermal_cam' &&
+                currentTool !== 'hot_air' && (
+                  <LeadCutterWidget
+                    state={leadTrimState}
+                    currentTool={currentTool}
+                    onTrimLengthChange={(mm) => onTrimLengthChange?.(mm)}
+                    onFocusPin={onFocusTrimPin}
+                    onSelectCutterTool={() => onSelectTool('cutter')}
                     language={lang}
                   />
                 )}
@@ -923,9 +947,9 @@ export function WorkbenchHud({
         </button>
 
         {!dockCollapsed && (
-          <div className="pointer-events-auto w-full max-w-[1080px] rounded-xl border border-slate-700/80 bg-[#0e141f]/96 p-1.5 @[640px]:p-2 shadow-2xl space-y-1">
-            {/* Row 1: All 8 Workbench Tools */}
-            <div className="grid grid-cols-4 @[520px]:grid-cols-8 gap-1 @[640px]:gap-1.5">
+          <div className="pointer-events-auto w-full max-w-[1140px] rounded-xl border border-slate-700/80 bg-[#0e141f]/96 p-1.5 @[640px]:p-2 shadow-2xl space-y-1">
+            {/* Row 1: All 9 Workbench Tools */}
+            <div className="grid grid-cols-3 @[460px]:grid-cols-5 @[640px]:grid-cols-9 gap-1 @[640px]:gap-1.5">
               {localizedTools.map((tool) => {
                 const Icon = TOOL_ICONS[tool.id];
                 const active = currentTool === tool.id;

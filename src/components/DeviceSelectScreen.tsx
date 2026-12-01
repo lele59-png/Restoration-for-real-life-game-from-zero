@@ -14,6 +14,7 @@ import {
   Play,
   PlugZap,
   ShieldAlert,
+  Shuffle,
   Smartphone,
   Speaker,
   X,
@@ -181,8 +182,9 @@ export function DeviceSelectScreen({
           <button
             onClick={onOpenDifficulty}
             className={`flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] @[768px]:text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${diffColor}`}
-            title={t.modeTooltip}
+            title={ui.difficultyModal.subtitle}
           >
+            <Shuffle className="h-3 w-3 shrink-0" />
             <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
             <span>{diffProfile.name.split(' ')[0]}</span>
           </button>

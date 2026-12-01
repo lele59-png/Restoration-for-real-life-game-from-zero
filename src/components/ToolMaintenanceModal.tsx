@@ -9,6 +9,7 @@ import {
   Eye,
   Flame,
   Gauge,
+  Scissors,
   ShieldCheck,
   ShoppingBag,
   Thermometer,
@@ -50,6 +51,7 @@ const TOOL_ICONS: Record<ToolId, typeof Wrench> = {
   hot_air: Wind,
   thermal: Droplets,
   thermal_cam: Thermometer,
+  cutter: Scissors,
 };
 
 const MODAL_COPY: Record<

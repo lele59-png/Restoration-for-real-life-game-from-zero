@@ -597,10 +597,11 @@ export class ComponentCabinetRig {
       }
     } else if (partId === 'part_elco_cap' || partId === 'part_hv_cap') {
       const count = partId === 'part_elco_cap' ? 2 : 1;
-      const r = partId === 'part_hv_cap' ? 0.12 : 0.075;
-      const h = partId === 'part_hv_cap' ? 0.28 : 0.22;
+      const r = partId === 'part_hv_cap' ? 0.12 : 0.068;
+      const h = partId === 'part_hv_cap' ? 0.28 : 0.2;
       for (let i = 0; i < count; i++) {
-        const xOff = count === 2 ? (i === 0 ? -0.1 : 0.1) : 0;
+        const xOff = count === 2 ? (i === 0 ? -0.095 : 0.095) : 0;
+        const unit = new THREE.Group();
         const cyl = new THREE.Mesh(
           this.trackGeo(new THREE.CylinderGeometry(r, r, h, 16)),
           this.trackMat(
@@ -611,12 +612,29 @@ export class ComponentCabinetRig {
             }),
           ),
         );
-        cyl.position.set(xOff, h * 0.45, 0);
         const top = new THREE.Mesh(this.trackGeo(new THREE.CylinderGeometry(r * 0.9, r * 0.9, 0.01, 16)), silverMat);
-        top.position.set(xOff, h * 0.9 + 0.005, 0);
-        const stripe = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.025, h * 0.85, 0.02)), whiteMat);
-        stripe.position.set(xOff + r * 0.86, h * 0.45, 0);
-        g.add(cyl, top, stripe);
+        top.position.y = h * 0.5 + 0.004;
+        const stripe = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.022, h * 0.85, 0.02)), whiteMat);
+        stripe.position.x = r * 0.86;
+        unit.add(cyl, top, stripe);
+
+        if (partId === 'part_elco_cap') {
+          // Stock THT radial electrolytic capacitors come with long uncut tinned leads
+          for (const lx of [-0.026, 0.026]) {
+            const leadLen = lx > 0 ? 0.22 : 0.19; // anode slightly longer than cathode
+            const lead = new THREE.Mesh(
+              this.trackGeo(new THREE.CylinderGeometry(0.0065, 0.0065, leadLen, 8)),
+              silverMat,
+            );
+            lead.position.set(lx, -h * 0.5 - leadLen * 0.5, 0);
+            unit.add(lead);
+          }
+          unit.rotation.x = Math.PI * 0.44;
+          unit.position.set(xOff, r + 0.012, -0.07);
+        } else {
+          unit.position.set(xOff, h * 0.48, 0);
+        }
+        g.add(unit);
       }
     } else if (partId === 'part_glass_fuse') {
       const glass = new THREE.Mesh(
@@ -743,14 +761,15 @@ export class ComponentCabinetRig {
       const count = partId === 'part_power_mosfet' ? 2 : 1;
       for (let i = 0; i < count; i++) {
         const xOff = count === 2 ? (i === 0 ? -0.095 : 0.095) : 0;
-        const tab = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.11, 0.016, 0.075)), silverMat);
-        tab.position.set(xOff, 0.012, -0.05);
-        const body = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.11, 0.036, 0.095)), darkMat);
-        body.position.set(xOff, 0.022, 0.02);
+        const tab = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.11, 0.016, 0.07)), silverMat);
+        tab.position.set(xOff, 0.012, -0.1);
+        const body = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.11, 0.036, 0.09)), darkMat);
+        body.position.set(xOff, 0.022, -0.03);
         g.add(tab, body);
+        // Stock TO-220 THT parts ship with long uncut 14mm legs ready for insertion & trimming
         for (let l = -1; l <= 1; l++) {
-          const lead = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.014, 0.01, 0.07)), silverMat);
-          lead.position.set(xOff + l * 0.032, 0.014, 0.1);
+          const lead = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.013, 0.01, 0.21)), silverMat);
+          lead.position.set(xOff + l * 0.032, 0.014, 0.12);
           g.add(lead);
         }
       }
