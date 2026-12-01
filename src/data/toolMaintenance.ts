@@ -47,7 +47,7 @@ export const TOOL_MAINTENANCE_SPECS: Record<ToolId, ToolMaintenanceSpec> = {
     batteryCost: 10,
     repairCost: 18,
     buyNewCost: 45,
-    wearPerUse: 8,
+    wearPerUse: 2.5,
     localized: {
       ms: {
         name: 'Multimeter Digital',
@@ -81,7 +81,7 @@ export const TOOL_MAINTENANCE_SPECS: Record<ToolId, ToolMaintenanceSpec> = {
     batteryCost: 0,
     repairCost: 18,
     buyNewCost: 55,
-    wearPerUse: 6,
+    wearPerUse: 3,
     localized: {
       ms: {
         name: 'Solder & Fluks 350°C',
@@ -112,7 +112,7 @@ export const TOOL_MAINTENANCE_SPECS: Record<ToolId, ToolMaintenanceSpec> = {
     batteryCost: 0,
     repairCost: 22,
     buyNewCost: 68,
-    wearPerUse: 6,
+    wearPerUse: 3,
     localized: {
       ms: {
         name: 'Hot Air Blower (858D)',
@@ -143,7 +143,7 @@ export const TOOL_MAINTENANCE_SPECS: Record<ToolId, ToolMaintenanceSpec> = {
     batteryCost: 14,
     repairCost: 24,
     buyNewCost: 75,
-    wearPerUse: 5,
+    wearPerUse: 3,
     localized: {
       ms: {
         name: 'Kamera Termal IR (FLIR)',
@@ -177,7 +177,7 @@ export const TOOL_MAINTENANCE_SPECS: Record<ToolId, ToolMaintenanceSpec> = {
     batteryCost: 0,
     repairCost: 10,
     buyNewCost: 28,
-    wearPerUse: 3,
+    wearPerUse: 2,
     localized: {
       ms: {
         name: 'Pemutar Skru Ketepatan',
@@ -239,7 +239,7 @@ export const TOOL_MAINTENANCE_SPECS: Record<ToolId, ToolMaintenanceSpec> = {
     batteryCost: 0,
     repairCost: 9,
     buyNewCost: 24,
-    wearPerUse: 4,
+    wearPerUse: 2.5,
     localized: {
       ms: {
         name: 'Berus IPA & Picagari Pes',
@@ -270,7 +270,7 @@ export const TOOL_MAINTENANCE_SPECS: Record<ToolId, ToolMaintenanceSpec> = {
     batteryCost: 0,
     repairCost: 12,
     buyNewCost: 32,
-    wearPerUse: 3,
+    wearPerUse: 2,
     localized: {
       ms: {
         name: 'Alatan K3 ESD & Nyahcas',

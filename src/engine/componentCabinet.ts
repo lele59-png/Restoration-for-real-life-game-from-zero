@@ -92,6 +92,7 @@ interface DrawerRuntime {
   baseZ: number;
   currentOpen: number;
   targetOpen: number;
+  manualOpen: boolean;
   pulseBoost: number;
   labelMat: THREE.MeshStandardMaterial;
   frontGlowMat: THREE.MeshStandardMaterial;
@@ -304,6 +305,8 @@ export class ComponentCabinetRig {
       this.cabHeaderMat,
     );
     headerPlaque.position.set(0, H + 0.045, D / 2 - 0.01);
+    headerPlaque.userData.cabinetToggleAll = true;
+    this.interactiveMeshes.push(headerPlaque);
 
     this.cabinetGroup.add(backPanel, leftWall, rightWall, bottomPlate, topPlate, headerPlaque);
 
@@ -339,11 +342,12 @@ export class ComponentCabinetRig {
       const frontGlowMat = this.trackMat(
         new THREE.MeshPhysicalMaterial({
           color: 0xcbd5e1,
-          roughness: 0.18,
-          metalness: 0.05,
-          transmission: 0.42,
+          roughness: 0.14,
+          metalness: 0.06,
+          clearcoat: 1.0,
           transparent: true,
-          opacity: 0.62,
+          opacity: 0.38,
+          depthWrite: false,
         }),
       );
 
@@ -396,14 +400,14 @@ export class ComponentCabinetRig {
         this.trackGeo(new THREE.BoxGeometry(drawerW - 0.08, 0.075, 0.012)),
         labelMat,
       );
-      labelPlate.position.set(0, -0.042, drawerD / 2 + 0.006);
+      labelPlate.position.set(0, -0.042, drawerD / 2 + 0.012);
 
       // Metallic drawer pull handle bar
       const handleBar = new THREE.Mesh(
         this.trackGeo(new THREE.BoxGeometry(0.36, 0.024, 0.042)),
         chromeMat,
       );
-      handleBar.position.set(0, 0.036, drawerD / 2 + 0.018);
+      handleBar.position.set(0, 0.036, drawerD / 2 + 0.022);
 
       // Tiny status LED on right side of drawer front
       const ledMat = this.trackMat(
@@ -413,8 +417,8 @@ export class ComponentCabinetRig {
           emissiveIntensity: 0.8,
         }),
       );
-      const ledDot = new THREE.Mesh(this.trackGeo(new THREE.SphereGeometry(0.014, 10, 10)), ledMat);
-      ledDot.position.set(drawerW / 2 - 0.06, 0.055, drawerD / 2 + 0.006);
+      const ledDot = new THREE.Mesh(this.trackGeo(new THREE.SphereGeometry(0.014, 12, 12)), ledMat);
+      ledDot.position.set(drawerW / 2 - 0.06, 0.055, drawerD / 2 + 0.01);
 
       // Invisible enlarged hit-proxy slightly covering the drawer front for effortless clicking
       const hitProxy = new THREE.Mesh(
@@ -424,6 +428,7 @@ export class ComponentCabinetRig {
             transparent: true,
             opacity: 0,
             depthWrite: false,
+            colorWrite: false,
           }),
         ),
       );
@@ -458,6 +463,7 @@ export class ComponentCabinetRig {
         baseZ,
         currentOpen: 0,
         targetOpen: 0,
+        manualOpen: false,
         pulseBoost: 0,
         labelMat,
         frontGlowMat,
@@ -802,10 +808,12 @@ export class ComponentCabinetRig {
     const targetDrawerId = partId ? getDrawerForSparePart(partId) : null;
     this.drawers.forEach((dr, dId) => {
       if (targetDrawerId && dId === targetDrawerId && !alreadyStaged) {
-        dr.targetOpen = 0.56;
+        dr.targetOpen = 0.62;
+        dr.manualOpen = true;
       } else if (targetDrawerId && dId === targetDrawerId && alreadyStaged) {
-        dr.targetOpen = 0.16;
+        dr.targetOpen = dr.manualOpen ? 0.24 : 0;
       } else {
+        dr.manualOpen = false;
         dr.targetOpen = 0;
       }
     });
@@ -815,11 +823,51 @@ export class ComponentCabinetRig {
     this.hoveredDrawerId = drawerId;
   }
 
+  public toggleDrawer(drawerId: CabinetDrawerId): boolean {
+    const dr = this.drawers.get(drawerId);
+    if (!dr) return false;
+    const isCurrentlyOpen = dr.targetOpen > 0.25 || dr.currentOpen > 0.25;
+    if (isCurrentlyOpen) {
+      dr.manualOpen = false;
+      dr.targetOpen = 0;
+      dr.pulseBoost = 0;
+      return false;
+    }
+    dr.manualOpen = true;
+    dr.targetOpen = 0.82;
+    dr.pulseBoost = 0.85;
+    this.promptFlashTimer = 1.2;
+    return true;
+  }
+
+  public toggleAllDrawers(): boolean {
+    let anyOpen = false;
+    this.drawers.forEach((dr) => {
+      if (dr.targetOpen > 0.2 || dr.currentOpen > 0.2) anyOpen = true;
+    });
+    const nextOpen = !anyOpen;
+    this.drawers.forEach((dr) => {
+      dr.manualOpen = nextOpen;
+      dr.targetOpen = nextOpen ? 0.78 : 0;
+      dr.pulseBoost = nextOpen ? 0.65 : 0;
+    });
+    return nextOpen;
+  }
+
+  public isAnyDrawerOpen(): boolean {
+    let open = false;
+    this.drawers.forEach((dr) => {
+      if (dr.targetOpen > 0.2 || dr.currentOpen > 0.2) open = true;
+    });
+    return open;
+  }
+
   public flashDrawerPrompt(drawerId: CabinetDrawerId): void {
     this.promptFlashTimer = 1.4;
     const dr = this.drawers.get(drawerId);
     if (dr) {
-      dr.targetOpen = Math.max(dr.targetOpen, 0.72);
+      dr.manualOpen = true;
+      dr.targetOpen = Math.max(dr.targetOpen, 0.76);
       dr.pulseBoost = 1.0;
     }
   }
@@ -830,6 +878,7 @@ export class ComponentCabinetRig {
     const drawerId = getDrawerForSparePart(partId);
     const dr = this.drawers.get(drawerId);
     if (dr) {
+      dr.manualOpen = true;
       dr.targetOpen = 0.85;
     }
 

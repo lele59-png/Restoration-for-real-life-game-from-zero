@@ -80,6 +80,69 @@ input[type="range"].bench-slider::-moz-range-thumb {
   cursor: pointer;
 }
 
+@keyframes zer0ZMove {
+  0% {
+    opacity: 0;
+    transform: translateX(46px) scale(0.76);
+  }
+  26% {
+    opacity: 1;
+    transform: translateX(46px) scale(1);
+  }
+  44% {
+    opacity: 1;
+    transform: translateX(46px) scale(1);
+  }
+  72%,
+  100% {
+    opacity: 1;
+    transform: translateX(0px) scale(1);
+  }
+}
+
+@keyframes zer0TailReveal {
+  0%,
+  46% {
+    opacity: 0;
+    transform: translateX(-18px);
+    clip-path: inset(0 100% 0 0);
+  }
+  78%,
+  100% {
+    opacity: 1;
+    transform: translateX(0px);
+    clip-path: inset(0 0% 0 0);
+  }
+}
+
+@keyframes zer0SubReveal {
+  0%,
+  64% {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0px);
+  }
+}
+
+.zer0-splash-z {
+  animation: zer0ZMove 1.85s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.zer0-splash-tail {
+  animation: zer0TailReveal 1.85s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.zer0-splash-sub {
+  animation: zer0SubReveal 2.1s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.zer0-splash-hint {
+  animation: zer0SubReveal 2.3s ease-out forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

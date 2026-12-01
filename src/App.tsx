@@ -12,6 +12,7 @@ import { SparePartsModal } from './components/SparePartsModal';
 import { ToolMaintenanceModal } from './components/ToolMaintenanceModal';
 import { WorkbenchHud } from './components/WorkbenchHud';
 import { WorkshopWalkthroughView } from './components/WorkshopWalkthroughView';
+import { Zer0SplashScreen } from './components/Zer0SplashScreen';
 import { generateRandomCustomerOrder } from './data/customers';
 import { getDefaultPhoneModelForDevice, getPhoneModelSpec } from './data/phoneModels';
 import {
@@ -368,8 +369,12 @@ function loadCareer(): CareerProgress {
 export default function App() {
   const canvasMountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<RepairSceneEngine | null>(null);
+  const lockInFlightRef = useRef(false);
+  const lastLockAttemptTsRef = useRef(0);
 
+  const [showSplash, setShowSplash] = useState(true);
   const [inWorkbench, setInWorkbench] = useState(false);
+  const [workbenchLoading, setWorkbenchLoading] = useState(false);
   const [activeDeviceId, setActiveDeviceId] = useState<DeviceId>('smartphone_android');
   const [activePhoneModelId, setActivePhoneModelId] = useState<PhoneModelId | undefined>('redmi_note_11');
   const [activePhoneFault, setActivePhoneFault] = useState<PhoneFaultType | undefined>('swollen_battery');
@@ -426,6 +431,7 @@ export default function App() {
   const [failureReason, setFailureReason] = useState<string | null>(null);
   const [activeHint, setActiveHint] = useState<RepairHint | null>(null);
   const [cabinetPrompt, setCabinetPrompt] = useState<CabinetPromptState | null>(null);
+  const [cabinetOpen, setCabinetOpen] = useState(false);
   const [actionProgress, setActionProgress] = useState<ActionProgressState | null>(null);
   const [solderThermalState, setSolderThermalState] = useState<SolderThermalState | null>(null);
   const [scrubState, setScrubState] = useState<ScrubCleanState | null>(null);
@@ -622,47 +628,25 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [inWorkbench, customerQueue, activeCustomerOrder, showToast]);
 
-  // Automatically keep device orientation in landscape whenever inside the game
-  useEffect(() => {
-    const orientationApi = screen.orientation as unknown as {
-      lock?: (mode: string) => Promise<void>;
-    };
+  const tryEnterTrueLandscape = useCallback(async (allowFullscreenUpgrade = false) => {
+    if (lockInFlightRef.current) return;
+    lockInFlightRef.current = true;
+    try {
+      const orientationApi = screen.orientation as unknown as {
+        lock?: (mode: string) => Promise<void>;
+      };
 
-    const tryLockLandscape = async (allowFullscreenUpgrade = false) => {
-      try {
-        const isTouchDevice =
-          (typeof navigator !== 'undefined' && (navigator.maxTouchPoints ?? 0) > 0) ||
-          window.matchMedia?.('(pointer: coarse)').matches;
-
-        if (allowFullscreenUpgrade && isTouchDevice && !document.fullscreenElement) {
-          const rootEl = document.documentElement as HTMLElement & {
-            webkitRequestFullscreen?: () => Promise<void> | void;
-          };
-          try {
-            if (rootEl.requestFullscreen) {
-              await rootEl.requestFullscreen({ navigationUI: 'hide' });
-            } else if (rootEl.webkitRequestFullscreen) {
-              await rootEl.webkitRequestFullscreen();
-            }
-          } catch {
-            // Browser/iframe may restrict fullscreen; continue attempting orientation lock
-          }
-        }
-
+      const lockLandscape = async (): Promise<boolean> => {
         if (orientationApi?.lock) {
-          try {
-            await orientationApi.lock('landscape');
-            return;
-          } catch {
+          for (const mode of ['landscape', 'landscape-primary']) {
             try {
-              await orientationApi.lock('landscape-primary');
-              return;
+              await orientationApi.lock(mode);
+              return true;
             } catch {
-              // Silent fallback when desktop/iframe disallows screen.orientation.lock
+              // Try next supported landscape orientation token
             }
           }
         }
-
         const legacyScreen = screen as Screen & {
           lockOrientation?: (o: string | string[]) => boolean;
           mozLockOrientation?: (o: string | string[]) => boolean;
@@ -672,39 +656,96 @@ export default function App() {
           legacyScreen.lockOrientation ||
           legacyScreen.mozLockOrientation ||
           legacyScreen.msLockOrientation;
-        legacyFn?.call(legacyScreen, 'landscape');
-      } catch {
-        // ignore unsupported browsers
-      }
-    };
+        if (legacyFn) {
+          try {
+            return Boolean(legacyFn.call(legacyScreen, 'landscape'));
+          } catch {
+            return false;
+          }
+        }
+        return false;
+      };
 
-    void tryLockLandscape(false);
+      // 1) Try native/PWA/WebView orientation lock directly first (no fullscreen prompt needed if allowed)
+      if (await lockLandscape()) {
+        return;
+      }
+
+      // 2) Only if browser requires fullscreen for orientation.lock(), silently upgrade on touch interaction
+      const isTouchDevice =
+        window.matchMedia?.('(pointer: coarse)').matches ||
+        ((typeof navigator !== 'undefined' && (navigator.maxTouchPoints ?? 0) > 0) &&
+          !window.matchMedia?.('(pointer: fine)').matches);
+
+      if (allowFullscreenUpgrade && isTouchDevice && !document.fullscreenElement) {
+        const rootEl = document.documentElement as HTMLElement & {
+          webkitRequestFullscreen?: () => Promise<void> | void;
+        };
+        try {
+          if (rootEl.requestFullscreen) {
+            try {
+              await rootEl.requestFullscreen({ navigationUI: 'hide' });
+            } catch {
+              await rootEl.requestFullscreen();
+            }
+          } else if (rootEl.webkitRequestFullscreen) {
+            await rootEl.webkitRequestFullscreen();
+          }
+          await lockLandscape();
+        } catch {
+          // Ignore if host iframe/browser disallows fullscreen
+        }
+      }
+    } catch {
+      // Ignore unsupported browsers
+    } finally {
+      lockInFlightRef.current = false;
+    }
+  }, []);
+
+  // Silently enforce hardware landscape orientation with zero permission prompts
+  useEffect(() => {
+    void tryEnterTrueLandscape(false);
 
     const onWakeOrRotate = () => {
       if (document.visibilityState === 'visible') {
-        void tryLockLandscape(false);
+        void tryEnterTrueLandscape(false);
       }
     };
 
-    const onFirstTouchGesture = () => {
-      if (window.innerHeight > window.innerWidth) {
-        void tryLockLandscape(true);
+    const onFullscreenChange = () => {
+      if (document.fullscreenElement) {
+        void tryEnterTrueLandscape(false);
+      }
+    };
+
+    const onUserActivation = () => {
+      const now = Date.now();
+      if (now - lastLockAttemptTsRef.current < 400) return;
+      lastLockAttemptTsRef.current = now;
+      const inPortrait = window.innerHeight > window.innerWidth;
+      const orientationType = screen.orientation?.type ?? '';
+      const needsLandscapeLock = inPortrait || !orientationType.startsWith('landscape');
+      if (needsLandscapeLock) {
+        void tryEnterTrueLandscape(true);
       } else {
-        void tryLockLandscape(false);
+        void tryEnterTrueLandscape(false);
       }
     };
 
     window.addEventListener('orientationchange', onWakeOrRotate);
     document.addEventListener('visibilitychange', onWakeOrRotate);
-    document.addEventListener('fullscreenchange', onWakeOrRotate);
-    window.addEventListener('pointerdown', onFirstTouchGesture, { passive: true });
+    document.addEventListener('fullscreenchange', onFullscreenChange);
+    window.addEventListener('touchend', onUserActivation, { passive: true });
+    window.addEventListener('click', onUserActivation, { passive: true });
     return () => {
       window.removeEventListener('orientationchange', onWakeOrRotate);
       document.removeEventListener('visibilitychange', onWakeOrRotate);
-      document.removeEventListener('fullscreenchange', onWakeOrRotate);
-      window.removeEventListener('pointerdown', onFirstTouchGesture);
+      document.removeEventListener('fullscreenchange', onFullscreenChange);
+      window.removeEventListener('touchend', onUserActivation);
+      window.removeEventListener('click', onUserActivation);
     };
-  }, [inWorkbench]);
+  }, [inWorkbench, tryEnterTrueLandscape]);
 
   // Save settings
   const handleSettingsChange = useCallback((next: RepairSettings) => {
@@ -718,22 +759,31 @@ export default function App() {
     engineRef.current?.applySettings(next);
   }, []);
 
-  // Mount Three.js engine once when entering workbench
+  // Mount Three.js engine once when entering workbench (1-frame yield so loading overlay paints instantly)
   useEffect(() => {
     if (!inWorkbench || !canvasMountRef.current) return;
 
-    const engine = new RepairSceneEngine(
-      canvasMountRef.current,
-      activeDeviceId,
-      settings,
-      difficulty,
-      {
-      onTelemetry: (t) => handleTelemetry(t),
-      onPartHover: (part) => setHoveredPart(part),
-      onPartSelected: (part) => setSelectedPart(part),
-      onMultimeterProbe: (probe) => setMultimeterProbe(probe),
-      onThermalProbe: (probe) => setThermalProbe(probe),
-      onPowerStateChange: (power) => setPowerState(power),
+    let cancelled = false;
+    let mountedEngine: RepairSceneEngine | null = null;
+    setWorkbenchLoading(true);
+
+    const initRaf = requestAnimationFrame(() => {
+      if (cancelled || !canvasMountRef.current) return;
+      const engine = new RepairSceneEngine(
+        canvasMountRef.current,
+        activeDeviceId,
+        settings,
+        difficulty,
+        {
+          onReady: () => {
+            if (!cancelled) setWorkbenchLoading(false);
+          },
+          onTelemetry: (t) => handleTelemetry(t),
+          onPartHover: (part) => setHoveredPart(part),
+          onPartSelected: (part) => setSelectedPart(part),
+          onMultimeterProbe: (probe) => setMultimeterProbe(probe),
+          onThermalProbe: (probe) => setThermalProbe(probe),
+          onPowerStateChange: (power) => setPowerState(power),
       onStepCompleted: (nextIdx) => {
         setCurrentStepIndex(nextIdx);
         setActiveHint(null);
@@ -741,6 +791,7 @@ export default function App() {
       onToolSelected: (tool) => setCurrentTool(tool),
       onActionProgress: (state) => setActionProgress(state),
       onCabinetPromptChange: (prompt) => setCabinetPrompt(prompt),
+      onCabinetOpenChange: (isOpen) => setCabinetOpen(isOpen),
       onSolderThermalState: (state) => setSolderThermalState(state),
       onScrubState: (state) => setScrubState(state),
       onFeedbackToast: (tone, msg) => showToast(tone, msg),
@@ -1015,10 +1066,8 @@ export default function App() {
         }
       },
       onContextLost: (lost) => setContextLost(lost),
-      onToolWear: (toolId, multiplier = 1) => {
-        const spec = TOOL_MAINTENANCE_SPECS[toolId];
-        if (!spec) return;
-        const drain = Math.max(0.5, spec.wearPerUse * multiplier);
+      onToolWear: (toolId, drainAmount) => {
+        const drain = Math.max(0.5, drainAmount);
         const next = applyToolWearToState(toolMaintenanceRef.current, toolId, drain);
         toolMaintenanceRef.current = next;
         setToolMaintenance(next);
@@ -1030,15 +1079,20 @@ export default function App() {
       },
     }, activePhoneModelId, activePhoneFault);
 
-    engineRef.current = engine;
-    engine.syncInventoryStock(inventoryRef.current.stock);
-    engine.syncToolMaintenance(toolMaintenanceRef.current);
-    engine.setHotAirSettings(hotAirSettingsRef.current);
-    sessionStartRef.current = Date.now();
+      mountedEngine = engine;
+      engineRef.current = engine;
+      engine.syncInventoryStock(inventoryRef.current.stock);
+      engine.syncToolMaintenance(toolMaintenanceRef.current);
+      engine.setHotAirSettings(hotAirSettingsRef.current);
+      sessionStartRef.current = Date.now();
+    });
 
     return () => {
-      engine.dispose();
+      cancelled = true;
+      cancelAnimationFrame(initRaf);
+      mountedEngine?.dispose();
       engineRef.current = null;
+      setWorkbenchLoading(false);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [inWorkbench]);
@@ -1138,10 +1192,12 @@ export default function App() {
         engineRef.current.syncInventoryStock(inventoryRef.current.stock);
         engineRef.current.setTool('inspect');
       } else {
+        void tryEnterTrueLandscape(true);
+        setWorkbenchLoading(true);
         setInWorkbench(true);
       }
     },
-    [],
+    [tryEnterTrueLandscape],
   );
 
   const handleRequestDeviceService = useCallback(
@@ -1695,6 +1751,7 @@ export default function App() {
     setFailureReason(null);
     setActiveHint(null);
     setCabinetPrompt(null);
+    setCabinetOpen(false);
     setActionProgress(null);
     setSolderThermalState(null);
     setScrubState(null);
@@ -1790,6 +1847,35 @@ export default function App() {
     <div className="game-stage bg-[#0b0f17]">
       {/* Isolated WebGL Canvas Mount */}
       {inWorkbench && <div ref={canvasMountRef} className="fixed inset-0 z-0" />}
+
+      {/* Instant Workbench 3D Loading Overlay */}
+      {inWorkbench && workbenchLoading && (
+        <div className="fixed inset-0 z-40 flex flex-col items-center justify-center bg-[#080d17] text-slate-100">
+          <div className="flex items-center gap-3">
+            <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-amber-400/50 bg-[#141d2e] text-amber-400">
+              <svg viewBox="0 0 64 64" fill="none" className="h-7 w-7" aria-hidden="true">
+                <path
+                  d="M14 16H50L16 48H50"
+                  stroke="currentColor"
+                  strokeWidth="6.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </div>
+            <div className="font-display text-2xl font-bold tracking-tight">
+              zer<span className="text-amber-400">0</span>
+            </div>
+          </div>
+          <p className="mt-3 text-xs font-semibold tracking-wider text-slate-300 uppercase">
+            {lang === 'en'
+              ? 'Loading 3D Workbench...'
+              : lang === 'id'
+                ? 'Memuat Meja Kerja 3D...'
+                : 'Memuatkan Meja Kerja 3D...'}
+          </p>
+        </div>
+      )}
 
       {/* First-Person 3D Workshop Walkthrough (Initial View) */}
       {!inWorkbench && (
@@ -1905,6 +1991,7 @@ export default function App() {
           shortageNotice={shortageNotice}
           lastPayout={lastPayout}
           cabinetPrompt={cabinetPrompt}
+          cabinetOpen={cabinetOpen}
           actionProgress={actionProgress}
           solderThermalState={solderThermalState}
           scrubState={scrubState}
@@ -1932,6 +2019,9 @@ export default function App() {
           onExplodedChange={handleExplodedChange}
           onCameraPreset={handleCameraPreset}
           onRunPowerTest={handleRunPowerTest}
+          onToggleCabinet={() => {
+            engineRef.current?.toggleCabinet();
+          }}
           onToggleDock={() => setDockCollapsed((c) => !c)}
           onToggleNotes={() => setNotesOpen((n) => !n)}
           onUpdateNotebook={handleUpdateNotebook}
@@ -2062,6 +2152,18 @@ export default function App() {
           setMaintenanceFocusTool(null);
         }}
       />
+
+      {/* Branded Intro Splash Screen: Z -> slides -> zer0 */}
+      {showSplash && (
+        <Zer0SplashScreen
+          language={lang}
+          onUserGesture={() => {
+            repairAudio.unlock();
+            void tryEnterTrueLandscape(true);
+          }}
+          onFinished={() => setShowSplash(false)}
+        />
+      )}
     </div>
   );
 }

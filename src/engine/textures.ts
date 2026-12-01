@@ -120,8 +120,8 @@ export function createESDMatTexture(anisotropy: number): THREE.CanvasTexture {
 
 export function createPcbRoughnessMap(anisotropy: number): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
+  canvas.width = 384;
+  canvas.height = 384;
   const ctx = canvas.getContext('2d')!;
 
   // Matte FR4 solder mask ~ 0.68 roughness (RGB 175)
@@ -178,9 +178,10 @@ export function createPcbTexture(
   extraRefs?: string[],
 ): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = 1024;
-  canvas.height = 1024;
+  canvas.width = 768;
+  canvas.height = 768;
   const ctx = canvas.getContext('2d')!;
+  ctx.scale(0.75, 0.75);
 
   const palette =
     variant === 'green'
@@ -461,9 +462,10 @@ export function createPhoneScreenTexture(
   cracked = false,
 ): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 1024;
+  canvas.width = 384;
+  canvas.height = 768;
   const ctx = canvas.getContext('2d')!;
+  ctx.scale(0.75, 0.75);
 
   // Deep glossy OLED / IPS black screen panel with subtle ambient gradient reflection
   const grad = ctx.createLinearGradient(0, 0, 512, 1024);
@@ -604,9 +606,10 @@ export function createPhoneBackCoverTexture(
   anisotropy: number,
 ): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 1024;
+  canvas.width = 384;
+  canvas.height = 768;
   const ctx = canvas.getContext('2d')!;
+  ctx.scale(0.75, 0.75);
 
   if (phoneModelId === 'redmi_note_11') {
     // Twilight Blue AG frosted matte glass gradient

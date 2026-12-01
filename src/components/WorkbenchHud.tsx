@@ -109,6 +109,7 @@ interface WorkbenchHudProps {
   shortageNotice: { partId: SparePartId; partName: string; unitPrice: number } | null;
   lastPayout: ServicePayoutSummary | null;
   cabinetPrompt: CabinetPromptState | null;
+  cabinetOpen: boolean;
   actionProgress: ActionProgressState | null;
   solderThermalState?: SolderThermalState | null;
   scrubState?: ScrubCleanState | null;
@@ -129,6 +130,7 @@ interface WorkbenchHudProps {
   onExplodedChange: (val: number) => void;
   onCameraPreset: (preset: CameraPreset) => void;
   onRunPowerTest: () => void;
+  onToggleCabinet: () => void;
   onToggleDock: () => void;
   onToggleNotes: () => void;
   onUpdateNotebook: (next: DeviceTechnicianNotebook) => void;
@@ -249,6 +251,7 @@ export function WorkbenchHud({
   shortageNotice,
   lastPayout,
   cabinetPrompt,
+  cabinetOpen,
   actionProgress,
   solderThermalState = null,
   scrubState = null,
@@ -269,6 +272,7 @@ export function WorkbenchHud({
   onExplodedChange,
   onCameraPreset,
   onRunPowerTest,
+  onToggleCabinet,
   onToggleDock,
   onToggleNotes,
   onUpdateNotebook,
@@ -620,6 +624,18 @@ export function WorkbenchHud({
                   {cabinetPrompt.drawerLabel} · {extra.stockPrefix} {cabinetPrompt.stockQty}
                 </span>
               )}
+              <button
+                onClick={onToggleCabinet}
+                className="rounded-lg border border-slate-600/80 bg-slate-800/90 px-2 py-0.5 text-[10px] font-semibold text-slate-100 hover:bg-slate-700 transition-colors whitespace-nowrap"
+              >
+                {cabinetOpen
+                  ? lang === 'en'
+                    ? 'Close Cabinet'
+                    : 'Tutup Almari'
+                  : lang === 'en'
+                    ? 'Open Cabinet'
+                    : 'Buka Almari'}
+              </button>
             </div>
           </div>
         )}
@@ -947,6 +963,26 @@ export function WorkbenchHud({
               </div>
 
               <div className="flex items-center gap-1.5">
+                <button
+                  onClick={onToggleCabinet}
+                  className={`flex items-center gap-1 rounded-lg border px-2 py-0.5 @[640px]:py-1 text-[10px] @[640px]:text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                    cabinetOpen
+                      ? 'border-sky-500/60 bg-sky-500/20 text-sky-200 hover:bg-sky-500/30'
+                      : 'border-slate-800 bg-[#141c2b] text-slate-300 hover:bg-slate-800 hover:text-white'
+                  }`}
+                >
+                  <Package className="h-3 w-3 shrink-0" />
+                  <span>
+                    {cabinetOpen
+                      ? lang === 'en'
+                        ? 'Close Cabinet'
+                        : 'Tutup Almari'
+                      : lang === 'en'
+                        ? 'Open Cabinet'
+                        : 'Buka Almari'}
+                  </span>
+                </button>
+
                 <button
                   onClick={onToggleServiceTools}
                   className={`flex items-center gap-1 rounded-lg border px-2 py-0.5 @[640px]:py-1 text-[10px] @[640px]:text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 ${

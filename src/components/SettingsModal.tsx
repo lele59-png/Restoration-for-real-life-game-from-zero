@@ -66,7 +66,7 @@ export function SettingsModal({
       fpsLimit: 30,
       shadowsEnabled: false,
       particlesEnabled: false,
-      renderScale: 0.75,
+      renderScale: 1.0,
     });
   };
 
@@ -220,7 +220,7 @@ export function SettingsModal({
                         particlesEnabled: val !== 'low',
                         renderScale:
                           val === 'low'
-                            ? 0.75
+                            ? 1.0
                             : val === 'medium'
                               ? 1.0
                               : val === 'high'

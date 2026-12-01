@@ -69,7 +69,7 @@ function createRoundedSlabGeo(
     bevelEnabled: bevelSize > 0,
     bevelThickness: bevelSize,
     bevelSize,
-    bevelSegments: 2,
+    bevelSegments: 3,
     curveSegments,
   });
   geo.rotateX(-Math.PI / 2);
@@ -96,8 +96,8 @@ export function buildDeviceModel(
   const materials: THREE.Material[] = [];
   const textures: THREE.Texture[] = [];
 
-  const seg = isSoftwareGl ? 10 : 22;
-  const curveSeg = isSoftwareGl ? 4 : 8;
+  const seg = isSoftwareGl ? 12 : 28;
+  const curveSeg = isSoftwareGl ? 5 : 14;
 
   const trackGeo = <T extends THREE.BufferGeometry>(g: T): T => {
     geometries.push(g);
@@ -314,7 +314,7 @@ export function buildDeviceModel(
       trackGeo(createRoundedSlabGeo(1.66, 0.012, 3.18, 0.16, 0.002, curveSeg)),
       lcdMat,
     );
-    amoledUnder.position.y = 0.002;
+    amoledUnder.position.y = 0.012;
     // Internal display FPC ribbon curling up onto chassis rim so player can inspect/clean/solder it
     const lcdFlex = new THREE.Mesh(
       trackGeo(new THREE.BoxGeometry(0.18, 0.014, 0.34)),
@@ -379,7 +379,7 @@ export function buildDeviceModel(
       trackGeo(new THREE.BoxGeometry(0.28, 0.012, 1.55)),
       trackMat(matCopper.clone()),
     );
-    copperHeatStrip.position.set(0.08, 0.117, -0.05);
+    copperHeatStrip.position.set(0.08, 0.123, -0.05);
     frameGroup.add(vaporChamber, copperHeatStrip);
 
     // Side Volume button + interactive Power Button & Tactile Flex (sm_power_btn)
@@ -937,7 +937,7 @@ export function buildDeviceModel(
       trackGeo(createRoundedSlabGeo(1.66, 0.012, 3.22, 0.14, 0.002, curveSeg)),
       lcd4gMat,
     );
-    lcdUnder.position.y = 0.002;
+    lcdUnder.position.y = 0.012;
     const lcd4gFlex = new THREE.Mesh(
       trackGeo(new THREE.BoxGeometry(0.18, 0.014, 0.34)),
       trackMat(new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.36, metalness: 0.3 })),
@@ -1393,23 +1393,23 @@ export function buildDeviceModel(
         }),
       ),
     );
-    rearGlassPlate.position.y = -0.004;
+    rearGlassPlate.position.y = 0.012;
     frameGroup.add(rearGlassPlate);
 
     if (isXr) {
       // iPhone XR Single 12MP Wide Camera Module + Flash underneath rear glass
       const xrCamRing = new THREE.Mesh(
-        trackGeo(new THREE.CylinderGeometry(0.145, 0.145, 0.036, 20)),
+        trackGeo(new THREE.CylinderGeometry(0.145, 0.145, 0.036, seg)),
         trackMat(iosChassisMat),
       );
-      xrCamRing.position.set(-0.56, -0.014, -1.24);
+      xrCamRing.position.set(-0.56, 0.01, -1.24);
       frameGroup.add(xrCamRing);
     } else {
       const rearBump = new THREE.Mesh(
         trackGeo(createRoundedSlabGeo(0.76, 0.04, 0.78, 0.15, 0.008, curveSeg)),
         trackMat(matTitanium.clone()),
       );
-      rearBump.position.set(-0.42, 0.0, -1.14);
+      rearBump.position.set(-0.42, 0.016, -1.14);
       frameGroup.add(rearBump);
     }
 

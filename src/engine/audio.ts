@@ -1421,14 +1421,14 @@ class RepairAudioEngine {
     });
   }
 
-  public playCabinetDrawer(kind: 'open' | 'pick'): void {
+  public playCabinetDrawer(kind: 'open' | 'close' | 'pick'): void {
     const ctx = this.ensureContext();
     if (!ctx) return;
     const now = ctx.currentTime;
     const out = this.getOutputNode(ctx);
 
     // Drawer rail slide noise burst
-    const dur = kind === 'open' ? 0.14 : 0.11;
+    const dur = kind === 'open' ? 0.14 : kind === 'close' ? 0.12 : 0.11;
     const bufLen = Math.floor(ctx.sampleRate * dur);
     const buf = ctx.createBuffer(1, bufLen, ctx.sampleRate);
     const ch = buf.getChannelData(0);
@@ -1441,15 +1441,33 @@ class RepairAudioEngine {
 
     const filter = ctx.createBiquadFilter();
     filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(kind === 'open' ? 680 : 1250, now);
+    filter.frequency.setValueAtTime(
+      kind === 'open' ? 680 : kind === 'close' ? 420 : 1250,
+      now,
+    );
     filter.Q.setValueAtTime(1.4, now);
 
     const nGain = ctx.createGain();
-    nGain.gain.setValueAtTime(0.055, now);
+    nGain.gain.setValueAtTime(kind === 'close' ? 0.065 : 0.055, now);
     src.connect(filter);
     filter.connect(nGain);
     nGain.connect(out);
     src.start(now);
+
+    if (kind === 'close') {
+      const thud = ctx.createOscillator();
+      thud.type = 'triangle';
+      thud.frequency.setValueAtTime(145, now + 0.07);
+      thud.frequency.exponentialRampToValueAtTime(68, now + 0.14);
+      const tGain = ctx.createGain();
+      tGain.gain.setValueAtTime(0.0001, now);
+      tGain.gain.linearRampToValueAtTime(0.06, now + 0.08);
+      tGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.15);
+      thud.connect(tGain);
+      tGain.connect(out);
+      thud.start(now + 0.06);
+      thud.stop(now + 0.16);
+    }
 
     if (kind === 'pick') {
       // Crisp component pickup clink onto ESD staging tray

@@ -3,6 +3,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { PHONE_FAULT_META } from '../data/phoneFaults';
 import { getPhoneModelSpec } from '../data/phoneModels';
 import { getLocalizedDeviceCase } from '../i18n/deviceLocalization';
+import { getGpuProbeInfo } from './gpuProbe';
 import {
   CustomerOrder,
   CustomerSpeechBubble,
@@ -138,23 +139,23 @@ function createShopSignTexture(): THREE.CanvasTexture {
 
 function createFloorTileTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 256;
+  canvas.width = 512;
+  canvas.height = 512;
   const ctx = canvas.getContext('2d')!;
 
   ctx.fillStyle = '#1a2230';
-  ctx.fillRect(0, 0, 256, 256);
+  ctx.fillRect(0, 0, 512, 512);
 
-  ctx.strokeStyle = '#253042';
-  ctx.lineWidth = 3;
-  for (let i = 0; i <= 256; i += 64) {
+  ctx.strokeStyle = '#263246';
+  ctx.lineWidth = 4;
+  for (let i = 0; i <= 512; i += 128) {
     ctx.beginPath();
     ctx.moveTo(i, 0);
-    ctx.lineTo(i, 256);
+    ctx.lineTo(i, 512);
     ctx.stroke();
     ctx.beginPath();
     ctx.moveTo(0, i);
-    ctx.lineTo(256, i);
+    ctx.lineTo(512, i);
     ctx.stroke();
   }
 
@@ -275,6 +276,13 @@ export class WorkshopWalkthroughEngine {
   private workbenchBeacon!: THREE.Mesh;
   private counterBeacon!: THREE.Mesh;
   private supplyBeacons: THREE.Mesh[] = [];
+  private supplyCabinetDoors: Array<{
+    kind: 'supply_soldering' | 'supply_cleaning' | 'supply_components';
+    posZ: number;
+    leftPivot: THREE.Group;
+    rightPivot: THREE.Group;
+    openAmount: number;
+  }> = [];
 
   // Collision AABBs
   private colliders: AabbBox[] = [];
@@ -293,11 +301,9 @@ export class WorkshopWalkthroughEngine {
   private lastBubbleEmitTs = 0;
   private hadVisibleBubbles = false;
   private isMobileViewport = false;
-  private adaptiveScaleFactor = 1.0;
-  private renderFrameIndex = 0;
-  private hasMovingCustomer = false;
-  private slowWindowStreak = 0;
-  private fastWindowStreak = 0;
+  private lastViewportW = 0;
+  private lastViewportH = 0;
+  private maxAniso = 1;
 
   // Dispose tracking
   private geometries: THREE.BufferGeometry[] = [];
@@ -335,29 +341,15 @@ export class WorkshopWalkthroughEngine {
   }
 
   private trackTex<T extends THREE.Texture>(t: T): T {
+    t.anisotropy = Math.max(t.anisotropy || 1, this.maxAniso);
     this.textures.push(t);
     return t;
   }
 
   private detectSoftwareGl(): void {
-    try {
-      const probe = document.createElement('canvas');
-      const gl = probe.getContext('webgl2');
-      if (!gl) {
-        this.isSoftwareGl = true;
-        this.gpuName = 'Software WebGL';
-        return;
-      }
-      const ext = gl.getExtension('WEBGL_debug_renderer_info');
-      const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
-      const gpu = String(gl.getParameter(param) || 'WebGL2');
-      gl.getExtension('WEBGL_lose_context')?.loseContext();
-      this.gpuName = gpu;
-      this.isSoftwareGl = /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
-    } catch {
-      this.isSoftwareGl = true;
-      this.gpuName = 'Software Fallback';
-    }
+    const probe = getGpuProbeInfo();
+    this.isSoftwareGl = probe.isSoftwareGl;
+    this.gpuName = probe.gpuName;
   }
 
   private initScene(): void {
@@ -368,15 +360,18 @@ export class WorkshopWalkthroughEngine {
       Math.min(width, height) < 640;
 
     this.renderer = new THREE.WebGLRenderer({
-      antialias: !this.isSoftwareGl && this.settings.graphicsQuality !== 'low',
+      antialias: !this.isSoftwareGl,
       powerPreference: 'high-performance',
     });
+    this.lastViewportW = width;
+    this.lastViewportH = height;
+    this.maxAniso = this.renderer.capabilities.getMaxAnisotropy();
     this.renderer.setSize(width, height);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.06;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.renderer.shadowMap.autoUpdate = false;
+    this.renderer.shadowMap.autoUpdate = true;
     this.renderer.shadowMap.needsUpdate = true;
     this.container.appendChild(this.renderer.domElement);
 
@@ -411,12 +406,13 @@ export class WorkshopWalkthroughEngine {
     this.cityMoon = new THREE.DirectionalLight(0x93c5fd, 0.95);
     this.cityMoon.position.set(8, 18, -22);
     this.cityMoon.shadow.camera.near = 2;
-    this.cityMoon.shadow.camera.far = 55;
-    this.cityMoon.shadow.camera.left = -16;
-    this.cityMoon.shadow.camera.right = 16;
-    this.cityMoon.shadow.camera.top = 16;
-    this.cityMoon.shadow.camera.bottom = -16;
+    this.cityMoon.shadow.camera.far = 50;
+    this.cityMoon.shadow.camera.left = -8;
+    this.cityMoon.shadow.camera.right = 8;
+    this.cityMoon.shadow.camera.top = 8;
+    this.cityMoon.shadow.camera.bottom = -8;
     this.cityMoon.shadow.bias = -0.0008;
+    this.cityMoon.shadow.normalBias = 0.025;
     this.scene.add(this.cityMoon);
   }
 
@@ -930,6 +926,52 @@ export class WorkshopWalkthroughEngine {
       beacon.position.set(-0.42, 1.38, 0);
       this.supplyBeacons.push(beacon);
 
+      // Hinged translucent cabinet doors (swing open when player approaches, close when stepping back)
+      const doorMat = this.trackMat(
+        new THREE.MeshPhysicalMaterial({
+          color: 0xdbeafe,
+          roughness: 0.14,
+          metalness: 0.08,
+          clearcoat: 1.0,
+          transparent: true,
+          opacity: 0.26,
+          depthWrite: false,
+        }),
+      );
+      const doorFrameMat = this.trackMat(
+        new THREE.MeshStandardMaterial({
+          color: bay.accentHex,
+          roughness: 0.35,
+          metalness: 0.65,
+        }),
+      );
+      const makeDoorLeaf = (hingeZ: number, spanSign: 1 | -1) => {
+        const pivot = new THREE.Group();
+        pivot.position.set(-0.33, 1.02, hingeZ);
+        const leafGlass = new THREE.Mesh(
+          this.trackGeo(new THREE.BoxGeometry(0.024, 1.62, 0.56)),
+          doorMat,
+        );
+        leafGlass.position.set(0, 0, spanSign * 0.28);
+        const handle = new THREE.Mesh(
+          this.trackGeo(new THREE.BoxGeometry(0.036, 0.22, 0.03)),
+          doorFrameMat,
+        );
+        handle.position.set(-0.022, 0, spanSign * 0.51);
+        pivot.add(leafGlass, handle);
+        rack.add(pivot);
+        return pivot;
+      };
+      const leftDoorPivot = makeDoorLeaf(-0.56, 1);
+      const rightDoorPivot = makeDoorLeaf(0.56, -1);
+      this.supplyCabinetDoors.push({
+        kind: bay.kind,
+        posZ: bay.z,
+        leftPivot: leftDoorPivot,
+        rightPivot: rightDoorPivot,
+        openAmount: 0,
+      });
+
       rack.add(hitVol, beacon);
       this.scene.add(rack);
     });
@@ -1221,18 +1263,18 @@ export class WorkshopWalkthroughEngine {
   }
 
   private applyEffectivePixelRatio(): void {
-    const dprCap = this.isMobileViewport ? 1.5 : 2.0;
+    const dprCap = this.isMobileViewport ? 1.75 : 2.0;
     const dprBase = this.isSoftwareGl ? 1.0 : Math.min(window.devicePixelRatio || 1, dprCap);
     const qualityCap =
       this.settings.graphicsQuality === 'low'
-        ? 0.85
+        ? 1.0
         : this.settings.graphicsQuality === 'medium'
-          ? 1.2
+          ? 1.35
           : this.settings.graphicsQuality === 'high'
-            ? 1.6
+            ? 1.75
             : dprCap;
     const rawRatio = Math.min(qualityCap, dprBase * this.settings.renderScale);
-    const targetRatio = Math.max(0.6, rawRatio * this.adaptiveScaleFactor);
+    const targetRatio = Math.max(this.settings.renderScale < 1 ? 0.75 : 1.0, rawRatio);
     if (Math.abs(this.renderer.getPixelRatio() - targetRatio) > 0.02) {
       this.renderer.setPixelRatio(targetRatio);
     }
@@ -1240,9 +1282,6 @@ export class WorkshopWalkthroughEngine {
 
   public applySettings(next: RepairSettings): void {
     this.settings = { ...next };
-    this.adaptiveScaleFactor = 1.0;
-    this.slowWindowStreak = 0;
-    this.fastWindowStreak = 0;
     this.applyEffectivePixelRatio();
 
     this.scene.environmentIntensity =
@@ -1264,6 +1303,7 @@ export class WorkshopWalkthroughEngine {
 
     const allowShadows = !this.isSoftwareGl && next.shadowsEnabled && next.graphicsQuality !== 'low';
     this.renderer.shadowMap.enabled = allowShadows;
+    this.renderer.shadowMap.autoUpdate = allowShadows;
     this.cityMoon.castShadow = allowShadows;
     // Never cast 6-face cubemap PointLight shadows in walkthrough (prevents GPU stall in High/Ultra)
     this.shopLight.castShadow = false;
@@ -1271,8 +1311,8 @@ export class WorkshopWalkthroughEngine {
     const maxTex = this.renderer.capabilities.maxTextureSize || 2048;
     const targetShadowSize =
       next.graphicsQuality === 'ultra' || next.graphicsQuality === 'high'
-        ? Math.min(1024, maxTex)
-        : 512;
+        ? Math.min(2048, maxTex)
+        : Math.min(1024, maxTex);
     if (this.cityMoon.shadow.mapSize.width !== targetShadowSize) {
       this.cityMoon.shadow.mapSize.set(targetShadowSize, targetShadowSize);
       this.cityMoon.shadow.map?.dispose();
@@ -1376,6 +1416,10 @@ export class WorkshopWalkthroughEngine {
     if (this.disposed) return;
     const w = this.container.clientWidth || window.innerWidth;
     const h = this.container.clientHeight || window.innerHeight;
+    if (w <= 0 || h <= 0) return;
+    if (w === this.lastViewportW && h === this.lastViewportH) return;
+    this.lastViewportW = w;
+    this.lastViewportH = h;
     this.camera.aspect = w / Math.max(1, h);
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
@@ -1447,14 +1491,12 @@ export class WorkshopWalkthroughEngine {
     }
 
     // 2. Update customer avatars
-    let anyMoving = false;
     for (const [id, node] of this.customers.entries()) {
       const dx = node.goal.x - node.pos.x;
       const dz = node.goal.z - node.pos.z;
       const dist = Math.hypot(dx, dz);
 
       if (dist > 0.08) {
-        anyMoving = true;
         const step = Math.min(dist, 1.45 * delta);
         node.pos.x += (dx / dist) * step;
         node.pos.z += (dz / dist) * step;
@@ -1486,14 +1528,22 @@ export class WorkshopWalkthroughEngine {
         );
       }
     }
-    this.hasMovingCustomer = anyMoving;
-
-    // 3. Beacon hover pulse
+    // 3. Beacon hover pulse & Supply cabinet doors smooth open/close
     const s = 1 + Math.sin(elapsed * 4.5) * 0.08;
     this.workbenchBeacon.scale.set(s, s, 1);
     this.counterBeacon.scale.set(s, s, 1);
     for (const sb of this.supplyBeacons) {
       sb.scale.set(s, s, 1);
+    }
+
+    for (const cab of this.supplyCabinetDoors) {
+      const d = Math.hypot(this.playerPos.x - 4.25, this.playerPos.z - cab.posZ);
+      const isTarget = this.currentTarget?.kind === cab.kind;
+      const targetOpen = isTarget || d < 2.25 ? 1 : 0;
+      cab.openAmount = THREE.MathUtils.damp(cab.openAmount, targetOpen, 7.5, delta);
+      const swing = cab.openAmount * Math.PI * 0.56;
+      cab.leftPivot.rotation.y = -swing;
+      cab.rightPivot.rotation.y = swing;
     }
   }
 
@@ -1608,7 +1658,7 @@ export class WorkshopWalkthroughEngine {
 
       const ts = performance.now();
       const fpsLimit = this.settings.fpsLimit;
-      const minInterval = fpsLimit > 0 ? (1000 / fpsLimit) * 0.88 : 0;
+      const minInterval = fpsLimit === 30 ? 31 : fpsLimit === 120 ? 7.5 : 0;
 
       if (!this.isSoftwareGl && minInterval > 0 && ts - this.lastRenderTs < minInterval) {
         this.rafId = requestAnimationFrame(tick);
@@ -1623,17 +1673,8 @@ export class WorkshopWalkthroughEngine {
       this.updateCustomersAndTraffic(delta, ts / 1000);
       this.updateInteractTarget(ts);
 
-      if (this.renderer.shadowMap.enabled) {
-        this.renderFrameIndex++;
-        const shadowCadence = this.hasMovingCustomer ? 3 : 10;
-        if (this.renderFrameIndex % shadowCadence === 0) {
-          this.renderer.shadowMap.needsUpdate = true;
-        }
-      }
-
       this.renderer.render(this.scene, this.camera);
       this.updateCustomerBubbles(ts);
-      const drawCostMs = performance.now() - ts;
 
       this.fpsFrameCount++;
       const winElapsed = ts - this.fpsWindowStart;
@@ -1642,30 +1683,6 @@ export class WorkshopWalkthroughEngine {
         const frameMs = Math.round((winElapsed / Math.max(1, this.fpsFrameCount)) * 10) / 10;
         this.fpsFrameCount = 0;
         this.fpsWindowStart = ts;
-
-        if (!this.isSoftwareGl) {
-          const budgetMs = fpsLimit === 120 ? 13 : fpsLimit === 30 ? 41 : 23;
-          if (frameMs > budgetMs || drawCostMs > 18) {
-            this.slowWindowStreak++;
-            this.fastWindowStreak = 0;
-            if (this.slowWindowStreak >= 2 && this.adaptiveScaleFactor > 0.68) {
-              this.adaptiveScaleFactor = Math.max(0.68, this.adaptiveScaleFactor - 0.1);
-              this.applyEffectivePixelRatio();
-              this.slowWindowStreak = 0;
-            }
-          } else if (frameMs < budgetMs * 0.78 && drawCostMs < 10) {
-            this.slowWindowStreak = 0;
-            this.fastWindowStreak++;
-            if (this.fastWindowStreak >= 6 && this.adaptiveScaleFactor < 1.0) {
-              this.adaptiveScaleFactor = Math.min(1.0, this.adaptiveScaleFactor + 0.05);
-              this.applyEffectivePixelRatio();
-              this.fastWindowStreak = 0;
-            }
-          } else {
-            this.slowWindowStreak = 0;
-            this.fastWindowStreak = 0;
-          }
-        }
 
         this.callbacks.onTelemetry?.({
           fps,
