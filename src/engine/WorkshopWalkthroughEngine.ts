@@ -2,6 +2,14 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { getPhoneModelSpec } from '../data/phoneModels';
 import { getLocalizedDeviceCase } from '../i18n/deviceLocalization';
+import {
+  createClothingPantsTexture,
+  createClothingShirtTexture,
+  createLimbSkinTexture,
+  createRealisticFaceTexture,
+  createShoeTexture,
+  hashStringSeed,
+} from './characterTextures';
 import { createChamferedBlockGeo, createPillBarGeo, createRoundedSlabGeo } from './geoUtils';
 import { getGpuProbeInfo } from './gpuProbe';
 import { repairAudio } from './audio';
@@ -11,6 +19,15 @@ import {
   PerformanceTelemetry,
   RepairSettings,
 } from '../types/repair';
+
+const FEMALE_CUSTOMER_NAMES = new Set([
+  'Siti Nurhaliza',
+  'Mei Ling',
+  'Dewi Lestari',
+  'Nadia Sofea',
+  'Putri Amanda',
+  'Hannah Wong',
+]);
 
 export type WorkshopInteractTarget =
   | { kind: 'workbench' }
@@ -22,6 +39,8 @@ export type WorkshopInteractTarget =
   | { kind: 'customer'; customerId: string }
   | null;
 
+export type WalkSitCinematicPhase = 'pickup' | 'walk' | 'sit' | 'focus';
+
 export interface WorkshopCallbacks {
   onInteractTargetChange: (target: WorkshopInteractTarget) => void;
   onTelemetry?: (t: PerformanceTelemetry) => void;
@@ -29,14 +48,27 @@ export interface WorkshopCallbacks {
   onCustomerBubblesUpdate?: (bubbles: CustomerSpeechBubble[]) => void;
 }
 
+interface ArticulatedHumanRig {
+  root: THREE.Group;
+  hipsGroup: THREE.Group;
+  torsoGroup: THREE.Group;
+  headGroup: THREE.Group;
+  leftHip: THREE.Group;
+  rightHip: THREE.Group;
+  leftKnee: THREE.Group;
+  rightKnee: THREE.Group;
+  leftShoulder: THREE.Group;
+  rightShoulder: THREE.Group;
+  leftElbow: THREE.Group;
+  rightElbow: THREE.Group;
+  parcelGroup: THREE.Group;
+}
+
 interface CustomerAvatarNode {
   id: string;
   order: CustomerOrder;
   root: THREE.Group;
-  leftLeg: THREE.Mesh;
-  rightLeg: THREE.Mesh;
-  leftArm: THREE.Mesh;
-  rightArm: THREE.Mesh;
+  rig: ArticulatedHumanRig;
   pos: THREE.Vector3;
   goal: THREE.Vector3;
   walkPhase: number;
@@ -279,8 +311,10 @@ export class WorkshopWalkthroughEngine {
   private chairBeacon!: THREE.Mesh;
   private benchChairGroup!: THREE.Group;
   private benchChairPos = new THREE.Vector3(-2.45, 0, 0.78);
+  private playerAvatar!: ArticulatedHumanRig;
   private sitAnim: {
     active: boolean;
+    mode: 'counter_walk_sit' | 'chair_sit';
     elapsed: number;
     duration: number;
     startPos: THREE.Vector3;
@@ -288,6 +322,12 @@ export class WorkshopWalkthroughEngine {
     startPitch: number;
     startChairZ: number;
     startChairYaw: number;
+    walkCurve: THREE.CatmullRomCurve3;
+    walkPhase: number;
+    camPos: THREE.Vector3;
+    camLook: THREE.Vector3;
+    lastPhase: WalkSitCinematicPhase | '';
+    onPhaseChange?: (phase: WalkSitCinematicPhase) => void;
     onComplete: () => void;
   } | null = null;
   private counterBeacon!: THREE.Mesh;
@@ -803,6 +843,23 @@ export class WorkshopWalkthroughEngine {
     });
     this.scene.add(this.benchChairGroup);
     this.colliders.push({ minX: -2.84, maxX: -2.06, minZ: 0.48, maxZ: 1.06 });
+
+    // Articulated Player Technician Avatar (revealed during third-person cinematic walk & sit!)
+    this.playerAvatar = this.buildArticulatedHumanRig({
+      nameSeed: 'Technician zer0 Master',
+      shirtHex: 0x1e293b,
+      pantsHex: 0x1e3a5f,
+      skinHex: 0xe0ac69,
+      hairHex: 0x111827,
+      accentHex: 0xf59e0b,
+      hasGlasses: false,
+      hasCap: false,
+      isFemale: false,
+      isTechnician: true,
+      castShadow: true,
+    });
+    this.playerAvatar.root.visible = false;
+    this.scene.add(this.playerAvatar.root);
 
     // Pegboard behind left wall next to workbench
     const pegboard = new THREE.Mesh(
@@ -1368,81 +1425,316 @@ export class WorkshopWalkthroughEngine {
     }
   }
 
-  private createCustomerAvatar(order: CustomerOrder): CustomerAvatarNode {
-    const app = order.appearance;
+  private buildArticulatedHumanRig(opts: {
+    nameSeed: string;
+    shirtHex: number;
+    pantsHex: number;
+    skinHex: number;
+    hairHex: number;
+    accentHex: number;
+    hasGlasses: boolean;
+    hasCap: boolean;
+    isFemale: boolean;
+    isTechnician: boolean;
+    castShadow?: boolean;
+  }): ArticulatedHumanRig {
+    const seed = hashStringSeed(opts.nameSeed);
     const root = new THREE.Group();
 
-    const shirtMat = this.trackMat(new THREE.MeshStandardMaterial({ color: app.shirtHex, roughness: 0.72 }));
-    const pantsMat = this.trackMat(new THREE.MeshStandardMaterial({ color: app.pantsHex, roughness: 0.8 }));
-    const skinMat = this.trackMat(new THREE.MeshStandardMaterial({ color: app.skinHex, roughness: 0.65 }));
-    const hairMat = this.trackMat(new THREE.MeshStandardMaterial({ color: app.hairHex, roughness: 0.85 }));
-    const shoeMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.7 }));
-    const boxMat = this.trackMat(new THREE.MeshStandardMaterial({ color: app.accentHex, roughness: 0.45 }));
+    const faceTex = this.trackTex(
+      createRealisticFaceTexture({
+        skinHex: opts.skinHex,
+        hairHex: opts.hairHex,
+        accentHex: opts.accentHex,
+        isFemale: opts.isFemale,
+        isTechnician: opts.isTechnician,
+        seed,
+      }),
+    );
+    const shirtTex = this.trackTex(
+      createClothingShirtTexture({
+        shirtHex: opts.shirtHex,
+        accentHex: opts.accentHex,
+        isTechnician: opts.isTechnician,
+        isFemale: opts.isFemale,
+      }),
+    );
+    const pantsTex = this.trackTex(createClothingPantsTexture(opts.pantsHex));
+    const limbSkinTex = this.trackTex(createLimbSkinTexture(opts.skinHex));
+    const shoeTex = this.trackTex(createShoeTexture(opts.accentHex));
 
-    const legGeo = this.trackGeo(new THREE.CapsuleGeometry(0.075, 0.56, 6, 12));
-    const leftLeg = new THREE.Mesh(legGeo, pantsMat);
-    leftLeg.position.set(-0.1, 0.36, 0);
-    const rightLeg = new THREE.Mesh(legGeo, pantsMat);
-    rightLeg.position.set(0.1, 0.36, 0);
+    const faceMat = this.trackMat(
+      new THREE.MeshStandardMaterial({ map: faceTex, roughness: 0.56, metalness: 0.02 }),
+    );
+    const limbSkinMat = this.trackMat(
+      new THREE.MeshStandardMaterial({ map: limbSkinTex, roughness: 0.6, metalness: 0.02 }),
+    );
+    const shirtMat = this.trackMat(
+      new THREE.MeshStandardMaterial({ map: shirtTex, roughness: 0.78 }),
+    );
+    const pantsMat = this.trackMat(
+      new THREE.MeshStandardMaterial({ map: pantsTex, roughness: 0.84 }),
+    );
+    const hairMat = this.trackMat(
+      new THREE.MeshStandardMaterial({ color: opts.hairHex, roughness: 0.82 }),
+    );
+    const shoeMat = this.trackMat(
+      new THREE.MeshStandardMaterial({ map: shoeTex, roughness: 0.68 }),
+    );
+    const darkTrimMat = this.trackMat(
+      new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.55, metalness: 0.25 }),
+    );
+    const boxMat = this.trackMat(
+      new THREE.MeshStandardMaterial({ color: opts.accentHex, roughness: 0.42, metalness: 0.15 }),
+    );
 
+    const hipsGroup = new THREE.Group();
+    hipsGroup.position.set(0, 0.88, 0);
+    root.add(hipsGroup);
+
+    // Legs (hip -> thigh -> knee -> shin -> sneaker)
+    const thighGeo = this.trackGeo(new THREE.CapsuleGeometry(0.072, 0.24, 6, 12));
+    const shinGeo = this.trackGeo(new THREE.CapsuleGeometry(0.06, 0.24, 6, 12));
+    const shoeGeo = this.trackGeo(createRoundedSlabGeo(0.115, 0.082, 0.235, 0.032, 0.01, 4));
+
+    const buildLeg = (sideX: number) => {
+      const hip = new THREE.Group();
+      hip.position.set(sideX, 0, 0);
+      const thigh = new THREE.Mesh(thighGeo, pantsMat);
+      thigh.position.set(0, -0.2, 0);
+      hip.add(thigh);
+
+      const knee = new THREE.Group();
+      knee.position.set(0, -0.4, 0);
+      const shin = new THREE.Mesh(shinGeo, pantsMat);
+      shin.position.set(0, -0.19, 0);
+      const shoe = new THREE.Mesh(shoeGeo, shoeMat);
+      shoe.position.set(0, -0.432, 0.042);
+      knee.add(shin, shoe);
+      hip.add(knee);
+      hipsGroup.add(hip);
+      return { hip, knee };
+    };
+
+    const leftLegRig = buildLeg(-0.1);
+    const rightLegRig = buildLeg(0.1);
+
+    // Torso, Waist, Collar & Neck
+    const torsoGroup = new THREE.Group();
+    torsoGroup.position.set(0, 0.02, 0);
+    hipsGroup.add(torsoGroup);
+
+    const belt = new THREE.Mesh(
+      this.trackGeo(createRoundedSlabGeo(0.39, 0.095, 0.225, 0.042, 0.015, 4)),
+      pantsMat,
+    );
+    belt.position.set(0, 0.04, 0);
+
+    const torsoWidth = opts.isFemale ? 0.39 : 0.43;
+    const torsoDepth = opts.isFemale ? 0.22 : 0.245;
     const torso = new THREE.Mesh(
-      this.trackGeo(createRoundedSlabGeo(0.42, 0.56, 0.24, 0.075, 0.025, 4)),
+      this.trackGeo(createRoundedSlabGeo(torsoWidth, 0.48, torsoDepth, 0.072, 0.024, 4)),
       shirtMat,
     );
-    torso.position.y = 1.02;
+    torso.position.set(0, 0.29, 0);
 
-    const head = new THREE.Mesh(this.trackGeo(new THREE.SphereGeometry(0.155, 16, 12)), skinMat);
-    head.scale.set(0.94, 1.04, 0.96);
-    head.position.y = 1.48;
-
-    const hair = new THREE.Mesh(
-      this.trackGeo(new THREE.SphereGeometry(0.162, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.56)),
-      hairMat,
+    const collarRing = new THREE.Mesh(
+      this.trackGeo(new THREE.CylinderGeometry(0.082, 0.115, 0.055, 14)),
+      shirtMat,
     );
-    hair.position.set(0, 1.5, -0.015);
+    collarRing.position.set(0, 0.52, 0.005);
 
-    const eyeMat = this.trackMat(new THREE.MeshBasicMaterial({ color: 0x0f172a }));
-    const eyeGeo = this.trackGeo(new THREE.SphereGeometry(0.02, 8, 8));
-    const leftEye = new THREE.Mesh(eyeGeo, eyeMat);
-    leftEye.position.set(-0.052, 1.49, 0.135);
-    const rightEye = new THREE.Mesh(eyeGeo, eyeMat);
-    rightEye.position.set(0.052, 1.49, 0.135);
-    const mouth = new THREE.Mesh(
-      this.trackGeo(createPillBarGeo(0.06, 0.015, 0.015, 3)),
-      this.trackMat(new THREE.MeshBasicMaterial({ color: 0x9a3412 })),
+    const neck = new THREE.Mesh(
+      this.trackGeo(new THREE.CylinderGeometry(0.055, 0.064, 0.13, 14)),
+      limbSkinMat,
     );
-    mouth.position.set(0, 1.41, 0.14);
+    neck.position.set(0, 0.565, 0.005);
 
-    const armGeo = this.trackGeo(new THREE.CapsuleGeometry(0.06, 0.36, 6, 10));
-    const leftArm = new THREE.Mesh(armGeo, shirtMat);
-    leftArm.position.set(-0.28, 1.02, 0);
-    const rightArm = new THREE.Mesh(armGeo, shirtMat);
-    rightArm.position.set(0.28, 1.02, 0.08);
-    rightArm.rotation.x = -0.35;
+    torsoGroup.add(belt, torso, collarRing, neck);
 
-    // Small broken device parcel held in hand
-    const parcel = new THREE.Mesh(
-      this.trackGeo(createRoundedSlabGeo(0.22, 0.08, 0.18, 0.025, 0.008, 4)),
-      boxMat,
+    // Head with Realistic Face CanvasTexture + Sculpted Nose, Ears, Hair, Cap & Glasses
+    const headGroup = new THREE.Group();
+    headGroup.position.set(0, 0.675, 0.008);
+    torsoGroup.add(headGroup);
+
+    const headGeo = this.trackGeo(
+      new THREE.SphereGeometry(0.155, 28, 22, -Math.PI / 2, Math.PI * 2),
     );
-    parcel.position.set(0.22, 0.84, 0.24);
+    const headMesh = new THREE.Mesh(headGeo, faceMat);
+    headMesh.scale.set(0.93, 1.05, 0.97);
+    headGroup.add(headMesh);
 
-    if (app.hasCap) {
-      const capBrim = new THREE.Mesh(
-        this.trackGeo(createRoundedSlabGeo(0.28, 0.036, 0.15, 0.04, 0.008, 4)),
+    const noseBridge = new THREE.Mesh(
+      this.trackGeo(new THREE.CapsuleGeometry(0.014, 0.026, 4, 8)),
+      limbSkinMat,
+    );
+    noseBridge.position.set(0, -0.012, 0.146);
+    noseBridge.rotation.x = 0.24;
+    headGroup.add(noseBridge);
+
+    const earGeo = this.trackGeo(new THREE.SphereGeometry(0.029, 10, 8));
+    [-1, 1].forEach((side) => {
+      const ear = new THREE.Mesh(earGeo, limbSkinMat);
+      ear.scale.set(0.42, 1.0, 0.72);
+      ear.position.set(side * 0.142, -0.006, -0.008);
+      headGroup.add(ear);
+    });
+
+    if (opts.hasCap) {
+      const capCrown = new THREE.Mesh(
+        this.trackGeo(new THREE.SphereGeometry(0.167, 20, 10, 0, Math.PI * 2, 0, Math.PI * 0.52)),
         boxMat,
       );
-      capBrim.position.set(0, 1.57, 0.13);
-      root.add(capBrim);
-    }
-    if (app.hasGlasses) {
-      const glassFrame = new THREE.Mesh(
-        this.trackGeo(createPillBarGeo(0.24, 0.045, 0.035, 3)),
-        shoeMat,
+      capCrown.scale.set(0.96, 1.02, 1.0);
+      capCrown.position.set(0, 0.025, -0.01);
+      const capBrim = new THREE.Mesh(
+        this.trackGeo(createRoundedSlabGeo(0.26, 0.026, 0.145, 0.04, 0.008, 4)),
+        darkTrimMat,
       );
-      glassFrame.position.set(0, 1.495, 0.145);
-      root.add(glassFrame);
+      capBrim.position.set(0, 0.072, 0.13);
+      capBrim.rotation.x = 0.12;
+      headGroup.add(capCrown, capBrim);
+    } else {
+      const hairCap = new THREE.Mesh(
+        this.trackGeo(new THREE.SphereGeometry(0.161, 22, 12, 0, Math.PI * 2, 0, Math.PI * 0.56)),
+        hairMat,
+      );
+      hairCap.scale.set(0.95, 1.04, 0.99);
+      hairCap.position.set(0, 0.018, -0.016);
+
+      const frontHair = new THREE.Mesh(
+        this.trackGeo(createRoundedSlabGeo(0.23, 0.056, 0.095, 0.036, 0.014, 3)),
+        hairMat,
+      );
+      frontHair.position.set(0, 0.106, 0.088);
+      frontHair.rotation.x = 0.34;
+      headGroup.add(hairCap, frontHair);
+
+      if (opts.isFemale) {
+        const backHair = new THREE.Mesh(
+          this.trackGeo(createRoundedSlabGeo(0.275, 0.28, 0.12, 0.06, 0.022, 4)),
+          hairMat,
+        );
+        backHair.position.set(0, -0.068, -0.098);
+        headGroup.add(backHair);
+      }
     }
+
+    if (opts.hasGlasses) {
+      const lensMat = this.trackMat(
+        new THREE.MeshPhysicalMaterial({
+          color: 0xbae6fd,
+          transparent: true,
+          opacity: 0.34,
+          roughness: 0.1,
+        }),
+      );
+      [-0.052, 0.052].forEach((gx) => {
+        const rim = new THREE.Mesh(
+          this.trackGeo(createRoundedSlabGeo(0.082, 0.052, 0.014, 0.014, 0.003, 3)),
+          darkTrimMat,
+        );
+        rim.position.set(gx, 0.008, 0.146);
+        const lens = new THREE.Mesh(
+          this.trackGeo(new THREE.PlaneGeometry(0.066, 0.036)),
+          lensMat,
+        );
+        lens.position.set(gx, 0.008, 0.154);
+        headGroup.add(rim, lens);
+      });
+      const bridge = new THREE.Mesh(
+        this.trackGeo(createPillBarGeo(0.036, 0.01, 0.01, 3)),
+        darkTrimMat,
+      );
+      bridge.position.set(0, 0.012, 0.15);
+      headGroup.add(bridge);
+    }
+
+    // Articulated Arms (shoulder -> short sleeve upper arm -> elbow -> skin forearm + hand)
+    const upperArmGeo = this.trackGeo(new THREE.CapsuleGeometry(0.056, 0.15, 6, 12));
+    const foreArmGeo = this.trackGeo(new THREE.CapsuleGeometry(0.046, 0.16, 6, 12));
+    const handGeo = this.trackGeo(new THREE.SphereGeometry(0.045, 12, 10));
+
+    const buildArm = (sideX: number) => {
+      const shoulder = new THREE.Group();
+      shoulder.position.set(sideX, 0.455, 0);
+      const upperArm = new THREE.Mesh(upperArmGeo, shirtMat);
+      upperArm.position.set(0, -0.105, 0);
+      shoulder.add(upperArm);
+
+      const elbow = new THREE.Group();
+      elbow.position.set(0, -0.225, 0);
+      const foreArm = new THREE.Mesh(foreArmGeo, limbSkinMat);
+      foreArm.position.set(0, -0.105, 0);
+      const hand = new THREE.Mesh(handGeo, limbSkinMat);
+      hand.scale.set(0.84, 1.12, 0.72);
+      hand.position.set(0, -0.235, 0.01);
+      elbow.add(foreArm, hand);
+      shoulder.add(elbow);
+      torsoGroup.add(shoulder);
+      return { shoulder, elbow };
+    };
+
+    const leftArmRig = buildArm(opts.isFemale ? -0.245 : -0.265);
+    const rightArmRig = buildArm(opts.isFemale ? 0.245 : 0.265);
+
+    // Held device parcel inside right hand
+    const parcelGroup = new THREE.Group();
+    parcelGroup.position.set(-0.04, -0.22, 0.11);
+    const parcelBox = new THREE.Mesh(
+      this.trackGeo(createRoundedSlabGeo(0.2, 0.055, 0.15, 0.02, 0.006, 4)),
+      boxMat,
+    );
+    const parcelScreen = new THREE.Mesh(
+      this.trackGeo(createRoundedSlabGeo(0.15, 0.012, 0.095, 0.015, 0.003, 3)),
+      darkTrimMat,
+    );
+    parcelScreen.position.y = 0.028;
+    parcelGroup.add(parcelBox, parcelScreen);
+    rightArmRig.elbow.add(parcelGroup);
+
+    if (opts.castShadow && this.renderer?.shadowMap?.enabled) {
+      root.traverse((obj) => {
+        if ((obj as THREE.Mesh).isMesh) {
+          obj.castShadow = true;
+        }
+      });
+    }
+
+    return {
+      root,
+      hipsGroup,
+      torsoGroup,
+      headGroup,
+      leftHip: leftLegRig.hip,
+      rightHip: rightLegRig.hip,
+      leftKnee: leftLegRig.knee,
+      rightKnee: rightLegRig.knee,
+      leftShoulder: leftArmRig.shoulder,
+      rightShoulder: rightArmRig.shoulder,
+      leftElbow: leftArmRig.elbow,
+      rightElbow: rightArmRig.elbow,
+      parcelGroup,
+    };
+  }
+
+  private createCustomerAvatar(order: CustomerOrder): CustomerAvatarNode {
+    const app = order.appearance;
+    const isFemale = FEMALE_CUSTOMER_NAMES.has(order.customerName);
+    const rig = this.buildArticulatedHumanRig({
+      nameSeed: order.customerName + order.id,
+      shirtHex: app.shirtHex,
+      pantsHex: app.pantsHex,
+      skinHex: app.skinHex,
+      hairHex: app.hairHex,
+      accentHex: app.accentHex,
+      hasGlasses: app.hasGlasses,
+      hasCap: app.hasCap,
+      isFemale,
+      isTechnician: false,
+    });
+    rig.rightShoulder.rotation.x = -0.32;
+    rig.rightElbow.rotation.x = -0.55;
 
     // Invisible interaction collider for customer
     const hitBox = new THREE.Mesh(
@@ -1453,35 +1745,18 @@ export class WorkshopWalkthroughEngine {
     hitBox.userData.interactKind = 'customer';
     hitBox.userData.customerId = order.id;
     this.interactMeshes.push(hitBox);
-
-    root.add(
-      leftLeg,
-      rightLeg,
-      torso,
-      head,
-      hair,
-      leftEye,
-      rightEye,
-      mouth,
-      leftArm,
-      rightArm,
-      parcel,
-      hitBox,
-    );
+    rig.root.add(hitBox);
 
     // Spawn just outside the glass doorway so player sees them walk in from the street!
     const pos = new THREE.Vector3(1.25, 0, -5.8);
-    root.position.copy(pos);
-    this.scene.add(root);
+    rig.root.position.copy(pos);
+    this.scene.add(rig.root);
 
     return {
       id: order.id,
       order,
-      root,
-      leftLeg,
-      rightLeg,
-      leftArm,
-      rightArm,
+      root: rig.root,
+      rig,
       pos,
       goal: new THREE.Vector3(1.85, 0, -2.55),
       walkPhase: 0,
@@ -1589,30 +1864,116 @@ export class WorkshopWalkthroughEngine {
     this.callbacks.onPrimaryInteract?.(this.currentTarget);
   }
 
-  public startSitDownAnimation(onComplete: () => void): void {
+  public startSitDownAnimation(
+    onComplete: () => void,
+    options?: {
+      fromCounter?: boolean;
+      onPhaseChange?: (phase: WalkSitCinematicPhase) => void;
+    },
+  ): void {
     if (this.sitAnim?.active) return;
     this.isDragging = false;
     this.lookPointerId = null;
     this.keysPressed.clear();
     this.virtualMove.set(0, 0);
     repairAudio.unlock();
-    repairAudio.playChairSitDown();
+
+    const distToCounter = Math.hypot(this.playerPos.x - 1.88, this.playerPos.z - -0.74);
+    const distToChair = Math.hypot(this.playerPos.x - -2.45, this.playerPos.z - 1.12);
+    const useCounterWalk = Boolean(options?.fromCounter) || distToChair > 1.75;
+
+    let startGroundPos: THREE.Vector3;
+    if (options?.fromCounter && distToCounter > 1.75) {
+      startGroundPos = new THREE.Vector3(1.88, 0, -0.74);
+    } else {
+      const clampedX = THREE.MathUtils.clamp(this.playerPos.x, -4.1, 4.1);
+      const clampedZ = THREE.MathUtils.clamp(this.playerPos.z, -0.82, 3.2);
+      startGroundPos = new THREE.Vector3(clampedX, 0, clampedZ);
+    }
+
+    const walkCurve = useCounterWalk
+      ? new THREE.CatmullRomCurve3([
+          startGroundPos.clone(),
+          new THREE.Vector3(THREE.MathUtils.lerp(startGroundPos.x, 0.65, 0.55), 0, 0.48),
+          new THREE.Vector3(-0.48, 0, 1.18),
+          new THREE.Vector3(-1.98, 0, 1.32),
+          new THREE.Vector3(-2.45, 0, 1.14),
+        ])
+      : new THREE.CatmullRomCurve3([
+          startGroundPos.clone(),
+          new THREE.Vector3(-2.45, 0, 1.14),
+        ]);
+
+    // Reveal articulated technician avatar at start position
+    this.playerAvatar.root.visible = true;
+    this.playerAvatar.root.position.copy(startGroundPos);
+    this.playerAvatar.root.rotation.y = useCounterWalk ? Math.PI : Math.PI;
+    this.playerAvatar.hipsGroup.position.set(0, 0.88, 0);
+    this.playerAvatar.torsoGroup.rotation.set(0, 0, 0);
+    this.playerAvatar.headGroup.rotation.set(0, 0, 0);
+    this.playerAvatar.leftHip.rotation.set(0, 0, 0);
+    this.playerAvatar.rightHip.rotation.set(0, 0, 0);
+    this.playerAvatar.leftKnee.rotation.set(0, 0, 0);
+    this.playerAvatar.rightKnee.rotation.set(0, 0, 0);
+    this.playerAvatar.leftShoulder.rotation.set(0, 0, 0);
+    this.playerAvatar.rightShoulder.rotation.set(-0.35, 0, 0);
+    this.playerAvatar.leftElbow.rotation.set(-0.18, 0, 0);
+    this.playerAvatar.rightElbow.rotation.set(-0.62, 0, 0);
+    this.playerAvatar.parcelGroup.visible = true;
+
+    const initialCamPos = useCounterWalk
+      ? new THREE.Vector3(3.15, 1.5, -1.12)
+      : this.camera.position.clone();
+    const initialCamLook = useCounterWalk
+      ? new THREE.Vector3(startGroundPos.x, 1.32, startGroundPos.z - 0.15)
+      : new THREE.Vector3(-2.42, 1.1, 0.4);
+
+    if (!useCounterWalk) {
+      repairAudio.playChairSitDown();
+    }
+
+    const firstPhase: WalkSitCinematicPhase = useCounterWalk ? 'pickup' : 'sit';
+    options?.onPhaseChange?.(firstPhase);
 
     this.sitAnim = {
       active: true,
+      mode: useCounterWalk ? 'counter_walk_sit' : 'chair_sit',
       elapsed: 0,
-      duration: 0.94,
+      duration: useCounterWalk ? 4.35 : 1.9,
       startPos: this.playerPos.clone(),
       startYaw: this.yaw,
       startPitch: this.pitch,
       startChairZ: this.benchChairGroup.position.z,
       startChairYaw: this.benchChairGroup.rotation.y,
+      walkCurve,
+      walkPhase: 0,
+      camPos: initialCamPos,
+      camLook: initialCamLook,
+      lastPhase: firstPhase,
+      onPhaseChange: options?.onPhaseChange,
       onComplete,
     };
   }
 
+  public skipSitAnimation(): void {
+    const s = this.sitAnim;
+    if (!s?.active) return;
+    this.sitAnim = null;
+    this.playerAvatar.root.visible = false;
+    this.benchChairGroup.position.z = 0.72;
+    this.benchChairGroup.rotation.y = 0;
+    this.playerPos.set(-2.45, 1.16, 0.74);
+    this.yaw = 0.02;
+    this.pitch = -0.52;
+    this.syncCameraPose();
+    s.onComplete();
+  }
+
   public resetSitState(): void {
     this.sitAnim = null;
+    if (this.playerAvatar) {
+      this.playerAvatar.root.visible = false;
+    }
     if (this.benchChairGroup) {
       this.benchChairGroup.position.copy(this.benchChairPos);
       this.benchChairGroup.rotation.y = 0.14;
@@ -1626,8 +1987,7 @@ export class WorkshopWalkthroughEngine {
       this.playerPos.y + Math.sin(this.walkBob) * 0.028,
       this.playerPos.z,
     );
-    this.camera.rotation.y = this.yaw;
-    this.camera.rotation.x = this.pitch;
+    this.camera.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
   }
 
   private bindEvents(): void {
@@ -1742,50 +2102,248 @@ export class WorkshopWalkthroughEngine {
     return { x, z };
   }
 
+  private lerpAngle(from: number, to: number, t: number): number {
+    let diff = ((to - from + Math.PI) % (Math.PI * 2)) - Math.PI;
+    if (diff < -Math.PI) diff += Math.PI * 2;
+    return from + diff * t;
+  }
+
   private updatePlayerMovement(delta: number): void {
     if (this.sitAnim?.active) {
       const s = this.sitAnim;
       s.elapsed += delta;
       const p = Math.min(1, s.elapsed / s.duration);
-      const approachX = -2.45;
-      const approachZ = 1.12;
-      const sitX = -2.45;
-      const sitZ = 0.74;
+      const rig = this.playerAvatar;
 
-      if (p < 0.44) {
-        const t = p / 0.44;
-        const ease = 1 - Math.pow(1 - t, 3);
-        this.playerPos.x = THREE.MathUtils.lerp(s.startPos.x, approachX, ease);
-        this.playerPos.z = THREE.MathUtils.lerp(s.startPos.z, approachZ, ease);
-        this.playerPos.y = THREE.MathUtils.lerp(s.startPos.y, 1.56, ease);
+      const emitPhase = (phase: WalkSitCinematicPhase) => {
+        if (s.lastPhase !== phase) {
+          s.lastPhase = phase;
+          s.onPhaseChange?.(phase);
+          if (phase === 'sit') {
+            repairAudio.playChairSitDown();
+          }
+        }
+      };
 
-        // Shortest-angle yaw lerp toward workbench (-Z => yaw ~ 0.02)
-        let dYaw = ((0.02 - s.startYaw + Math.PI) % (Math.PI * 2)) - Math.PI;
-        if (dYaw < -Math.PI) dYaw += Math.PI * 2;
-        this.yaw = s.startYaw + dYaw * ease;
-        this.pitch = THREE.MathUtils.lerp(s.startPitch, -0.32, ease);
+      const clampCamRoom = (v: THREE.Vector3) => {
+        v.x = THREE.MathUtils.clamp(v.x, -4.55, 4.55);
+        v.y = THREE.MathUtils.clamp(v.y, 0.72, 2.95);
+        v.z = THREE.MathUtils.clamp(v.z, -3.45, 3.65);
+      };
 
-        // Pull chair back slightly & straighten swivel ready to sit
-        this.benchChairGroup.position.z = THREE.MathUtils.lerp(s.startChairZ, 0.87, ease);
-        this.benchChairGroup.rotation.y = THREE.MathUtils.lerp(s.startChairYaw, 0.0, ease);
+      if (s.mode === 'counter_walk_sit') {
+        // Multi-stage Counter -> Workshop Walk -> Chair Sit -> Workbench POV
+        if (p < 0.16) {
+          emitPhase('pickup');
+          const t = p / 0.16;
+          const ease = t * t * (3 - 2 * t);
+          const p0 = s.walkCurve.getPoint(0);
+          const tan0 = s.walkCurve.getTangent(0);
+          const targetWalkYaw = Math.atan2(tan0.x, tan0.z);
+
+          rig.root.position.copy(p0);
+          // Start facing counter/customer (Math.PI), then turn gracefully toward workshop aisle
+          const turnEase = THREE.MathUtils.smoothstep(t, 0.42, 1.0);
+          rig.root.rotation.y = this.lerpAngle(Math.PI, targetWalkYaw, turnEase);
+          rig.hipsGroup.position.y = 0.88;
+          rig.torsoGroup.rotation.x = Math.sin(t * Math.PI) * 0.12;
+          rig.headGroup.rotation.y = THREE.MathUtils.lerp(0.1, -0.15, ease);
+
+          // Reach toward counter to pick up parcel, then tuck into right hand
+          const reach = Math.sin(t * Math.PI);
+          rig.rightShoulder.rotation.x = -0.35 - reach * 0.48;
+          rig.rightElbow.rotation.x = -0.58 - reach * 0.25;
+          rig.leftShoulder.rotation.x = 0.06;
+
+          const desiredCam = new THREE.Vector3(
+            THREE.MathUtils.lerp(3.15, 2.55, ease),
+            THREE.MathUtils.lerp(1.5, 1.54, ease),
+            THREE.MathUtils.lerp(-1.12, 0.52, ease),
+          );
+          const desiredLook = new THREE.Vector3(p0.x, 1.32, p0.z - 0.15);
+          s.camPos.lerp(desiredCam, Math.min(1, delta * 8));
+          s.camLook.lerp(desiredLook, Math.min(1, delta * 9));
+        } else if (p < 0.66) {
+          emitPhase('walk');
+          const walkFrac = (p - 0.16) / 0.5;
+          const ease = walkFrac < 0.5
+            ? 2 * walkFrac * walkFrac
+            : 1 - Math.pow(-2 * walkFrac + 2, 2) / 2;
+          const pos = s.walkCurve.getPoint(ease);
+          const tan = s.walkCurve.getTangent(ease);
+
+          rig.root.position.copy(pos);
+          const headingYaw = Math.atan2(tan.x, tan.z);
+          rig.root.rotation.y = this.lerpAngle(rig.root.rotation.y, headingYaw, Math.min(1, delta * 9));
+
+          // Natural stride animation
+          s.walkPhase += delta * 10.2;
+          const swing = Math.sin(s.walkPhase);
+          rig.hipsGroup.position.y = 0.88 + Math.abs(swing) * 0.028;
+          rig.torsoGroup.rotation.x = 0.05;
+          rig.torsoGroup.rotation.y = swing * 0.05;
+          rig.headGroup.rotation.y = THREE.MathUtils.lerp(-0.12, 0.08, walkFrac);
+
+          rig.leftHip.rotation.x = swing * 0.54;
+          rig.rightHip.rotation.x = -swing * 0.54;
+          rig.leftKnee.rotation.x = Math.max(0, -swing) * 0.72;
+          rig.rightKnee.rotation.x = Math.max(0, swing) * 0.72;
+
+          rig.leftShoulder.rotation.x = -swing * 0.42;
+          rig.leftElbow.rotation.x = -0.22 - Math.max(0, swing) * 0.24;
+          rig.rightShoulder.rotation.x = -0.28 + swing * 0.14;
+          rig.rightElbow.rotation.x = -0.68;
+
+          // Front-side 3/4 dolly camera sweeping smoothly along open floor, ending at side-rear of chair
+          const camOffX =
+            walkFrac < 0.72
+              ? THREE.MathUtils.lerp(0.65, -0.95, walkFrac / 0.72)
+              : THREE.MathUtils.lerp(-0.95, 1.25, (walkFrac - 0.72) / 0.28);
+          const camOffZ = THREE.MathUtils.lerp(1.28, 1.05, ease);
+          const desiredCam = new THREE.Vector3(pos.x + camOffX, 1.52, pos.z + camOffZ);
+          clampCamRoom(desiredCam);
+          const desiredLook = new THREE.Vector3(pos.x, 1.24, pos.z - 0.08);
+          s.camPos.lerp(desiredCam, Math.min(1, delta * 7.5));
+          s.camLook.lerp(desiredLook, Math.min(1, delta * 9));
+        } else if (p < 0.87) {
+          emitPhase('sit');
+          const sitT = (p - 0.66) / 0.21;
+          const chairPull = THREE.MathUtils.smoothstep(sitT, 0, 0.36);
+          const sitEase = THREE.MathUtils.smoothstep(sitT, 0.24, 1.0);
+          const cushionDip = Math.sin(sitEase * Math.PI) * 0.028;
+
+          rig.root.position.x = THREE.MathUtils.lerp(-2.45, -2.45, sitEase);
+          rig.root.position.z = THREE.MathUtils.lerp(1.14, 0.75, sitEase);
+          rig.root.rotation.y = this.lerpAngle(rig.root.rotation.y, Math.PI, Math.min(1, delta * 12));
+
+          // Chair straightens & pulls out, then rolls gently forward under desk
+          this.benchChairGroup.rotation.y = THREE.MathUtils.lerp(s.startChairYaw, 0, chairPull);
+          this.benchChairGroup.position.z =
+            sitT < 0.42
+              ? THREE.MathUtils.lerp(s.startChairZ, 0.94, sitT / 0.42)
+              : THREE.MathUtils.lerp(0.94, 0.72, (sitT - 0.42) / 0.58);
+
+          // Articulated hip + knee fold onto chair cushion
+          rig.hipsGroup.position.y = THREE.MathUtils.lerp(0.88, 0.59, sitEase) - cushionDip;
+          rig.torsoGroup.rotation.x = THREE.MathUtils.lerp(0.05, 0.11, sitEase);
+          rig.torsoGroup.rotation.y = 0;
+          rig.headGroup.rotation.set(THREE.MathUtils.lerp(0, -0.22, sitEase), 0, 0);
+
+          rig.leftHip.rotation.x = THREE.MathUtils.lerp(0, -1.48, sitEase);
+          rig.rightHip.rotation.x = THREE.MathUtils.lerp(0, -1.48, sitEase);
+          rig.leftKnee.rotation.x = THREE.MathUtils.lerp(0, 1.42, sitEase);
+          rig.rightKnee.rotation.x = THREE.MathUtils.lerp(0, 1.42, sitEase);
+
+          rig.leftShoulder.rotation.x = THREE.MathUtils.lerp(0, -0.58, sitEase);
+          rig.leftElbow.rotation.x = THREE.MathUtils.lerp(-0.2, -0.55, sitEase);
+          rig.rightShoulder.rotation.x = THREE.MathUtils.lerp(-0.28, -0.68, sitEase);
+          rig.rightElbow.rotation.x = THREE.MathUtils.lerp(-0.68, -0.45, sitEase);
+          if (sitT > 0.78) {
+            rig.parcelGroup.visible = false;
+          }
+
+          const desiredCam = new THREE.Vector3(
+            THREE.MathUtils.lerp(-1.02, -1.38, sitEase),
+            THREE.MathUtils.lerp(1.48, 1.38, sitEase),
+            THREE.MathUtils.lerp(1.58, 1.32, sitEase),
+          );
+          clampCamRoom(desiredCam);
+          const desiredLook = new THREE.Vector3(-2.42, 1.02, 0.25);
+          s.camPos.lerp(desiredCam, Math.min(1, delta * 8));
+          s.camLook.lerp(desiredLook, Math.min(1, delta * 9));
+        } else {
+          emitPhase('focus');
+          const focusT = (p - 0.87) / 0.13;
+          const ease = focusT * focusT * (3 - 2 * focusT);
+
+          // Hide player head/body cleanly right before camera arrives at eye position
+          if (focusT > 0.38) {
+            rig.root.visible = false;
+          }
+          const eyePos = new THREE.Vector3(-2.45, 1.16, 0.72);
+          const deskLook = new THREE.Vector3(-2.42, 0.9, -0.32);
+
+          this.camera.position.lerpVectors(s.camPos, eyePos, ease);
+          _tmpVec.lerpVectors(s.camLook, deskLook, ease);
+          this.camera.lookAt(_tmpVec);
+
+          if (p >= 1) {
+            rig.root.visible = false;
+            const done = s.onComplete;
+            this.sitAnim = null;
+            done();
+          }
+          return;
+        }
+
+        this.camera.position.copy(s.camPos);
+        this.camera.lookAt(s.camLook);
       } else {
-        const t = (p - 0.44) / 0.56;
-        const ease = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
-        const cushionDip = Math.sin(t * Math.PI) * 0.032;
-        this.playerPos.x = THREE.MathUtils.lerp(approachX, sitX, ease);
-        this.playerPos.z = THREE.MathUtils.lerp(approachZ, sitZ, ease);
-        this.playerPos.y = THREE.MathUtils.lerp(1.56, 1.16, ease) - cushionDip;
-        this.pitch = THREE.MathUtils.lerp(-0.32, -0.52, ease);
+        // Direct chair_sit third-person cinematic
+        if (p < 0.76) {
+          emitPhase('sit');
+          const sitT = p / 0.76;
+          const approachT = THREE.MathUtils.smoothstep(sitT, 0, 0.42);
+          const sitEase = THREE.MathUtils.smoothstep(sitT, 0.34, 1.0);
+          const cushionDip = Math.sin(sitEase * Math.PI) * 0.028;
 
-        // Roll chair gently forward under the desk
-        this.benchChairGroup.position.z = THREE.MathUtils.lerp(0.87, 0.72, ease);
-        this.benchChairGroup.rotation.y = 0;
+          const startG = s.walkCurve.getPoint(0);
+          rig.root.position.x = THREE.MathUtils.lerp(startG.x, -2.45, approachT);
+          rig.root.position.z =
+            sitT < 0.42
+              ? THREE.MathUtils.lerp(startG.z, 1.14, approachT)
+              : THREE.MathUtils.lerp(1.14, 0.75, sitEase);
+          rig.root.rotation.y = this.lerpAngle(rig.root.rotation.y, Math.PI, Math.min(1, delta * 10));
+
+          this.benchChairGroup.rotation.y = THREE.MathUtils.lerp(s.startChairYaw, 0, approachT);
+          this.benchChairGroup.position.z =
+            sitT < 0.46
+              ? THREE.MathUtils.lerp(s.startChairZ, 0.94, sitT / 0.46)
+              : THREE.MathUtils.lerp(0.94, 0.72, (sitT - 0.46) / 0.54);
+
+          if (sitT < 0.42) {
+            s.walkPhase += delta * 9.0;
+            const swing = Math.sin(s.walkPhase) * (1 - sitEase);
+            rig.leftHip.rotation.x = swing * 0.45;
+            rig.rightHip.rotation.x = -swing * 0.45;
+          } else {
+            rig.leftHip.rotation.x = THREE.MathUtils.lerp(0, -1.48, sitEase);
+            rig.rightHip.rotation.x = THREE.MathUtils.lerp(0, -1.48, sitEase);
+            rig.leftKnee.rotation.x = THREE.MathUtils.lerp(0, 1.42, sitEase);
+            rig.rightKnee.rotation.x = THREE.MathUtils.lerp(0, 1.42, sitEase);
+          }
+
+          rig.hipsGroup.position.y = THREE.MathUtils.lerp(0.88, 0.59, sitEase) - cushionDip;
+          rig.torsoGroup.rotation.x = THREE.MathUtils.lerp(0.04, 0.11, sitEase);
+          rig.leftShoulder.rotation.x = THREE.MathUtils.lerp(0, -0.56, sitEase);
+          rig.rightShoulder.rotation.x = THREE.MathUtils.lerp(-0.28, -0.66, sitEase);
+          rig.leftElbow.rotation.x = THREE.MathUtils.lerp(-0.18, -0.52, sitEase);
+          rig.rightElbow.rotation.x = THREE.MathUtils.lerp(-0.55, -0.45, sitEase);
+
+          const desiredCam = new THREE.Vector3(-1.26, 1.42, 1.38);
+          const desiredLook = new THREE.Vector3(-2.42, 1.05, 0.35);
+          s.camPos.lerp(desiredCam, Math.min(1, delta * 7));
+          s.camLook.lerp(desiredLook, Math.min(1, delta * 8));
+          this.camera.position.copy(s.camPos);
+          this.camera.lookAt(s.camLook);
+        } else {
+          emitPhase('focus');
+          const focusT = (p - 0.76) / 0.24;
+          const ease = focusT * focusT * (3 - 2 * focusT);
+          if (focusT > 0.35) {
+            rig.root.visible = false;
+          }
+          const eyePos = new THREE.Vector3(-2.45, 1.16, 0.72);
+          const deskLook = new THREE.Vector3(-2.42, 0.9, -0.32);
+          this.camera.position.lerpVectors(s.camPos, eyePos, ease);
+          _tmpVec.lerpVectors(s.camLook, deskLook, ease);
+          this.camera.lookAt(_tmpVec);
+        }
       }
 
       this.walkBob = 0;
-      this.syncCameraPose();
-
       if (p >= 1) {
+        rig.root.visible = false;
         const done = s.onComplete;
         this.sitAnim = null;
         done();
@@ -1848,11 +2406,15 @@ export class WorkshopWalkthroughEngine {
         node.pos.x += (dx / dist) * step;
         node.pos.z += (dz / dist) * step;
         node.walkPhase += delta * 8.5;
-        const swing = Math.sin(node.walkPhase) * 0.42;
-        node.leftLeg.rotation.x = swing;
-        node.rightLeg.rotation.x = -swing;
-        node.leftArm.rotation.x = -swing * 0.7;
-        node.root.position.set(node.pos.x, Math.abs(Math.sin(node.walkPhase)) * 0.035, node.pos.z);
+        const swing = Math.sin(node.walkPhase);
+        node.rig.leftHip.rotation.x = swing * 0.46;
+        node.rig.rightHip.rotation.x = -swing * 0.46;
+        node.rig.leftKnee.rotation.x = Math.max(0, -swing) * 0.62;
+        node.rig.rightKnee.rotation.x = Math.max(0, swing) * 0.62;
+        node.rig.leftShoulder.rotation.x = -swing * 0.36;
+        node.rig.leftElbow.rotation.x = -0.2;
+        node.rig.hipsGroup.position.y = 0.88 + Math.abs(swing) * 0.024;
+        node.root.position.set(node.pos.x, 0, node.pos.z);
         node.root.rotation.y = Math.atan2(dx, dz);
       } else {
         if (node.leaving) {
@@ -1864,9 +2426,12 @@ export class WorkshopWalkthroughEngine {
           this.customers.delete(id);
           continue;
         }
-        node.leftLeg.rotation.x = 0;
-        node.rightLeg.rotation.x = 0;
-        node.leftArm.rotation.x = 0;
+        node.rig.leftHip.rotation.x = THREE.MathUtils.damp(node.rig.leftHip.rotation.x, 0, 8, delta);
+        node.rig.rightHip.rotation.x = THREE.MathUtils.damp(node.rig.rightHip.rotation.x, 0, 8, delta);
+        node.rig.leftKnee.rotation.x = THREE.MathUtils.damp(node.rig.leftKnee.rotation.x, 0, 8, delta);
+        node.rig.rightKnee.rotation.x = THREE.MathUtils.damp(node.rig.rightKnee.rotation.x, 0, 8, delta);
+        node.rig.leftShoulder.rotation.x = THREE.MathUtils.damp(node.rig.leftShoulder.rotation.x, 0, 8, delta);
+        node.rig.hipsGroup.position.y = 0.88 + Math.sin(elapsed * 1.8 + node.pos.x) * 0.006;
         node.root.position.set(node.pos.x, 0, node.pos.z);
         // Face counter / player inside workshop
         node.root.rotation.y = Math.atan2(

@@ -26,6 +26,7 @@ import { getUiText, LANGUAGE_OPTIONS } from '../i18n/translations';
 import { getLocalizedDeviceCase } from '../i18n/deviceLocalization';
 import { repairAudio } from '../engine/audio';
 import {
+  WalkSitCinematicPhase,
   WorkshopInteractTarget,
   WorkshopWalkthroughEngine,
 } from '../engine/WorkshopWalkthroughEngine';
@@ -162,6 +163,11 @@ const WALK_TEXT: Record<
     previewInteract: string;
     tapToServe: string;
     replayVoice: string;
+    cinematicPickup: string;
+    cinematicWalk: string;
+    cinematicSit: string;
+    cinematicFocus: string;
+    skipCinematic: string;
   }
 > = {
   ms: {
@@ -199,6 +205,11 @@ const WALK_TEXT: Record<
     previewInteract: 'Butang Interaksi [E]',
     tapToServe: 'Tekan untuk dialog & layan',
     replayVoice: 'Dengar suara pelanggan',
+    cinematicPickup: 'Mengambil peranti pelanggan dari kaunter...',
+    cinematicWalk: 'Berjalan menuju ke meja kerja...',
+    cinematicSit: 'Duduk di kerusi meja kerja...',
+    cinematicFocus: 'Menyiapkan ruang kerja servis 3D...',
+    skipCinematic: 'Langkau',
   },
   id: {
     manualCatalogBtn: 'Pilih Manual',
@@ -235,6 +246,11 @@ const WALK_TEXT: Record<
     previewInteract: 'Tombol Interaksi [E]',
     tapToServe: 'Ketuk untuk dialog & layani',
     replayVoice: 'Putar suara pelanggan',
+    cinematicPickup: 'Mengambil perangkat pelanggan dari konter...',
+    cinematicWalk: 'Berjalan menuju meja kerja...',
+    cinematicSit: 'Duduk di kursi meja kerja...',
+    cinematicFocus: 'Menyiapkan meja servis 3D...',
+    skipCinematic: 'Lewati',
   },
   en: {
     manualCatalogBtn: 'Manual Catalog',
@@ -271,6 +287,11 @@ const WALK_TEXT: Record<
     previewInteract: 'Interact Button [E]',
     tapToServe: 'Tap for dialogue & service',
     replayVoice: 'Replay customer voice',
+    cinematicPickup: 'Picking up customer device from counter...',
+    cinematicWalk: 'Walking over to the workbench...',
+    cinematicSit: 'Taking a seat at the workbench...',
+    cinematicFocus: 'Focusing on 3D repair desk...',
+    skipCinematic: 'Skip',
   },
 };
 
@@ -306,6 +327,7 @@ export function WorkshopWalkthroughView({
   const [bubbles, setBubbles] = useState<CustomerSpeechBubble[]>([]);
   const [speakingOrderId, setSpeakingOrderId] = useState<string | null>(null);
   const [isSittingAtBench, setIsSittingAtBench] = useState(false);
+  const [cinematicPhase, setCinematicPhase] = useState<WalkSitCinematicPhase | null>(null);
   const [controlsLayout, setControlsLayout] = useState<WalkControlsLayout>(loadWalkControlsLayout);
   const [adjustMode, setAdjustMode] = useState(false);
 
@@ -384,23 +406,46 @@ export function WorkshopWalkthroughView({
     };
   }, []);
 
-  const triggerSitDownAndEnter = useCallback(() => {
-    if (isSittingAtBench) return;
-    if (!engineRef.current) {
-      handlersRef.current.onEnterWorkbench();
-      return;
-    }
-    setIsSittingAtBench(true);
-    engineRef.current.startSitDownAnimation(() => {
-      setIsSittingAtBench(false);
-      handlersRef.current.onEnterWorkbench();
-    });
+  const triggerSitDownAndEnter = useCallback(
+    (fromCounter = false) => {
+      if (isSittingAtBench) return;
+      if (!engineRef.current) {
+        handlersRef.current.onEnterWorkbench();
+        return;
+      }
+      setIsSittingAtBench(true);
+      setCinematicPhase(fromCounter ? 'pickup' : 'sit');
+      engineRef.current.startSitDownAnimation(
+        () => {
+          setIsSittingAtBench(false);
+          setCinematicPhase(null);
+          handlersRef.current.onEnterWorkbench();
+        },
+        {
+          fromCounter,
+          onPhaseChange: (phase) => setCinematicPhase(phase),
+        },
+      );
+    },
+    [isSittingAtBench],
+  );
+
+  useEffect(() => {
+    if (!isSittingAtBench) return;
+    const onSkipKey = (e: KeyboardEvent) => {
+      if (e.code === 'Space' || e.code === 'Enter' || e.code === 'Escape') {
+        e.preventDefault();
+        engineRef.current?.skipSitAnimation();
+      }
+    };
+    window.addEventListener('keydown', onSkipKey);
+    return () => window.removeEventListener('keydown', onSkipKey);
   }, [isSittingAtBench]);
 
   useEffect(() => {
     if (sitTriggerToken > handledSitTokenRef.current) {
       handledSitTokenRef.current = sitTriggerToken;
-      triggerSitDownAndEnter();
+      triggerSitDownAndEnter(true);
     }
   }, [sitTriggerToken, triggerSitDownAndEnter]);
 
@@ -411,10 +456,18 @@ export function WorkshopWalkthroughView({
       if (target.kind === 'workbench' || target.kind === 'workbench_chair') {
         if (engineRef.current) {
           setIsSittingAtBench(true);
-          engineRef.current.startSitDownAnimation(() => {
-            setIsSittingAtBench(false);
-            handlersRef.current.onEnterWorkbench();
-          });
+          setCinematicPhase('sit');
+          engineRef.current.startSitDownAnimation(
+            () => {
+              setIsSittingAtBench(false);
+              setCinematicPhase(null);
+              handlersRef.current.onEnterWorkbench();
+            },
+            {
+              fromCounter: false,
+              onPhaseChange: (phase) => setCinematicPhase(phase),
+            },
+          );
         } else {
           handlersRef.current.onEnterWorkbench();
         }
@@ -803,27 +856,49 @@ export function WorkshopWalkthroughView({
         </div>
       )}
 
-      {/* Sitting-Down Status Pill during 3D Chair Animation */}
+      {/* Widescreen Cinematic Letterbox & Caption during Counter-to-Workbench Walk & Sit */}
       {isSittingAtBench && (
-        <div className="pointer-events-none fixed inset-x-0 bottom-16 z-30 flex justify-center px-4">
-          <div className="rounded-xl border border-amber-400/75 bg-[#0e1524]/95 px-4 py-2 text-xs font-bold text-amber-200 shadow-2xl">
-            {t.sittingStatus}
+        <>
+          <div className="pointer-events-none fixed inset-x-0 top-0 z-40 h-7 @[640px]:h-9 bg-black/95 border-b border-amber-500/25 transition-all" />
+          <div className="pointer-events-auto fixed inset-x-0 bottom-0 z-40 flex h-11 @[640px]:h-12 items-center justify-between gap-3 bg-black/95 border-t border-amber-500/25 px-4 @[640px]:px-8">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="h-2 w-2 rounded-full bg-amber-400 animate-pulse shrink-0" />
+              <span className="truncate font-display text-xs @[640px]:text-sm font-semibold tracking-wide text-amber-100">
+                {cinematicPhase === 'pickup'
+                  ? t.cinematicPickup
+                  : cinematicPhase === 'walk'
+                    ? t.cinematicWalk
+                    : cinematicPhase === 'focus'
+                      ? t.cinematicFocus
+                      : t.cinematicSit}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => engineRef.current?.skipSitAnimation()}
+              className="shrink-0 rounded-lg border border-slate-600/80 bg-slate-800/90 px-3 py-1 text-[11px] font-bold text-slate-200 hover:bg-slate-700 hover:text-white transition-colors"
+            >
+              {t.skipCinematic} [Space]
+            </button>
           </div>
-        </div>
+        </>
       )}
 
       {/* Center First-Person Reticle Crosshair */}
-      <div className="pointer-events-none fixed inset-0 z-10 flex items-center justify-center">
-        <div
-          className={`h-2.5 w-2.5 rounded-full border transition-transform ${
-            interactInfo
-              ? 'scale-125 border-amber-300 bg-amber-400/70'
-              : 'border-white/75 bg-white/25'
-          }`}
-        />
-      </div>
+      {!isSittingAtBench && (
+        <div className="pointer-events-none fixed inset-0 z-10 flex items-center justify-center">
+          <div
+            className={`h-2.5 w-2.5 rounded-full border transition-transform ${
+              interactInfo
+                ? 'scale-125 border-amber-300 bg-amber-400/70'
+                : 'border-white/75 bg-white/25'
+            }`}
+          />
+        </div>
+      )}
 
       {/* Top Navigation & Workshop Economy Bar */}
+      {!isSittingAtBench && (
       <div className="pointer-events-none fixed inset-x-0 top-0 z-20 safe-px pt-1.5 flex flex-col items-center gap-1">
         <header className="pointer-events-auto flex w-full max-w-7xl items-center justify-between gap-1.5 rounded-xl border border-slate-700/80 bg-[#0d1420]/95 px-2 py-1 shadow-xl">
           <div className="flex items-center gap-1.5 @[640px]:gap-2 min-w-0 shrink-0">
@@ -834,7 +909,7 @@ export function WorkshopWalkthroughView({
 
             {activeCustomerOrder ? (
               <button
-                onClick={triggerSitDownAndEnter}
+                onClick={() => triggerSitDownAndEnter(false)}
                 disabled={isSittingAtBench}
                 className="flex items-center gap-1 rounded-lg border border-amber-500/55 bg-amber-500/15 px-1.5 py-0.5 text-[10px] @[640px]:text-[11px] font-semibold text-amber-200 hover:bg-amber-500/25 truncate max-w-[130px] @[960px]:max-w-[220px] disabled:opacity-60"
               >
@@ -1112,8 +1187,10 @@ export function WorkshopWalkthroughView({
           </div>
         )}
       </div>
+      )}
 
       {/* Adjustable 360° Virtual Analog Joystick */}
+      {!isSittingAtBench && (
       <div
         ref={joystickZoneRef}
         style={{
@@ -1162,8 +1239,10 @@ export function WorkshopWalkthroughView({
           </div>
         )}
       </div>
+      )}
 
       {/* Adjustable Action Buttons Cluster (Interact [E] + Workbench Shortcut) */}
+      {!isSittingAtBench && (
       <div
         style={{
           left: `${controlsLayout.actions.xPct}%`,
@@ -1222,7 +1301,7 @@ export function WorkshopWalkthroughView({
           disabled={isSittingAtBench}
           onClick={() => {
             if (adjustMode || isSittingAtBench) return;
-            triggerSitDownAndEnter();
+            triggerSitDownAndEnter(false);
           }}
           className={`flex items-center gap-1.5 rounded-xl border border-amber-500/70 bg-amber-500 px-3.5 py-2 text-xs font-bold text-slate-950 shadow-xl transition-colors whitespace-nowrap disabled:opacity-70 ${
             adjustMode ? 'pointer-events-none opacity-90' : 'hover:bg-amber-400'
@@ -1239,9 +1318,10 @@ export function WorkshopWalkthroughView({
           </div>
         )}
       </div>
+      )}
 
       {/* Subtle Bottom Center Controls Legend */}
-      {!adjustMode && (
+      {!adjustMode && !isSittingAtBench && (
         <div className="pointer-events-none fixed inset-x-0 bottom-2 z-20 flex justify-center px-4">
           <div className="hidden @[860px]:block rounded-lg border border-slate-800/90 bg-[#0b1019]/88 px-2.5 py-1 text-[10px] text-slate-300">
             {t.controlsHint}
