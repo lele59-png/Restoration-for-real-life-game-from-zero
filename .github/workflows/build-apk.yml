@@ -51,99 +51,23 @@ jobs:
       - name: Sync web assets ke Android
         run: bunx cap sync android
 
-      - name: Pasang ikon & nama APK rasmi
+      - name: Pasang ikon, nama & orientasi
         run: |
           if [ -d android-res ]; then
             cp -r android-res/* android/app/src/main/res/
           fi
-          if [ -f android/app/src/main/res/values/strings.xml ]; then
-            sed -i -E 's|<string name="app_name">[^<]*</string>|<string name="app_name">Restoration for Real Life Game from Zero</string>|' android/app/src/main/res/values/strings.xml
-            sed -i -E 's|<string name="title_activity_main">[^<]*</string>|<string name="title_activity_main">Restoration for Real Life Game from Zero</string>|' android/app/src/main/res/values/strings.xml
+
+          STRINGS=android/app/src/main/res/values/strings.xml
+          if [ -f "$STRINGS" ]; then
+            sed -i -E 's|<string name="app_name">[^<]*</string>|<string name="app_name">Restoration for Real Life Game from Zero</string>|' "$STRINGS"
+            sed -i -E 's|<string name="title_activity_main">[^<]*</string>|<string name="title_activity_main">Restoration for Real Life Game from Zero</string>|' "$STRINGS"
           fi
-          if [ -f android/app/src/main/AndroidManifest.xml ]; then
-            python3 - <<'PY'
-import pathlib, re
-manifest_path = pathlib.Path("android/app/src/main/AndroidManifest.xml")
-xml = manifest_path.read_text(encoding="utf-8")
-if re.search(r'android:screenOrientation="[^"]*"', xml):
-    xml = re.sub(r'android:screenOrientation="[^"]*"', 'android:screenOrientation="sensorLandscape"', xml)
-else:
-    updated, count = re.subn(
-        r'(<activity\b[^>]*?MainActivity[^>]*?)(>)',
-        r'\1\n            android:screenOrientation="sensorLandscape"\2',
-        xml,
-        count=1,
-        flags=re.DOTALL,
-    )
-    if count == 0:
-        updated = re.sub(
-            r'(<activity\b[^>]*?)(>)',
-            r'\1\n            android:screenOrientation="sensorLandscape"\2',
-            xml,
-            count=1,
-            flags=re.DOTALL,
-        )
-    xml = updated
-manifest_path.write_text(xml, encoding="utf-8")
-PY
-            grep -n "screenOrientation" android/app/src/main/AndroidManifest.xml
+
+          MANIFEST=android/app/src/main/AndroidManifest.xml
+          if ! grep -q 'screenOrientation' "$MANIFEST"; then
+            sed -i 's|<activity|<activity android:screenOrientation="sensorLandscape"|' "$MANIFEST"
           fi
-          MAIN_ACT_JAVA=$(find android/app/src/main/java -name "MainActivity.java" 2>/dev/null | head -1)
-          if [ -n "$MAIN_ACT_JAVA" ]; then
-            python3 - "$MAIN_ACT_JAVA" <<'PY'
-import pathlib, sys
-p = pathlib.Path(sys.argv[1])
-src = p.read_text(encoding="utf-8")
-if "SCREEN_ORIENTATION_SENSOR_LANDSCAPE" not in src:
-    if "import android.content.pm.ActivityInfo;" not in src:
-        src = src.replace("import com.getcapacitor.BridgeActivity;", "import android.content.pm.ActivityInfo;\nimport com.getcapacitor.BridgeActivity;", 1)
-    if "import android.os.Bundle;" not in src:
-        src = src.replace("import com.getcapacitor.BridgeActivity;", "import android.os.Bundle;\nimport com.getcapacitor.BridgeActivity;", 1)
-    if "onCreate(" in src:
-        src = src.replace("super.onCreate(savedInstanceState);", "super.onCreate(savedInstanceState);\n        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);", 1)
-        if "onResume(" not in src:
-            src = src.replace(
-                "public class MainActivity extends BridgeActivity {",
-                "public class MainActivity extends BridgeActivity {\n    @Override\n    public void onResume() {\n        super.onResume();\n        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);\n    }\n    @Override\n    public void onWindowFocusChanged(boolean hasFocus) {\n        super.onWindowFocusChanged(hasFocus);\n        if (hasFocus) setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);\n    }",
-                1,
-            )
-    else:
-        src = src.replace(
-            "public class MainActivity extends BridgeActivity {",
-            "public class MainActivity extends BridgeActivity {\n    @Override\n    public void onCreate(Bundle savedInstanceState) {\n        super.onCreate(savedInstanceState);\n        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);\n    }\n    @Override\n    public void onResume() {\n        super.onResume();\n        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);\n    }\n    @Override\n    public void onWindowFocusChanged(boolean hasFocus) {\n        super.onWindowFocusChanged(hasFocus);\n        if (hasFocus) setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);\n    }",
-            1,
-        )
-    p.write_text(src, encoding="utf-8")
-PY
-          fi
-          MAIN_ACT_KT=$(find android/app/src/main -name "MainActivity.kt" 2>/dev/null | head -1)
-          if [ -n "$MAIN_ACT_KT" ]; then
-            python3 - "$MAIN_ACT_KT" <<'PY'
-import pathlib, sys
-p = pathlib.Path(sys.argv[1])
-src = p.read_text(encoding="utf-8")
-if "SCREEN_ORIENTATION_SENSOR_LANDSCAPE" not in src:
-    if "import android.content.pm.ActivityInfo" not in src:
-        src = src.replace("import com.getcapacitor.BridgeActivity", "import android.content.pm.ActivityInfo\nimport com.getcapacitor.BridgeActivity", 1)
-    if "import android.os.Bundle" not in src:
-        src = src.replace("import com.getcapacitor.BridgeActivity", "import android.os.Bundle\nimport com.getcapacitor.BridgeActivity", 1)
-    if "override fun onCreate(" in src:
-        src = src.replace("super.onCreate(savedInstanceState)", "super.onCreate(savedInstanceState)\n        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE", 1)
-        if "override fun onResume(" not in src:
-            src = src.replace(
-                "class MainActivity : BridgeActivity() {",
-                "class MainActivity : BridgeActivity() {\n    override fun onResume() {\n        super.onResume()\n        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE\n    }\n    override fun onWindowFocusChanged(hasFocus: Boolean) {\n        super.onWindowFocusChanged(hasFocus)\n        if (hasFocus) requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE\n    }",
-                1,
-            )
-    else:
-        src = src.replace(
-            "class MainActivity : BridgeActivity() {",
-            "class MainActivity : BridgeActivity() {\n    override fun onCreate(savedInstanceState: Bundle?) {\n        super.onCreate(savedInstanceState)\n        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE\n    }\n    override fun onResume() {\n        super.onResume()\n        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE\n    }\n    override fun onWindowFocusChanged(hasFocus: Boolean) {\n        super.onWindowFocusChanged(hasFocus)\n        if (hasFocus) requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE\n    }",
-            1,
-        )
-    p.write_text(src, encoding="utf-8")
-PY
-          fi
+          grep -n "screenOrientation" "$MANIFEST" || true
 
       - name: Set versionCode & versionName
         run: |
