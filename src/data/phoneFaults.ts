@@ -2,6 +2,7 @@ import {
   AppLanguage,
   DeviceCase,
   DeviceId,
+  JumperGaugeId,
   PartSpec,
   PhoneFaultType,
   RepairStep,
@@ -14,7 +15,36 @@ export const PHONE_FAULT_TYPES: PhoneFaultType[] = [
   'lcd_broken',
   'power_button',
   'mainboard_short',
+  'broken_trace',
 ];
+
+export function getRequiredJumperGauge(deviceId: DeviceId): JumperGaugeId {
+  if (deviceId === 'smartphone_ios') return '0.01mm';
+  if (deviceId === 'smartphone_4g') return '0.02mm';
+  return '0.10mm';
+}
+
+export function getTraceLineLabel(deviceId: DeviceId, lang: AppLanguage): string {
+  if (deviceId === 'smartphone_ios') {
+    return lang === 'en'
+      ? '0.01mm · MIPI Data Line'
+      : lang === 'id'
+        ? '0.01mm · Jalur Data MIPI'
+        : '0.01mm · Laluan Data MIPI';
+  }
+  if (deviceId === 'smartphone_4g') {
+    return lang === 'en'
+      ? '0.02mm · Display / VBUS Signal'
+      : lang === 'id'
+        ? '0.02mm · Jalur Sinyal VBUS'
+        : '0.02mm · Laluan Isyarat VBUS';
+  }
+  return lang === 'en'
+    ? '0.10mm · VCC_MAIN Power Rail'
+    : lang === 'id'
+      ? '0.10mm · Jalur Daya VCC_MAIN'
+      : '0.10mm · Laluan Kuasa VCC_MAIN';
+}
 
 export interface PhoneFaultMeta {
   id: PhoneFaultType;
@@ -98,6 +128,21 @@ export const PHONE_FAULT_META: Record<PhoneFaultType, PhoneFaultMeta> = {
       ms: 'Short Mainboard',
       id: 'Short Mainboard',
       en: 'Board Short',
+    },
+  },
+  broken_trace: {
+    id: 'broken_trace',
+    recommendedPartId: 'part_jumper_wire',
+    rewardDelta: 55,
+    label: {
+      ms: 'Litar Terputus / Pad Tercabut',
+      id: 'Jalur Putus / Pad Terangkat',
+      en: 'Broken Trace / Lifted Pad',
+    },
+    shortTag: {
+      ms: 'Litar Terputus',
+      id: 'Jalur Putus',
+      en: 'Broken Trace',
     },
   },
 };
@@ -188,6 +233,20 @@ export function getPhoneFaultComplaint(
       en: [
         `My ${modelName} suddenly died while I was using it, and the top gets very hot when plugged in!`,
         `This ${modelName} won’t turn on at all, and the upper half warms up fast on a charger.`,
+      ],
+    },
+    broken_trace: {
+      ms: [
+        `Telefon ${modelName} saya terhempas kuat semalam — bila buka dalam, nampak litar tembaga putus dan padnya tercabut!`,
+        `${modelName} ni pernah cuba diservis tempat lain, lepas tu pad laluan atas papan induk terus tercabut dan telefon tak hidup.`,
+      ],
+      id: [
+        `HP ${modelName} saya jatuh keras kemarin — pas dicek jalurnya ada yang putus dan pad tembaganya terangkat!`,
+        `${modelName} ini bekas bongkaran dan pad jalurnya tercabut di mainboard, sekarang mati tidak ada koneksi.`,
+      ],
+      en: [
+        `My ${modelName} took a hard drop yesterday — a copper trace tore loose and lifted a pad on the logic board!`,
+        `Someone pried roughly inside this ${modelName} and ripped a pad off the board, breaking the main line.`,
       ],
     },
   };
@@ -928,6 +987,239 @@ export function applyPhoneFaultCaseOverlay(
         { label: T(lang, 'Status Boot', 'Status Booting', 'Boot Behavior'), before: 'Bootloop / Mati', after: T(lang, 'Hidup Sekali Tekan', 'Sekali Tekan Nyala', 'Crisp Single Press') },
       ],
       summary: T(lang, 'Flex butang On/Off baharu bertindak balas tepat tanpa sangkut dan sistem telefon berjalan lancar.', 'Tombol On/Off baru merespon empuk tanpa restart sendiri dan HP beroperasi normal.', 'New tactile power switch responds crisply and system boots smoothly.'),
+    };
+  } else if (phoneFault === 'broken_trace') {
+    const reqGauge = getRequiredJumperGauge(baseCase.id);
+    const traceDesc = getTraceLineLabel(baseCase.id, lang);
+    symptom = T(
+      lang,
+      `Jalur tembaga papan induk (${traceDesc}) terputus dengan pad tercabut serta sisa cebisan litar terlebih menghalang sambungan.`,
+      `Jalur tembaga mainboard (${traceDesc}) putus disertai pad tercabut dan sisa jalur berlebih yang menjuntai.`,
+      `Mainboard copper trace (${traceDesc}) is severed with a lifted pad and dangling torn foil.`,
+    );
+    rootCause = T(
+      lang,
+      'Hentakan keras atau tarikan kasar menyebabkan pad kuprum terangkat dan jalur litar terputus (OL). Perlu dibaiki dengan micro-jumper berenamel serta epoxy pelindung.',
+      'Benturan keras atau tarikan kasar membuat pad tembaga terangkat dan jalur putus (OL). Wajib diperbaiki dengan kawat jumper sesuai ukuran jalur serta pelindung epoxy UV.',
+      'Impact or rough handling tore the copper foil trace and lifted a pad (OL), requiring micro-scraping, pad tinning, matching-gauge jumper bridging, and UV epoxy sealing.',
+    );
+    const oldMb = clonedParts[pIds.mainboardId];
+    if (oldMb) {
+      clonedParts[pIds.mainboardId] = {
+        ...oldMb,
+        faultSymptom: T(
+          lang,
+          `Litar ${traceDesc} terputus & pad tercabut (OL, cebisan litar terlebih kelihatan).`,
+          `Jalur ${traceDesc} putus & pad terangkat (OL, sisa jalur berlebih terlihat).`,
+          `Severed ${traceDesc} & lifted pad (OL, dangling torn foil visible).`,
+        ),
+        readings: {
+          ...oldMb.readings,
+          faulty: {
+            dc_volts: {
+              display: '0.00',
+              unit: 'V',
+              isBeep: false,
+              status: 'open',
+              interpretation: T(
+                lang,
+                'TERPUTUS — Tiada voltan menyeberangi pad kerana jalur litar putus.',
+                'TERPUTUS — Tegangan 0V di ujung pad karena jalur tembaga putus.',
+                'OPEN LINE — Zero voltage across pads due to severed trace.',
+              ),
+            },
+            resistance: {
+              display: 'OL',
+              unit: 'Ω',
+              isBeep: false,
+              status: 'fault',
+              interpretation: T(
+                lang,
+                'LITARAN TERBUKA (OL) — Pad A dan Pad B langsung tidak bersambung!',
+                'SIRKUIT TERBUKA (OL) — Pad A dan Pad B terputus total!',
+                'OPEN CIRCUIT (OL) — Pad A and Pad B are completely disconnected!',
+              ),
+            },
+            continuity: {
+              display: 'OL',
+              unit: 'Ω',
+              isBeep: false,
+              status: 'fault',
+              interpretation: T(
+                lang,
+                'TIADA BEEP (OL) — Mengesahkan jalur litar terputus / pad tercabut!',
+                'TIDAK BEEP (OL) — Membuktikan jalur mainboard putus / pad tercabut!',
+                'NO BEEP (OL) — Confirms broken PCB trace / lifted copper pad!',
+              ),
+            },
+            capacitance: {
+              display: '0.0',
+              unit: 'µF',
+              isBeep: false,
+              status: 'open',
+              interpretation: T(
+                lang,
+                'Tiada sambungan kapasitan ke jalur sasaran.',
+                'Tidak ada pembacaan kapasitansi akibat jalur putus.',
+                'Open trace prevents capacitance path.',
+              ),
+            },
+          },
+        },
+      };
+    }
+    diagRepairSteps = [
+      {
+        id: 'pf_bt_measure',
+        title: T(lang, 'Uji Keterusan Pad Terputus (Continuity 🔊)', 'Cek Kontinuitas Jalur Putus (🔊)', 'Probe Severed Trace Continuity (🔊)'),
+        actionKind: 'measure_multimeter',
+        requiredTool: 'multimeter',
+        requiredMultimeterMode: 'continuity',
+        targetPartIds: [pIds.mainboardId],
+        instruction: T(
+          lang,
+          'Pilih Multimeter (4), set ke Keterusan (🔊), dan sentuh Logic Board untuk sahkan bacaan OL antara dua pad terputus.',
+          'Pilih Multimeter (4), atur ke Kontinuitas (🔊), lalu sentuh Logic Board untuk memastikan jalur terbaca OL (putus).',
+          'Select Multimeter (4), set to Continuity (🔊), and probe the Main Logic Board to confirm OL across the broken pads.',
+        ),
+        realLifeTip: T(
+          lang,
+          'Jalur yang putus membaca OL tanpa bunyi beep walaupun diukur dengan probe tajam.',
+          'Jalur putus terbaca OL dan tidak berbunyi beep di mode kontinuitas.',
+          'An open/broken trace reads OL with no beep between the two pads.',
+        ),
+      },
+      {
+        id: 'pf_bt_pull',
+        title: T(lang, 'Cabut Litar Terputus yang Terlebih', 'Cabut Sisa Jalur Putus yang Berlebih', 'Remove Excess Torn Trace Foil'),
+        actionKind: 'pull_excess_trace',
+        requiredTool: 'inspect',
+        targetPartIds: [pIds.mainboardId],
+        instruction: T(
+          lang,
+          'Pilih Spudger / Pinset (1) lalu klik bahagian litar terputus pada Logic Board untuk mencabut cebisan litar yang terlebih agar kemas.',
+          'Pilih Spudger / Pinset (1) lalu klik sisa jalur berlebih pada Logic Board untuk mencabut ujung jalur yang terangkat.',
+          'Select Tweezers / Inspect (1) and click the dangling broken trace on the Main Logic Board to pull and trim away the excess torn foil.',
+        ),
+        realLifeTip: T(
+          lang,
+          'Jangan tarik terlalu kuat — cabut hanya hujung jalur yang sudah terkopek supaya tidak merobek laluan bersebelahan.',
+          'Cabut perlahan ujung jalur yang terangkat saja agar tidak ikut menarik jalur lain.',
+          'Pull only the loose torn foil cleanly so adjacent intact traces are never lifted.',
+        ),
+      },
+      {
+        id: 'pf_bt_scrape',
+        title: T(lang, 'Kikis Pad Penghubung & Pad Terputus', 'Kikis Masking Pad Penghubung & Pad Putus', 'Scrape Solder Mask on Pads'),
+        actionKind: 'scrape_pad',
+        requiredTool: 'inspect',
+        targetPartIds: [pIds.mainboardId],
+        instruction: T(
+          lang,
+          'Kekalkan alat Pinset / Kikis (1), kemudian sentuh dan gerakkan ulang-alik di atas dua pad terputus untuk mengikis salutan topeng solder hingga nampak tembaga berkilat.',
+          'Pakai alat Pinset / Kikis (1), lalu gosokkan bolak-balik di atas kedua pad yang putus untuk mengikis lapisan cat solder mask sampai tampak tembaga mengilap.',
+          'Keep Inspect/Scraper (1) selected, then drag back-and-forth across the broken pads to scrape off solder mask until bright copper shines through.',
+        ),
+        realLifeTip: T(
+          lang,
+          'Kikis perlahan secara sekata supaya lapisan kuprum asal terdedah kemas untuk menerima timah.',
+          'Kikis tipis dan merata sampai warna tembaga murni terlihat sebelum ditimahkan.',
+          'Scrape gently until clean bright copper appears — do not gouge into the fiberglass layer below.',
+        ),
+      },
+      {
+        id: 'pf_bt_tin',
+        title: T(lang, 'Taruh Timah Sedikit pada Pad Terkikis', 'Beri Timah Sedikit di Kedua Pad Terkikis', 'Tin Exposed Copper Pads'),
+        actionKind: 'tin_pad',
+        requiredTool: 'solder',
+        targetPartIds: [pIds.mainboardId],
+        instruction: T(
+          lang,
+          'Pilih Solder (5) dan sentuh Pad A serta Pad B seketika (285–365°C) untuk menaruh sedikit timah supaya wayar jumper mudah melekat.',
+          'Pilih Solder (5) lalu panaskan Pad A dan Pad B secukupnya (285–365°C) untuk memberi lapisan timah tipis.',
+          'Select Solder (5) and touch Pad A and Pad B in the green thermal zone (285–365°C) to apply a light layer of tin.',
+        ),
+        realLifeTip: T(
+          lang,
+          'Guna timah sedikit sahaja berbentuk kubah halus — terlalu banyak timah boleh melimpah ke pad sebelah.',
+          'Berikan timah tipis saja agar tidak melebar ke jalur sebelahnya.',
+          'Just a tiny domed bead of fresh solder is enough to anchor each jumper end cleanly.',
+        ),
+      },
+      {
+        id: 'pf_bt_jumper',
+        title: T(
+          lang,
+          `Sambung Wayar Jumper (${reqGauge}) Antara Pad`,
+          `Sambung Kawat Jumper (${reqGauge}) Antar Pad`,
+          `Bridge Jumper Wire (${reqGauge}) Between Pads`,
+        ),
+        actionKind: 'solder_jumper',
+        requiredTool: 'solder',
+        targetPartIds: [pIds.mainboardId],
+        instruction: T(
+          lang,
+          `Ambil Set Wayar Jumper dari Almari (L4), pilih saiz ${reqGauge} (${traceDesc}) pada panel Wayar Jumper, lalu pateri Pad A dan Pad B dengan Solder (5).`,
+          `Ambil Kawat Jumper dari Lemari (L4), pilih ukuran ${reqGauge} (${traceDesc}) di panel Kawat Jumper, lalu solder Pad A & Pad B dengan Solder (5).`,
+          `Pick Jumper Wire Set from Cabinet (L4), select ${reqGauge} gauge (${traceDesc}) in the Jumper Wire panel, then solder Pad A and Pad B with Solder (5).`,
+        ),
+        realLifeTip: T(
+          lang,
+          'Saiz wayar jumper mesti sepadan dengan arus litar: 0.01mm untuk data halus, 0.02mm untuk isyarat, dan 0.10mm untuk laluan kuasa!',
+          'Ukuran kawat wajib sesuai fungsi jalur: 0.01mm jalur data, 0.02mm sinyal, dan 0.10mm jalur daya utama!',
+          'Always match wire gauge to current load: 0.01mm for fine MIPI data, 0.02mm for signal lines, 0.10mm for power rails!',
+        ),
+      },
+      {
+        id: 'pf_bt_epoxy',
+        title: T(lang, 'Taruh Epoxy Pelindung di Atas Jumper', 'Beri Epoxy UV Penutup & Pelindung Jumper', 'Seal Jumper with Protective UV Epoxy'),
+        actionKind: 'apply_epoxy',
+        requiredTool: 'thermal',
+        targetPartIds: [pIds.mainboardId],
+        instruction: T(
+          lang,
+          'Ambil Epoxy UV Solder Mask dari Almari (L4), pilih Picagari/Alat Cecair (6), dan klik kawasan jumper pada Logic Board untuk menyapu epoxy pelindung.',
+          'Ambil Epoxy UV Solder Mask dari Lemari (L4), pilih Suntikan/Alat Cairan (6), lalu klik area jumper di Logic Board untuk menutup dan melindungi kawat.',
+          'Pick UV Solder Mask Epoxy from Cabinet (L4), select Liquid/Syringe Tool (6), and click the jumper zone on the Main Logic Board to seal and protect it.',
+        ),
+        realLifeTip: T(
+          lang,
+          'Lapisan epoxy (UV solder mask) mengunci wayar jumper supaya tidak tercabut semula atau tersentuh perisai logam.',
+          'Epoxy UV mengunci kawat jumper agar kuat dan mencegah korslet dengan pelindung kaleng.',
+          'UV epoxy anchors the fragile jumper wire mechanically and insulates it from EMI shields.',
+        ),
+      },
+    ];
+    powerResult = {
+      title: T(
+        lang,
+        'Jalur Litar Disambung Kemas & Dilindungi Epoxy UV!',
+        'Jalur Tersambung Kawat Jumper & Terlindungi Epoxy UV!',
+        'PCB Trace Bridged & UV-Epoxy Sealed!',
+      ),
+      metrics: [
+        {
+          label: T(lang, 'Keterusan Laluan Pad', 'Kontinuitas Antar Pad', 'Trace Continuity'),
+          before: 'OL (Putus)',
+          after: '0.2 Ω (BEEP · Sambung)',
+        },
+        {
+          label: T(lang, 'Saiz Wayar & Penebat', 'Ukuran Kawat & Pelindung', 'Wire Gauge & Seal'),
+          before: T(lang, 'Pad Tercabut', 'Pad Terangkat', 'Lifted Pad'),
+          after: `${reqGauge} + UV Epoxy`,
+        },
+        {
+          label: T(lang, 'Kestabilan Voltan', 'Stabilitas Tegangan', 'Rail Voltage'),
+          before: '0.00 V',
+          after: '3.94 V (Stabil)',
+        },
+      ],
+      summary: T(
+        lang,
+        `Cebisan litar terputus dibuang, pad dikikis dan ditimah, wayar jumper ${reqGauge} disambung tepat serta dilindungi lapisan epoxy UV kalis pintas.`,
+        `Jalur berlebih dicabut, pad dikikis dan diberi timah tipis, kawat jumper ${reqGauge} tersolder presisi dan terlindungi lapisan epoxy UV.`,
+        `Excess foil removed, pads scraped & tinned, ${reqGauge} enameled jumper soldered cleanly and encapsulated under UV epoxy.`,
+      ),
     };
   } else {
     // mainboard_short

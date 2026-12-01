@@ -2556,6 +2556,16 @@ const SPARE_PART_TRANSLATIONS: Record<
       specs: '100V 20A · Common Cathode TO-220 · Rel 5V/12V',
       usageSummary: 'Menggantikan diod penerus sekunder penyesuai dual output 12V & 5V yang pintas.',
     },
+    part_jumper_wire: {
+      name: 'Set Wayar Jumper Enamel Tembaga (0.01 / 0.02 / 0.10mm)',
+      specs: 'Kuprum Berenamel · 0.01mm Data, 0.02mm Isyarat, 0.10mm Kuasa',
+      usageSummary: 'Menyambung jalur PCB terputus atau pad tercabut mengikut saiz litar asal.',
+    },
+    part_uv_epoxy: {
+      name: 'Epoxy UV Solder Mask Pelindung Jumper (Picagari 10cc)',
+      specs: 'Resin Hijau Penebat · Menutup & Melindungi Jumper',
+      usageSummary: 'Melapisi wayar jumper dan pad yang disolder supaya kukuh serta bebas litar pintas.',
+    },
   },
   en: {
     part_elco_cap: {
@@ -2657,6 +2667,16 @@ const SPARE_PART_TRANSLATIONS: Record<
       name: 'Dual Schottky Barrier Rectifier MBR20100CT',
       specs: '100V 20A · Common-Cathode TO-220 · 5V/12V Rails',
       usageSummary: 'Replaces shorted secondary rectifier diodes in dual-rail 12V & 5V adapters.',
+    },
+    part_jumper_wire: {
+      name: 'Enameled Copper Jumper Wire Set (0.01 / 0.02 / 0.10mm)',
+      specs: 'Insulated Copper · 0.01mm Data, 0.02mm Signal, 0.10mm Power',
+      usageSummary: 'Bridges severed PCB traces or lifted copper pads using matching trace gauge.',
+    },
+    part_uv_epoxy: {
+      name: 'UV Solder Mask Protective Epoxy (10cc Syringe)',
+      specs: 'Insulating Green Resin · Seals & Shields Jumper',
+      usageSummary: 'Encapsulates soldered jumper wire and exposed pads against shorts and lift.',
     },
   },
 };

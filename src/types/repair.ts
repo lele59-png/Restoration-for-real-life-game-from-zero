@@ -187,6 +187,11 @@ export type StepActionKind =
   | 'desolder_replace'
   | 'reflow_solder'
   | 'trim_leads'
+  | 'pull_excess_trace'
+  | 'scrape_pad'
+  | 'tin_pad'
+  | 'solder_jumper'
+  | 'apply_epoxy'
   | 'reinstall_cover'
   | 'fasten_screws'
   | 'power_test';
@@ -361,7 +366,10 @@ export type PhoneFaultType =
   | 'swollen_battery'
   | 'lcd_broken'
   | 'power_button'
-  | 'mainboard_short';
+  | 'mainboard_short'
+  | 'broken_trace';
+
+export type JumperGaugeId = '0.01mm' | '0.02mm' | '0.10mm';
 
 export type SparePartId =
   | 'part_lipo_battery'
@@ -382,6 +390,8 @@ export type SparePartId =
   | 'part_solder_flux'
   | 'part_solder_wick'
   | 'part_esd_brush_swab'
+  | 'part_jumper_wire'
+  | 'part_uv_epoxy'
   | 'part_power_mosfet'
   | 'part_schottky_diode';
 
@@ -487,6 +497,7 @@ export interface CustomerOrder {
 export interface CustomerSpeechBubble {
   orderId: string;
   customerName: string;
+  appearance?: CustomerAppearance;
   deviceName: string;
   faultLabel: string;
   complaint: string;
@@ -499,7 +510,7 @@ export interface CustomerSpeechBubble {
 
 export interface SolderThermalState {
   active: boolean;
-  phase: 'desolder' | 'solder' | 'reflow';
+  phase: 'desolder' | 'solder' | 'reflow' | 'tin_pad' | 'solder_jumper';
   partName: string;
   activePinIndex: number;
   pinCount: number;
@@ -512,6 +523,15 @@ export interface SolderThermalState {
   optimalMaxC: number;
   overheatTempC: number;
   status: 'cold' | 'warming' | 'optimal' | 'overheat' | 'done';
+}
+
+export interface JumperWireState {
+  active: boolean;
+  partName: string;
+  requiredGauge: JumperGaugeId;
+  selectedGauge: JumperGaugeId;
+  traceLineLabel: string;
+  gaugeMatched: boolean;
 }
 
 export type PartMountKind = 'tht' | 'smd' | 'wire';
@@ -533,6 +553,7 @@ export interface ScrubCleanState {
   partName: string;
   progress: number;
   isMoving: boolean;
+  mode?: 'clean' | 'scrape';
 }
 
 export interface HotAirSettings {

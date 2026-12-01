@@ -24,6 +24,7 @@ import { getPhoneModelSpec } from '../data/phoneModels';
 import { getSupplySectionSummary } from '../data/spareParts';
 import { getUiText, LANGUAGE_OPTIONS } from '../i18n/translations';
 import { getLocalizedDeviceCase } from '../i18n/deviceLocalization';
+import { repairAudio } from '../engine/audio';
 import {
   WorkshopInteractTarget,
   WorkshopWalkthroughEngine,
@@ -39,6 +40,7 @@ import {
   SparePartsInventoryState,
   SupplySection,
 } from '../types/repair';
+import { CustomerPortrait } from './CustomerPortrait';
 import { ZAmount } from './ZCurrency';
 
 interface WorkshopWalkthroughViewProps {
@@ -49,6 +51,7 @@ interface WorkshopWalkthroughViewProps {
   activeCustomerOrder: CustomerOrder | null;
   journalCount: number;
   maintenanceIssuesCount?: number;
+  sitTriggerToken?: number;
   onChangeLanguage: (lang: AppLanguage) => void;
   onOpenManualCatalog: () => void;
   onEnterWorkbench: () => void;
@@ -134,6 +137,9 @@ const WALK_TEXT: Record<
     activeJobTag: string;
     interactBench: string;
     interactBenchSub: string;
+    interactChair: string;
+    interactChairSub: string;
+    sittingStatus: string;
     interactSupplySoldering: string;
     interactSupplyCleaning: string;
     interactSupplyComponents: string;
@@ -167,7 +173,10 @@ const WALK_TEXT: Record<
     serveNextBtn: 'Layan Pelanggan',
     activeJobTag: 'Tugas Aktif:',
     interactBench: 'Meja Kerja (3D)',
-    interactBenchSub: 'Mulakan / sambung baik pulih di meja servis',
+    interactBenchSub: 'Duduk & buat analisis kerosakan di meja servis',
+    interactChair: 'Kerusi Meja Kerja',
+    interactChairSub: 'Duduk untuk mula menganalisis peranti',
+    sittingStatus: 'Sedang duduk di meja kerja...',
     interactSupplySoldering: 'Semak Supply: Bahan Memateri',
     interactSupplyCleaning: 'Semak Supply: Bahan Pembersihan',
     interactSupplyComponents: 'Semak Supply: Komponen',
@@ -188,7 +197,7 @@ const WALK_TEXT: Record<
     resetBtn: 'Reset',
     doneBtn: 'Selesai',
     previewInteract: 'Butang Interaksi [E]',
-    tapToServe: 'Tekan untuk layan',
+    tapToServe: 'Tekan untuk dialog & layan',
     replayVoice: 'Dengar suara pelanggan',
   },
   id: {
@@ -200,7 +209,10 @@ const WALK_TEXT: Record<
     serveNextBtn: 'Layani Pelanggan',
     activeJobTag: 'Servis Aktif:',
     interactBench: 'Meja Kerja (3D)',
-    interactBenchSub: 'Mulai / lanjutkan perbaikan di meja servis',
+    interactBenchSub: 'Duduk & analisis kerusakan di meja servis',
+    interactChair: 'Kursi Meja Kerja',
+    interactChairSub: 'Duduk untuk mulai analisis perangkat',
+    sittingStatus: 'Sedang duduk di meja kerja...',
     interactSupplySoldering: 'Cek Supply: Bahan Memateri',
     interactSupplyCleaning: 'Cek Supply: Bahan Pembersihan',
     interactSupplyComponents: 'Cek Supply: Komponen',
@@ -221,7 +233,7 @@ const WALK_TEXT: Record<
     resetBtn: 'Reset',
     doneBtn: 'Selesai',
     previewInteract: 'Tombol Interaksi [E]',
-    tapToServe: 'Ketuk untuk layani',
+    tapToServe: 'Ketuk untuk dialog & layani',
     replayVoice: 'Putar suara pelanggan',
   },
   en: {
@@ -233,7 +245,10 @@ const WALK_TEXT: Record<
     serveNextBtn: 'Serve Customer',
     activeJobTag: 'Active Job:',
     interactBench: 'Workbench (3D)',
-    interactBenchSub: 'Start or resume 3D electronics repair',
+    interactBenchSub: 'Sit down & inspect fault at the workbench',
+    interactChair: 'Workbench Chair',
+    interactChairSub: 'Take a seat to analyze device damage',
+    sittingStatus: 'Sitting down at workbench...',
     interactSupplySoldering: 'Check Supply: Soldering Materials',
     interactSupplyCleaning: 'Check Supply: Cleaning Supplies',
     interactSupplyComponents: 'Check Supply: Components',
@@ -254,7 +269,7 @@ const WALK_TEXT: Record<
     resetBtn: 'Reset',
     doneBtn: 'Done',
     previewInteract: 'Interact Button [E]',
-    tapToServe: 'Tap to serve',
+    tapToServe: 'Tap for dialogue & service',
     replayVoice: 'Replay customer voice',
   },
 };
@@ -267,6 +282,7 @@ export function WorkshopWalkthroughView({
   activeCustomerOrder,
   journalCount,
   maintenanceIssuesCount = 0,
+  sitTriggerToken = 0,
   onChangeLanguage,
   onOpenManualCatalog,
   onEnterWorkbench,
@@ -283,10 +299,13 @@ export function WorkshopWalkthroughView({
   const engineRef = useRef<WorkshopWalkthroughEngine | null>(null);
   const joystickZoneRef = useRef<HTMLDivElement | null>(null);
   const spokenIdsRef = useRef<Set<string>>(new Set());
+  const handledSitTokenRef = useRef(sitTriggerToken);
 
   const [interactTarget, setInteractTarget] = useState<WorkshopInteractTarget>(null);
   const [fpsDisplay, setFpsDisplay] = useState(60);
   const [bubbles, setBubbles] = useState<CustomerSpeechBubble[]>([]);
+  const [speakingOrderId, setSpeakingOrderId] = useState<string | null>(null);
+  const [isSittingAtBench, setIsSittingAtBench] = useState(false);
   const [controlsLayout, setControlsLayout] = useState<WalkControlsLayout>(loadWalkControlsLayout);
   const [adjustMode, setAdjustMode] = useState(false);
 
@@ -337,31 +356,13 @@ export function WorkshopWalkthroughView({
   const speakCustomerComplaint = useCallback(
     (order: CustomerOrder, forceReplay = false) => {
       if (!settings.soundEnabled) return;
-      if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
       if (!forceReplay && spokenIdsRef.current.has(order.id)) return;
       spokenIdsRef.current.add(order.id);
-
-      try {
-        const synth = window.speechSynthesis;
-        synth.cancel();
-        const utterance = new SpeechSynthesisUtterance(order.complaint);
-        const targetLocale = lang === 'ms' ? 'ms-MY' : lang === 'id' ? 'id-ID' : 'en-US';
-        utterance.lang = targetLocale;
-        utterance.rate = 1.02;
-        utterance.pitch = 1.0;
-
-        const voices = synth.getVoices();
-        const langPrefix = targetLocale.slice(0, 2).toLowerCase();
-        const matchedVoice =
-          voices.find((v) => v.lang.toLowerCase() === targetLocale.toLowerCase()) ||
-          voices.find((v) => v.lang.toLowerCase().startsWith(langPrefix));
-        if (matchedVoice) {
-          utterance.voice = matchedVoice;
-        }
-        synth.speak(utterance);
-      } catch {
-        // Ignore browser speech synthesis restriction
-      }
+      repairAudio.unlock();
+      repairAudio.playCustomerVoice(order.complaint, order.customerName, lang, {
+        onStart: () => setSpeakingOrderId(order.id),
+        onEnd: () => setSpeakingOrderId((prev) => (prev === order.id ? null : prev)),
+      });
     },
     [lang, settings.soundEnabled],
   );
@@ -379,22 +380,44 @@ export function WorkshopWalkthroughView({
 
   useEffect(() => {
     return () => {
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        try {
-          window.speechSynthesis.cancel();
-        } catch {
-          // ignore
-        }
-      }
+      repairAudio.stopCustomerVoice();
     };
   }, []);
+
+  const triggerSitDownAndEnter = useCallback(() => {
+    if (isSittingAtBench) return;
+    if (!engineRef.current) {
+      handlersRef.current.onEnterWorkbench();
+      return;
+    }
+    setIsSittingAtBench(true);
+    engineRef.current.startSitDownAnimation(() => {
+      setIsSittingAtBench(false);
+      handlersRef.current.onEnterWorkbench();
+    });
+  }, [isSittingAtBench]);
+
+  useEffect(() => {
+    if (sitTriggerToken > handledSitTokenRef.current) {
+      handledSitTokenRef.current = sitTriggerToken;
+      triggerSitDownAndEnter();
+    }
+  }, [sitTriggerToken, triggerSitDownAndEnter]);
 
   useEffect(() => {
     if (!mountRef.current) return;
     const handleInteract = (target: WorkshopInteractTarget) => {
       if (!target) return;
-      if (target.kind === 'workbench') {
-        handlersRef.current.onEnterWorkbench();
+      if (target.kind === 'workbench' || target.kind === 'workbench_chair') {
+        if (engineRef.current) {
+          setIsSittingAtBench(true);
+          engineRef.current.startSitDownAnimation(() => {
+            setIsSittingAtBench(false);
+            handlersRef.current.onEnterWorkbench();
+          });
+        } else {
+          handlersRef.current.onEnterWorkbench();
+        }
       } else if (target.kind === 'supply_soldering') {
         handlersRef.current.onOpenInventory('soldering');
       } else if (target.kind === 'supply_cleaning') {
@@ -622,6 +645,15 @@ export function WorkshopWalkthroughView({
         tone: 'amber' as const,
       };
     }
+    if (interactTarget.kind === 'workbench_chair') {
+      return {
+        title: t.interactChair,
+        sub: activeCustomerOrder
+          ? `${t.activeJobTag} ${getOrderDeviceLabel(activeCustomerOrder)}`
+          : t.interactChairSub,
+        tone: 'sky' as const,
+      };
+    }
     if (interactTarget.kind === 'supply_soldering') {
       return {
         title: t.interactSupplySoldering,
@@ -679,12 +711,13 @@ export function WorkshopWalkthroughView({
       {/* Isolated First-Person 3D Workshop + City Canvas */}
       <div ref={mountRef} className="fixed inset-0 z-0" />
 
-      {/* Live 3D-Projected Customer Spoken Dialogue Bubbles */}
-      {!adjustMode && bubbles.length > 0 && (
+      {/* Live 3D-Projected Customer Spoken Dialogue Bubbles (Portrait on Right + Spoken Text Below) */}
+      {!adjustMode && !isSittingAtBench && bubbles.length > 0 && (
         <div className="pointer-events-none fixed inset-0 z-[15] overflow-hidden">
           {bubbles.map((b) => {
             const matchedOrder = customerQueue.find((c) => c.id === b.orderId);
             const scaleByDist = Math.max(0.76, Math.min(1, 1.05 - b.distance * 0.032));
+            const isSpeaking = speakingOrderId === b.orderId;
             return (
               <div
                 key={b.orderId}
@@ -693,36 +726,54 @@ export function WorkshopWalkthroughView({
                   top: `${b.yPct}%`,
                   transform: `translate(-50%, -100%) scale(${scaleByDist})`,
                 }}
-                className="pointer-events-auto absolute max-w-[235px] @[640px]:max-w-[270px] origin-bottom transition-[opacity] duration-150"
+                className="pointer-events-auto absolute max-w-[260px] @[640px]:max-w-[300px] origin-bottom transition-[opacity] duration-150"
               >
-                <div className="relative rounded-2xl border border-sky-400/75 bg-[#0c1524]/95 px-3 py-2 text-left shadow-2xl">
-                  <div className="flex items-center justify-between gap-2 mb-1">
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <MessageSquare className="h-3 w-3 text-sky-400 shrink-0" />
-                      <span className="truncate font-display text-[11px] font-bold text-slate-100">
-                        {b.customerName}
-                      </span>
+                <div className="relative rounded-2xl border border-sky-400/75 bg-[#0c1524]/96 px-3 py-2 text-left shadow-2xl space-y-1.5">
+                  {/* Top Row: Customer Info & Voice Button on LEFT, Customer Portrait on RIGHT */}
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="flex items-center gap-1 min-w-0">
+                        <MessageSquare className="h-3 w-3 text-sky-400 shrink-0" />
+                        <span className="truncate font-display text-[11px] font-bold text-slate-100">
+                          {b.customerName}
+                        </span>
+                      </div>
+                      <div className="text-[10px] font-semibold text-amber-300 truncate">
+                        {b.deviceName}
+                      </div>
+                      <div className="flex items-center gap-1 pt-0.5">
+                        <span className="rounded bg-rose-500/20 border border-rose-500/45 px-1.5 py-0.5 text-[9px] font-bold text-rose-200 truncate">
+                          {b.faultLabel}
+                        </span>
+                        {matchedOrder && settings.soundEnabled && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              speakCustomerComplaint(matchedOrder, true);
+                            }}
+                            title={t.replayVoice}
+                            className={`rounded border p-1 transition-colors ${
+                              isSpeaking
+                                ? 'border-sky-400 bg-sky-500/25 text-sky-100'
+                                : 'border-slate-600 bg-slate-800/90 text-sky-300 hover:bg-slate-700'
+                            }`}
+                          >
+                            <Volume2 className="h-2.5 w-2.5" />
+                          </button>
+                        )}
+                      </div>
                     </div>
-                    <div className="flex items-center gap-1 shrink-0">
-                      <span className="rounded bg-rose-500/20 border border-rose-500/45 px-1.5 py-0.5 text-[9px] font-bold text-rose-200">
-                        {b.faultLabel}
-                      </span>
-                      {matchedOrder && settings.soundEnabled && (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            speakCustomerComplaint(matchedOrder, true);
-                          }}
-                          title={t.replayVoice}
-                          className="rounded border border-slate-600 bg-slate-800/90 p-1 text-sky-300 hover:bg-slate-700"
-                        >
-                          <Volume2 className="h-2.5 w-2.5" />
-                        </button>
-                      )}
-                    </div>
+
+                    <CustomerPortrait
+                      customerName={b.customerName}
+                      appearance={b.appearance ?? matchedOrder?.appearance}
+                      isSpeaking={isSpeaking}
+                      size="sm"
+                    />
                   </div>
 
+                  {/* Spoken Dialogue Text Directly Below Portrait */}
                   <button
                     type="button"
                     onClick={() => {
@@ -730,12 +781,9 @@ export function WorkshopWalkthroughView({
                       speakCustomerComplaint(matchedOrder, true);
                       onOpenCustomerCounter(matchedOrder);
                     }}
-                    className="block w-full text-left group"
+                    className="block w-full rounded-lg border border-slate-700/80 bg-[#080d16] px-2.5 py-1.5 text-left group"
                   >
-                    <div className="text-[10px] font-semibold text-amber-300 truncate mb-0.5">
-                      {b.deviceName}
-                    </div>
-                    <p className="text-[11px] leading-snug text-slate-100 line-clamp-2 group-hover:text-sky-200">
+                    <p className="text-[11px] leading-snug text-slate-100 line-clamp-3 group-hover:text-sky-200">
                       “{b.complaint}”
                     </p>
                     <div className="mt-1 flex items-center justify-between text-[9px] font-semibold text-sky-300/90">
@@ -752,6 +800,15 @@ export function WorkshopWalkthroughView({
               </div>
             );
           })}
+        </div>
+      )}
+
+      {/* Sitting-Down Status Pill during 3D Chair Animation */}
+      {isSittingAtBench && (
+        <div className="pointer-events-none fixed inset-x-0 bottom-16 z-30 flex justify-center px-4">
+          <div className="rounded-xl border border-amber-400/75 bg-[#0e1524]/95 px-4 py-2 text-xs font-bold text-amber-200 shadow-2xl">
+            {t.sittingStatus}
+          </div>
         </div>
       )}
 
@@ -777,8 +834,9 @@ export function WorkshopWalkthroughView({
 
             {activeCustomerOrder ? (
               <button
-                onClick={onEnterWorkbench}
-                className="flex items-center gap-1 rounded-lg border border-amber-500/55 bg-amber-500/15 px-1.5 py-0.5 text-[10px] @[640px]:text-[11px] font-semibold text-amber-200 hover:bg-amber-500/25 truncate max-w-[130px] @[960px]:max-w-[220px]"
+                onClick={triggerSitDownAndEnter}
+                disabled={isSittingAtBench}
+                className="flex items-center gap-1 rounded-lg border border-amber-500/55 bg-amber-500/15 px-1.5 py-0.5 text-[10px] @[640px]:text-[11px] font-semibold text-amber-200 hover:bg-amber-500/25 truncate max-w-[130px] @[960px]:max-w-[220px] disabled:opacity-60"
               >
                 <Wrench className="h-3 w-3 shrink-0" />
                 <span className="truncate">
@@ -1161,11 +1219,12 @@ export function WorkshopWalkthroughView({
 
         <button
           type="button"
+          disabled={isSittingAtBench}
           onClick={() => {
-            if (adjustMode) return;
-            onEnterWorkbench();
+            if (adjustMode || isSittingAtBench) return;
+            triggerSitDownAndEnter();
           }}
-          className={`flex items-center gap-1.5 rounded-xl border border-amber-500/70 bg-amber-500 px-3.5 py-2 text-xs font-bold text-slate-950 shadow-xl transition-colors whitespace-nowrap ${
+          className={`flex items-center gap-1.5 rounded-xl border border-amber-500/70 bg-amber-500 px-3.5 py-2 text-xs font-bold text-slate-950 shadow-xl transition-colors whitespace-nowrap disabled:opacity-70 ${
             adjustMode ? 'pointer-events-none opacity-90' : 'hover:bg-amber-400'
           }`}
         >

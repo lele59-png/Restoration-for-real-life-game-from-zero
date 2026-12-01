@@ -12,6 +12,7 @@ import {
   History,
   Layers,
   Lightbulb,
+  Lock,
   MonitorCog,
   NotebookPen,
   Package,
@@ -52,6 +53,8 @@ import {
   DevicePowerState,
   DeviceTechnicianNotebook,
   HotAirSettings,
+  JumperGaugeId,
+  JumperWireState,
   LeadTrimState,
   MultimeterMode,
   MultimeterProbeState,
@@ -73,15 +76,18 @@ import {
   ThermalProbeState,
   ToolId,
   ToolMaintenanceState,
+  VisualCheckPoint,
 } from '../types/repair';
 import { BatteryHealthWidget } from './BatteryHealthWidget';
 import { HotAirWidget } from './HotAirWidget';
+import { JumperWireWidget } from './JumperWireWidget';
 import { LeadCutterWidget } from './LeadCutterWidget';
 import { MultimeterWidget } from './MultimeterWidget';
 import { PowerTestOverlay } from './PowerTestOverlay';
 import { SolderThermalWidget } from './SolderThermalWidget';
 import { ThermalCameraWidget } from './ThermalCameraWidget';
 import { TechnicianNotesPanel } from './TechnicianNotesPanel';
+import { WorkbenchAnalysisPanel } from './WorkbenchAnalysisPanel';
 import { ZAmount } from './ZCurrency';
 
 interface WorkbenchHudProps {
@@ -118,6 +124,7 @@ interface WorkbenchHudProps {
   cabinetOpen: boolean;
   actionProgress: ActionProgressState | null;
   solderThermalState?: SolderThermalState | null;
+  jumperWireState?: JumperWireState | null;
   leadTrimState?: LeadTrimState | null;
   scrubState?: ScrubCleanState | null;
   phoneFault?: PhoneFaultType;
@@ -142,6 +149,8 @@ interface WorkbenchHudProps {
   onAdvancePowerTest?: () => void;
   onConfirmPowerTest?: () => void;
   onFocusSolderPin?: (pinIndex?: number) => void;
+  onSelectJumperGauge?: (gauge: JumperGaugeId) => void;
+  onFocusJumperPads?: () => void;
   onTrimLengthChange?: (mm: number) => void;
   onFocusTrimPin?: (pinIndex?: number) => void;
   onToggleCabinet: () => void;
@@ -155,6 +164,11 @@ interface WorkbenchHudProps {
   onBackToMenu: () => void;
   onRestartDevice: () => void;
   onClosePowerTest: () => void;
+  analysisCompleted: boolean;
+  analysisFlipped: boolean;
+  onFocusAnalysisPoint: (point: VisualCheckPoint | null) => void;
+  onToggleAnalysisFlip: (flipped: boolean) => void;
+  onCompleteAnalysis: (summaryLines: string[]) => void;
 }
 
 const TOOL_ICONS: Record<ToolId, typeof Eye> = {
@@ -269,6 +283,7 @@ export function WorkbenchHud({
   cabinetOpen,
   actionProgress,
   solderThermalState = null,
+  jumperWireState = null,
   leadTrimState = null,
   scrubState = null,
   phoneFault,
@@ -293,6 +308,8 @@ export function WorkbenchHud({
   onAdvancePowerTest,
   onConfirmPowerTest,
   onFocusSolderPin,
+  onSelectJumperGauge,
+  onFocusJumperPads,
   onTrimLengthChange,
   onFocusTrimPin,
   onToggleCabinet,
@@ -306,6 +323,11 @@ export function WorkbenchHud({
   onBackToMenu,
   onRestartDevice,
   onClosePowerTest,
+  analysisCompleted,
+  analysisFlipped,
+  onFocusAnalysisPoint,
+  onToggleAnalysisFlip,
+  onCompleteAnalysis,
 }: WorkbenchHudProps) {
   const lang = settings.language ?? 'ms';
   const ui = getUiText(lang);
@@ -530,7 +552,31 @@ export function WorkbenchHud({
 
         {/* Compact Active Step Guide Strip */}
         <div className="pointer-events-auto w-full max-w-4xl rounded-xl border border-slate-800 bg-[#0e141f]/94 px-2.5 py-1 shadow-md">
-          {isCompleted ? (
+          {!analysisCompleted ? (
+            <div className="flex flex-col @[640px]:flex-row @[640px]:items-center @[640px]:justify-between gap-0.5 @[640px]:gap-3">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 text-[11px] @[640px]:text-xs font-bold text-sky-300 truncate">
+                  <span>
+                    {lang === 'en'
+                      ? 'Phase 1 · Workbench Fault Analysis (Locked Before Disassembly)'
+                      : lang === 'id'
+                        ? 'Tahap 1 · Analisis Kerusakan di Meja Kerja (Kunci Bongkar Aktif)'
+                        : 'Fasa 1 · Analisis Kerosakan di Meja Kerja (Kunci Bongkar Aktif)'}
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-200 leading-tight truncate">
+                  {lang === 'en'
+                    ? 'Inspect all 3 zones on the 3D device (or probe/thermal scan) before unlocking disassembly.'
+                    : lang === 'id'
+                      ? 'Periksa semua 3 area pada perangkat 3D (atau cek DMM/termal) sebelum membuka bongkaran.'
+                      : 'Semak semua 3 zon pada peranti 3D (atau imbas DMM/termal) sebelum membuka kunci bongkar.'}
+                </p>
+              </div>
+              <div className="hidden @[960px]:block max-w-xs truncate text-[11px] text-amber-300 shrink-0 font-semibold">
+                {deviceCase.realLifeSymptom}
+              </div>
+            </div>
+          ) : isCompleted ? (
             <div className="flex items-center justify-between gap-2 text-xs">
               <div className="flex items-center gap-2 text-emerald-300 font-semibold truncate">
                 <CheckCircle2 className="h-4 w-4 shrink-0" />
@@ -601,7 +647,7 @@ export function WorkbenchHud({
         </div>
 
         {/* 3D Component Cabinet Pickup Prompt */}
-        {cabinetPrompt && !isCompleted && (
+        {analysisCompleted && cabinetPrompt && !isCompleted && (
           <div
             className={`pointer-events-auto flex w-full max-w-4xl items-center justify-between gap-2 rounded-xl border px-3 py-1.5 text-[11px] @[640px]:text-xs shadow-lg ${
               cabinetPrompt.isStaged
@@ -689,16 +735,18 @@ export function WorkbenchHud({
           </div>
         )}
 
-        {/* Interactive Motion-Based Cleaning Scrub Banner */}
+        {/* Interactive Motion-Based Cleaning Scrub / Pad Scrape Banner */}
         {scrubState?.active && !actionProgress && (
           <div className="pointer-events-auto w-full max-w-md rounded-xl border border-cyan-500/55 bg-[#0b1926] px-3.5 py-2 shadow-xl space-y-1.5">
             <div className="flex items-center justify-between gap-2 text-[10px] font-bold uppercase tracking-wider text-cyan-300">
               <span>
-                {lang === 'en'
-                  ? 'Drag Back & Forth to Scrub Clean'
-                  : lang === 'id'
-                    ? 'Geser Bolak-Balik untuk Membersihkan'
-                    : 'Seret Ulang-Alik untuk Bersihkan'}
+                {scrubState.mode === 'scrape'
+                  ? hud.scrapePanel.title
+                  : lang === 'en'
+                    ? 'Drag Back & Forth to Scrub Clean'
+                    : lang === 'id'
+                      ? 'Geser Bolak-Balik untuk Membersihkan'
+                      : 'Seret Ulang-Alik untuk Bersihkan'}
               </span>
               <span className="font-mono-tabular text-amber-300">
                 {Math.round(Math.min(1, Math.max(0, scrubState.progress)) * 100)}%
@@ -707,17 +755,21 @@ export function WorkbenchHud({
             <div className="flex items-center justify-between gap-2 text-xs">
               <span className="font-bold text-slate-100 truncate">{scrubState.partName}</span>
               <span className="text-[10px] font-semibold text-cyan-200 shrink-0">
-                {scrubState.isMoving
-                  ? lang === 'en'
-                    ? 'Scrubbing...'
-                    : lang === 'id'
-                      ? 'Menggosok...'
-                      : 'Memberus...'
-                  : lang === 'en'
-                    ? 'Hold & Move Brush'
-                    : lang === 'id'
-                      ? 'Tahan & Gerakkan Kuas'
-                      : 'Tekan & Gerak Berus'}
+                {scrubState.mode === 'scrape'
+                  ? scrubState.isMoving
+                    ? hud.scrapePanel.movingHint
+                    : hud.scrapePanel.idleHint
+                  : scrubState.isMoving
+                    ? lang === 'en'
+                      ? 'Scrubbing...'
+                      : lang === 'id'
+                        ? 'Menggosok...'
+                        : 'Memberus...'
+                    : lang === 'en'
+                      ? 'Hold & Move Brush'
+                      : lang === 'id'
+                        ? 'Tahan & Gerakkan Kuas'
+                        : 'Tekan & Gerak Berus'}
               </span>
             </div>
             <div className="h-2 w-full overflow-hidden rounded-full bg-slate-800">
@@ -861,6 +913,22 @@ export function WorkbenchHud({
             notesOpen ? '@[768px]:mr-[388px]' : ''
           }`}
         >
+          {!analysisCompleted && (
+            <WorkbenchAnalysisPanel
+              deviceId={deviceCase.id}
+              phoneModelId={phoneModelId}
+              phoneFault={phoneFault}
+              deviceSymptom={deviceCase.realLifeSymptom}
+              language={lang}
+              soundEnabled={settings.soundEnabled}
+              isFlipped={analysisFlipped}
+              activeCustomerOrder={activeCustomerOrder}
+              onFocusPoint={onFocusAnalysisPoint}
+              onToggleFlip={onToggleAnalysisFlip}
+              onResetCamera={() => onCameraPreset('overview')}
+              onCompleteAnalysis={onCompleteAnalysis}
+            />
+          )}
           {powerTestProgress?.active ? (
             <PowerTestOverlay
               state={powerTestProgress}
@@ -898,6 +966,17 @@ export function WorkbenchHud({
                   language={lang}
                 />
               )}
+              {jumperWireState?.active &&
+                currentTool !== 'multimeter' &&
+                currentTool !== 'thermal_cam' &&
+                currentTool !== 'cutter' && (
+                  <JumperWireWidget
+                    state={jumperWireState}
+                    language={lang}
+                    onSelectGauge={(g) => onSelectJumperGauge?.(g)}
+                    onFocusPads={onFocusJumperPads}
+                  />
+                )}
               {solderThermalState?.active &&
                 currentTool !== 'multimeter' &&
                 currentTool !== 'thermal_cam' &&
@@ -953,7 +1032,13 @@ export function WorkbenchHud({
               {localizedTools.map((tool) => {
                 const Icon = TOOL_ICONS[tool.id];
                 const active = currentTool === tool.id;
-                const isSuggested = activeStep?.requiredTool === tool.id;
+                const isSuggested = analysisCompleted && activeStep?.requiredTool === tool.id;
+                const isAnalysisAllowedTool =
+                  tool.id === 'inspect' ||
+                  tool.id === 'multimeter' ||
+                  tool.id === 'thermal_cam' ||
+                  tool.id === 'safety';
+                const lockedBeforeAnalysis = !analysisCompleted && !isAnalysisAllowedTool;
                 const maint = toolMaintenance.tools[tool.id];
                 const isBroken = maint?.condition === 'broken';
                 const isLow = maint?.condition === 'low';
@@ -964,13 +1049,15 @@ export function WorkbenchHud({
                     disabled={Boolean(actionProgress)}
                     title={`${tool.name} (${tool.key}) — ${Math.round(maint?.level ?? 100)}% — ${tool.desc}`}
                     className={`relative flex items-center justify-center @[640px]:justify-start gap-1 rounded-lg border px-1.5 @[640px]:px-2 py-1 @[640px]:py-1.5 text-left transition-colors disabled:opacity-65 disabled:cursor-not-allowed ${
-                      isBroken
-                        ? 'border-red-500/75 bg-red-950/35 text-red-200 hover:bg-red-950/50'
-                        : active
-                          ? 'border-amber-500 bg-amber-500/20 text-amber-200'
-                          : isSuggested
-                            ? 'border-sky-500/60 bg-sky-500/10 text-sky-100 hover:bg-sky-500/20'
-                            : 'border-slate-800 bg-[#141c2b] text-slate-300 hover:border-slate-700 hover:text-white'
+                      lockedBeforeAnalysis
+                        ? 'border-slate-800/70 bg-[#101520]/80 text-slate-500 opacity-65'
+                        : isBroken
+                          ? 'border-red-500/75 bg-red-950/35 text-red-200 hover:bg-red-950/50'
+                          : active
+                            ? 'border-amber-500 bg-amber-500/20 text-amber-200'
+                            : isSuggested
+                              ? 'border-sky-500/60 bg-sky-500/10 text-sky-100 hover:bg-sky-500/20'
+                              : 'border-slate-800 bg-[#141c2b] text-slate-300 hover:border-slate-700 hover:text-white'
                     }`}
                   >
                     <Icon className="h-3.5 w-3.5 @[640px]:h-4 @[640px]:w-4 shrink-0" />
@@ -982,14 +1069,20 @@ export function WorkbenchHud({
                         [{tool.key}] · {Math.round(maint?.level ?? 100)}%
                       </div>
                     </div>
-                    {(isBroken || isLow) && (
-                      <span
-                        className={`absolute top-1 right-1 rounded px-1 font-mono-tabular text-[8px] font-bold leading-tight ${
-                          isBroken ? 'bg-red-500 text-white' : 'bg-amber-400 text-slate-950'
-                        }`}
-                      >
-                        {isBroken ? '!' : `${Math.round(maint.level)}%`}
+                    {lockedBeforeAnalysis ? (
+                      <span className="absolute top-1 right-1 rounded bg-slate-800/90 p-0.5 text-slate-400">
+                        <Lock className="h-2.5 w-2.5" />
                       </span>
+                    ) : (
+                      (isBroken || isLow) && (
+                        <span
+                          className={`absolute top-1 right-1 rounded px-1 font-mono-tabular text-[8px] font-bold leading-tight ${
+                            isBroken ? 'bg-red-500 text-white' : 'bg-amber-400 text-slate-950'
+                          }`}
+                        >
+                          {isBroken ? '!' : `${Math.round(maint.level)}%`}
+                        </span>
+                      )
                     )}
                   </button>
                 );
@@ -1007,9 +1100,10 @@ export function WorkbenchHud({
                   type="range"
                   min={0}
                   max={100}
+                  disabled={!analysisCompleted}
                   value={Math.round(explodedAmount * 100)}
                   onChange={(e) => onExplodedChange(Number(e.target.value) / 100)}
-                  className="bench-slider w-14 @[640px]:w-24"
+                  className="bench-slider w-14 @[640px]:w-24 disabled:opacity-45 disabled:cursor-not-allowed"
                   aria-label={hud.xrayBtn}
                 />
                 <span className="font-mono-tabular text-[10px] text-slate-400 w-7 text-right">

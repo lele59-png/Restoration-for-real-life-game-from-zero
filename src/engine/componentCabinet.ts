@@ -5,6 +5,7 @@ import {
   SparePartId,
   SparePartStockEntry,
 } from '../types/repair';
+import { createChamferedBlockGeo, createPillBarGeo, createRoundedSlabGeo } from './geoUtils';
 
 const _vFrom = new THREE.Vector3();
 const _vTo = new THREE.Vector3();
@@ -62,6 +63,8 @@ export const CABINET_DRAWERS: DrawerDefinition[] = [
       'part_schottky_diode',
       'part_solder_flux',
       'part_solder_wick',
+      'part_jumper_wire',
+      'part_uv_epoxy',
       'part_resistor_smd',
       'part_resistor_ceramic',
     ],
@@ -268,23 +271,38 @@ export class ComponentCabinetRig {
     const H = 1.3;
     const D = 0.62;
 
-    const backPanel = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(W, H, 0.04)), steelMat);
+    const backPanel = new THREE.Mesh(
+      this.trackGeo(createChamferedBlockGeo(W, H, 0.04, 0.008)),
+      steelMat,
+    );
     backPanel.position.set(0, H / 2, -D / 2 + 0.02);
     backPanel.castShadow = true;
     backPanel.receiveShadow = true;
 
-    const leftWall = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.05, H, D)), steelMat);
+    const leftWall = new THREE.Mesh(
+      this.trackGeo(createChamferedBlockGeo(0.05, H, D, 0.01)),
+      steelMat,
+    );
     leftWall.position.set(-W / 2 + 0.025, H / 2, 0);
     leftWall.castShadow = true;
 
-    const rightWall = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.05, H, D)), steelMat);
+    const rightWall = new THREE.Mesh(
+      this.trackGeo(createChamferedBlockGeo(0.05, H, D, 0.01)),
+      steelMat,
+    );
     rightWall.position.set(W / 2 - 0.025, H / 2, 0);
     rightWall.castShadow = true;
 
-    const bottomPlate = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(W, 0.05, D)), trimMat);
+    const bottomPlate = new THREE.Mesh(
+      this.trackGeo(createRoundedSlabGeo(W, 0.05, D, 0.04, 0.008, 4)),
+      trimMat,
+    );
     bottomPlate.position.set(0, 0.025, 0);
 
-    const topPlate = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(W + 0.04, 0.06, D + 0.03)), trimMat);
+    const topPlate = new THREE.Mesh(
+      this.trackGeo(createRoundedSlabGeo(W + 0.04, 0.06, D + 0.03, 0.05, 0.01, 4)),
+      trimMat,
+    );
     topPlate.position.set(0, H - 0.01, 0.005);
     topPlate.castShadow = true;
 
@@ -303,7 +321,7 @@ export class ComponentCabinetRig {
       }),
     );
     const headerPlaque = new THREE.Mesh(
-      this.trackGeo(new THREE.BoxGeometry(W - 0.06, 0.11, 0.02)),
+      this.trackGeo(createChamferedBlockGeo(W - 0.06, 0.11, 0.02, 0.004)),
       this.cabHeaderMat,
     );
     headerPlaque.position.set(0, H + 0.045, D / 2 - 0.01);
@@ -355,32 +373,32 @@ export class ComponentCabinetRig {
 
       // Drawer sides, back, and bottom
       const dBottom = new THREE.Mesh(
-        this.trackGeo(new THREE.BoxGeometry(drawerW, 0.025, drawerD)),
+        this.trackGeo(createRoundedSlabGeo(drawerW, 0.025, drawerD, 0.03, 0.004, 4)),
         trayMat,
       );
       dBottom.position.set(0, -drawerH / 2 + 0.012, 0);
 
       const dLeft = new THREE.Mesh(
-        this.trackGeo(new THREE.BoxGeometry(0.024, drawerH - 0.02, drawerD)),
+        this.trackGeo(createChamferedBlockGeo(0.024, drawerH - 0.02, drawerD, 0.004)),
         trayMat,
       );
       dLeft.position.set(-drawerW / 2 + 0.012, 0, 0);
 
       const dRight = new THREE.Mesh(
-        this.trackGeo(new THREE.BoxGeometry(0.024, drawerH - 0.02, drawerD)),
+        this.trackGeo(createChamferedBlockGeo(0.024, drawerH - 0.02, drawerD, 0.004)),
         trayMat,
       );
       dRight.position.set(drawerW / 2 - 0.012, 0, 0);
 
       const dBack = new THREE.Mesh(
-        this.trackGeo(new THREE.BoxGeometry(drawerW, drawerH - 0.02, 0.025)),
+        this.trackGeo(createChamferedBlockGeo(drawerW, drawerH - 0.02, 0.025, 0.004)),
         trayMat,
       );
       dBack.position.set(0, 0, -drawerD / 2 + 0.012);
 
       // Translucent acrylic drawer face (so stock inside is visible)
       const dFront = new THREE.Mesh(
-        this.trackGeo(new THREE.BoxGeometry(drawerW, drawerH - 0.01, 0.028)),
+        this.trackGeo(createChamferedBlockGeo(drawerW, drawerH - 0.01, 0.028, 0.006)),
         frontGlowMat,
       );
       dFront.position.set(0, 0, drawerD / 2 - 0.014);
@@ -399,14 +417,14 @@ export class ComponentCabinetRig {
         }),
       );
       const labelPlate = new THREE.Mesh(
-        this.trackGeo(new THREE.BoxGeometry(drawerW - 0.08, 0.075, 0.012)),
+        this.trackGeo(createChamferedBlockGeo(drawerW - 0.08, 0.075, 0.012, 0.003)),
         labelMat,
       );
       labelPlate.position.set(0, -0.042, drawerD / 2 + 0.012);
 
       // Metallic drawer pull handle bar
       const handleBar = new THREE.Mesh(
-        this.trackGeo(new THREE.BoxGeometry(0.36, 0.024, 0.042)),
+        this.trackGeo(createPillBarGeo(0.36, 0.024, 0.042, 4)),
         chromeMat,
       );
       handleBar.position.set(0, 0.036, drawerD / 2 + 0.022);
@@ -510,11 +528,17 @@ export class ComponentCabinetRig {
       }),
     );
 
-    const base = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.84, 0.024, 0.58)), trayFrameMat);
+    const base = new THREE.Mesh(
+      this.trackGeo(createRoundedSlabGeo(0.84, 0.024, 0.58, 0.05, 0.006, 4)),
+      trayFrameMat,
+    );
     base.castShadow = true;
     base.receiveShadow = true;
 
-    const liner = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.76, 0.014, 0.44)), linerMat);
+    const liner = new THREE.Mesh(
+      this.trackGeo(createRoundedSlabGeo(0.76, 0.014, 0.44, 0.035, 0.003, 4)),
+      linerMat,
+    );
     liner.position.set(0, 0.014, -0.02);
 
     const trayTitle =
@@ -533,7 +557,7 @@ export class ComponentCabinetRig {
       }),
     );
     const labelStrip = new THREE.Mesh(
-      this.trackGeo(new THREE.BoxGeometry(0.74, 0.012, 0.09)),
+      this.trackGeo(createChamferedBlockGeo(0.74, 0.012, 0.09, 0.003)),
       this.trayLabelMat,
     );
     labelStrip.position.set(0, 0.014, 0.235);
@@ -556,7 +580,7 @@ export class ComponentCabinetRig {
 
     if (partId === 'part_lipo_battery' || partId === 'part_4g_battery') {
       const body = new THREE.Mesh(
-        this.trackGeo(new THREE.BoxGeometry(0.32, 0.055, 0.46)),
+        this.trackGeo(createRoundedSlabGeo(0.32, 0.055, 0.46, 0.035, 0.006, 4)),
         this.trackMat(
           new THREE.MeshStandardMaterial({
             color: partId === 'part_4g_battery' ? 0x1e3a5f : 0x171717,
@@ -566,22 +590,31 @@ export class ComponentCabinetRig {
         ),
       );
       const kapton = new THREE.Mesh(
-        this.trackGeo(new THREE.BoxGeometry(0.3, 0.06, 0.07)),
+        this.trackGeo(createChamferedBlockGeo(0.3, 0.06, 0.07, 0.005)),
         copperMat,
       );
       kapton.position.set(0, 0, -0.2);
       const flex = new THREE.Mesh(
-        this.trackGeo(new THREE.BoxGeometry(0.12, 0.012, 0.1)),
+        this.trackGeo(createChamferedBlockGeo(0.12, 0.012, 0.1, 0.002)),
         darkMat,
       );
       flex.position.set(0.06, 0.015, -0.26);
       g.add(body, kapton, flex);
     } else if (partId === 'part_ios_battery') {
-      const mainCell = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.24, 0.055, 0.44)), darkMat);
+      const mainCell = new THREE.Mesh(
+        this.trackGeo(createRoundedSlabGeo(0.24, 0.055, 0.44, 0.03, 0.005, 4)),
+        darkMat,
+      );
       mainCell.position.set(-0.04, 0, -0.02);
-      const footCell = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.28, 0.055, 0.16)), darkMat);
+      const footCell = new THREE.Mesh(
+        this.trackGeo(createRoundedSlabGeo(0.28, 0.055, 0.16, 0.025, 0.005, 4)),
+        darkMat,
+      );
       footCell.position.set(0.06, 0, 0.14);
-      const badge = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.14, 0.06, 0.14)), silverMat);
+      const badge = new THREE.Mesh(
+        this.trackGeo(createChamferedBlockGeo(0.14, 0.06, 0.14, 0.006)),
+        silverMat,
+      );
       badge.position.set(-0.04, 0, -0.04);
       g.add(mainCell, footCell, badge);
     } else if (partId === 'part_led_strip') {
@@ -713,68 +746,152 @@ export class ComponentCabinetRig {
       g.add(reel, braid);
     } else if (partId === 'part_esd_brush_swab') {
       const handle = new THREE.Mesh(
-        this.trackGeo(new THREE.BoxGeometry(0.24, 0.024, 0.04)),
+        this.trackGeo(createPillBarGeo(0.24, 0.024, 0.04, 4)),
         this.trackMat(new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.5 })),
       );
       handle.position.set(-0.02, 0.02, 0);
       const bristles = new THREE.Mesh(
-        this.trackGeo(new THREE.BoxGeometry(0.06, 0.045, 0.036)),
+        this.trackGeo(createChamferedBlockGeo(0.06, 0.045, 0.036, 0.005)),
         this.trackMat(new THREE.MeshStandardMaterial({ color: 0x14b8a6, roughness: 0.7 })),
       );
       bristles.position.set(0.12, 0.025, 0);
       g.add(handle, bristles);
     } else if (partId === 'part_lcd_screen') {
-      const frame = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.32, 0.02, 0.56)), darkMat);
+      const frame = new THREE.Mesh(
+        this.trackGeo(createRoundedSlabGeo(0.32, 0.02, 0.56, 0.03, 0.004, 4)),
+        darkMat,
+      );
       frame.position.y = 0.015;
       const glass = new THREE.Mesh(
-        this.trackGeo(new THREE.BoxGeometry(0.3, 0.008, 0.53)),
+        this.trackGeo(createRoundedSlabGeo(0.3, 0.008, 0.53, 0.025, 0.002, 4)),
         this.trackMat(new THREE.MeshPhysicalMaterial({ color: 0x0f172a, roughness: 0.08, clearcoat: 1 })),
       );
       glass.position.y = 0.026;
-      const flexTail = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.12, 0.008, 0.1)), copperMat);
+      const flexTail = new THREE.Mesh(
+        this.trackGeo(createChamferedBlockGeo(0.12, 0.008, 0.1, 0.002)),
+        copperMat,
+      );
       flexTail.position.set(0.08, 0.014, -0.3);
       g.add(frame, glass, flexTail);
     } else if (partId === 'part_charging_port') {
       const board = new THREE.Mesh(
-        this.trackGeo(new THREE.BoxGeometry(0.28, 0.02, 0.14)),
+        this.trackGeo(createRoundedSlabGeo(0.28, 0.02, 0.14, 0.02, 0.003, 4)),
         this.trackMat(new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.45 })),
       );
       board.position.y = 0.015;
-      const socket = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.14, 0.044, 0.12)), silverMat);
+      const socket = new THREE.Mesh(
+        this.trackGeo(createPillBarGeo(0.14, 0.044, 0.12, 4)),
+        silverMat,
+      );
       socket.position.set(0, 0.034, 0.04);
       g.add(board, socket);
     } else if (partId === 'part_power_flex') {
-      const strip = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.07, 0.008, 0.28)), copperMat);
+      const strip = new THREE.Mesh(
+        this.trackGeo(createChamferedBlockGeo(0.07, 0.008, 0.28, 0.002)),
+        copperMat,
+      );
       strip.position.y = 0.012;
       const dome = new THREE.Mesh(this.trackGeo(new THREE.CylinderGeometry(0.025, 0.025, 0.016, 12)), silverMat);
       dome.position.set(0, 0.02, 0);
       g.add(strip, dome);
     } else if (partId === 'part_pmic_ic') {
-      const pkg = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.14, 0.026, 0.14)), darkMat);
+      const pkg = new THREE.Mesh(
+        this.trackGeo(createChamferedBlockGeo(0.14, 0.026, 0.14, 0.005)),
+        darkMat,
+      );
       pkg.position.y = 0.018;
       const dot = new THREE.Mesh(this.trackGeo(new THREE.CylinderGeometry(0.012, 0.012, 0.008, 10)), whiteMat);
       dot.position.set(-0.04, 0.032, -0.04);
-      const cap = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.05, 0.02, 0.03)), copperMat);
+      const cap = new THREE.Mesh(
+        this.trackGeo(createChamferedBlockGeo(0.05, 0.02, 0.03, 0.003)),
+        copperMat,
+      );
       cap.position.set(0.12, 0.016, 0);
       g.add(pkg, dot, cap);
     } else if (partId === 'part_power_mosfet' || partId === 'part_schottky_diode') {
       const count = partId === 'part_power_mosfet' ? 2 : 1;
       for (let i = 0; i < count; i++) {
         const xOff = count === 2 ? (i === 0 ? -0.095 : 0.095) : 0;
-        const tab = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.11, 0.016, 0.07)), silverMat);
+        const tab = new THREE.Mesh(
+          this.trackGeo(createChamferedBlockGeo(0.11, 0.016, 0.07, 0.003)),
+          silverMat,
+        );
         tab.position.set(xOff, 0.012, -0.1);
-        const body = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.11, 0.036, 0.09)), darkMat);
+        const body = new THREE.Mesh(
+          this.trackGeo(createChamferedBlockGeo(0.11, 0.036, 0.09, 0.005)),
+          darkMat,
+        );
         body.position.set(xOff, 0.022, -0.03);
         g.add(tab, body);
         // Stock TO-220 THT parts ship with long uncut 14mm legs ready for insertion & trimming
         for (let l = -1; l <= 1; l++) {
-          const lead = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.013, 0.01, 0.21)), silverMat);
+          const lead = new THREE.Mesh(
+            this.trackGeo(new THREE.CylinderGeometry(0.006, 0.006, 0.21, 6)),
+            silverMat,
+          );
+          lead.rotation.x = Math.PI / 2;
           lead.position.set(xOff + l * 0.032, 0.014, 0.12);
           g.add(lead);
         }
       }
+    } else if (partId === 'part_jumper_wire') {
+      // Three calibrated enameled copper micro-jumper spools (0.01mm, 0.02mm, 0.10mm) on holder rack
+      const rackBar = new THREE.Mesh(
+        this.trackGeo(createPillBarGeo(0.3, 0.02, 0.04, 4)),
+        darkMat,
+      );
+      rackBar.position.set(0, 0.014, 0);
+      g.add(rackBar);
+      const spoolSpecs: Array<[number, number, number]> = [
+        [-0.09, 0.046, 0x38bdf8],
+        [0.0, 0.052, 0xf59e0b],
+        [0.09, 0.06, 0xef4444],
+      ];
+      for (const [sx, r, hubCol] of spoolSpecs) {
+        const hub = new THREE.Mesh(
+          this.trackGeo(new THREE.CylinderGeometry(r * 0.72, r * 0.72, 0.056, 14)),
+          this.trackMat(new THREE.MeshStandardMaterial({ color: hubCol, roughness: 0.42 })),
+        );
+        hub.position.set(sx, 0.045, 0);
+        const coil = new THREE.Mesh(
+          this.trackGeo(new THREE.TorusGeometry(r * 0.68, 0.015, 8, 16)),
+          copperMat,
+        );
+        coil.rotation.x = Math.PI / 2;
+        coil.position.set(sx, 0.045, 0);
+        g.add(hub, coil);
+      }
+    } else if (partId === 'part_uv_epoxy') {
+      // Emerald green UV curable solder-mask resin syringe
+      const barrel = new THREE.Mesh(
+        this.trackGeo(new THREE.CylinderGeometry(0.044, 0.044, 0.26, 14)),
+        this.trackMat(
+          new THREE.MeshPhysicalMaterial({
+            color: 0x10b981,
+            roughness: 0.16,
+            clearcoat: 1.0,
+            transparent: true,
+            opacity: 0.78,
+          }),
+        ),
+      );
+      barrel.rotation.z = Math.PI / 2;
+      barrel.position.set(0, 0.048, 0);
+      const plunger = new THREE.Mesh(
+        this.trackGeo(new THREE.CylinderGeometry(0.024, 0.024, 0.15, 10)),
+        this.trackMat(new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.35 })),
+      );
+      plunger.rotation.z = Math.PI / 2;
+      plunger.position.set(-0.18, 0.048, 0);
+      const tip = new THREE.Mesh(this.trackGeo(new THREE.ConeGeometry(0.018, 0.085, 10)), darkMat);
+      tip.rotation.z = -Math.PI / 2;
+      tip.position.set(0.16, 0.048, 0);
+      g.add(barrel, plunger, tip);
     } else {
-      const block = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.24, 0.08, 0.09)), whiteMat);
+      const block = new THREE.Mesh(
+        this.trackGeo(createChamferedBlockGeo(0.24, 0.08, 0.09, 0.008)),
+        whiteMat,
+      );
       block.position.y = 0.04;
       g.add(block);
     }

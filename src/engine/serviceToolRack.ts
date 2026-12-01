@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { AppLanguage, ToolId } from '../types/repair';
+import { createChamferedBlockGeo, createPillBarGeo, createRoundedSlabGeo } from './geoUtils';
 import { createCeramicResistorTexture, createThermalCamScreenTexture } from './textures';
 
 interface RackSlotDef {
@@ -295,14 +296,20 @@ export class ServiceToolRackRig {
     );
 
     // Primary beveled aluminum tool organizer deck
-    const baseDeck = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(1.58, 0.08, 2.02)), matRackBase);
+    const baseDeck = new THREE.Mesh(
+      this.trackGeo(createRoundedSlabGeo(1.58, 0.08, 2.02, 0.08, 0.01, 4)),
+      matRackBase,
+    );
     baseDeck.position.set(0, 0.04, -0.05);
     baseDeck.castShadow = true;
     baseDeck.receiveShadow = true;
     this.root.add(baseDeck);
 
     // Metallic rail frame & magnetic bar strip
-    const backRail = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(1.58, 0.12, 0.08)), matTrim);
+    const backRail = new THREE.Mesh(
+      this.trackGeo(createPillBarGeo(1.58, 0.12, 0.08, 4)),
+      matTrim,
+    );
     backRail.position.set(0, 0.1, -1.02);
     backRail.castShadow = true;
     this.root.add(backRail);
@@ -335,7 +342,10 @@ export class ServiceToolRackRig {
           emissiveIntensity: 0.04,
         }),
       );
-      const padMesh = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(padW, 0.016, padD)), padMat);
+      const padMesh = new THREE.Mesh(
+        this.trackGeo(createRoundedSlabGeo(padW, 0.016, padD, 0.035, 0.004, 4)),
+        padMat,
+      );
       padMesh.position.set(sx, sy + 0.008, sz);
       padMesh.receiveShadow = true;
       padMesh.userData.rackToolId = def.toolId;
@@ -352,7 +362,7 @@ export class ServiceToolRackRig {
         }),
       );
       const ledMesh = new THREE.Mesh(
-        this.trackGeo(new THREE.BoxGeometry(padW - 0.06, 0.012, 0.02)),
+        this.trackGeo(createChamferedBlockGeo(padW - 0.06, 0.012, 0.02, 0.003)),
         ledMat,
       );
       ledMesh.position.set(sx, sy + 0.018, sz - padD * 0.44);
@@ -388,24 +398,24 @@ export class ServiceToolRackRig {
 
       if (def.toolId === 'inspect') {
         // Curved ESD Tweezers + Black Nylon Spudger
-        const armL = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.018, 0.016, 0.36)), matDarkSteel);
+        const armL = new THREE.Mesh(this.trackGeo(createChamferedBlockGeo(0.018, 0.016, 0.36, 0.003)), matDarkSteel);
         armL.position.set(-0.075, 0.015, 0);
         armL.rotation.y = 0.06;
-        const armR = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.018, 0.016, 0.36)), matDarkSteel);
+        const armR = new THREE.Mesh(this.trackGeo(createChamferedBlockGeo(0.018, 0.016, 0.36, 0.003)), matDarkSteel);
         armR.position.set(-0.045, 0.015, 0);
         armR.rotation.y = -0.06;
-        const grip = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.058, 0.028, 0.12)), matRubber);
+        const grip = new THREE.Mesh(this.trackGeo(createChamferedBlockGeo(0.058, 0.028, 0.12, 0.006)), matRubber);
         grip.position.set(-0.06, 0.018, -0.09);
 
         const spudgerShaft = new THREE.Mesh(this.trackGeo(new THREE.CylinderGeometry(0.015, 0.018, 0.34, 10)), matRubber);
         spudgerShaft.rotation.x = Math.PI / 2;
         spudgerShaft.position.set(0.065, 0.02, 0);
-        const spudgerTip = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.042, 0.008, 0.08)), matRubber);
+        const spudgerTip = new THREE.Mesh(this.trackGeo(createChamferedBlockGeo(0.042, 0.008, 0.08, 0.002)), matRubber);
         spudgerTip.position.set(0.065, 0.014, 0.17);
         propGroup.add(armL, armR, grip, spudgerShaft, spudgerTip);
       } else if (def.toolId === 'screwdriver') {
         // Precision #000 Driver resting on slanted cradle
-        const holderBlock = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.18, 0.04, 0.08)), matTrim);
+        const holderBlock = new THREE.Mesh(this.trackGeo(createRoundedSlabGeo(0.18, 0.04, 0.08, 0.015, 0.006, 4)), matTrim);
         holderBlock.position.set(0, 0.02, -0.1);
         const driverHandle = new THREE.Mesh(this.trackGeo(new THREE.CylinderGeometry(0.042, 0.036, 0.24, 14)), matRubber);
         driverHandle.rotation.x = Math.PI / 2 - 0.14;
@@ -420,7 +430,7 @@ export class ServiceToolRackRig {
       } else if (def.toolId === 'safety') {
         // 2.2kΩ HV Ceramic Discharge Probe + Ground Clip + ESD Wrist Band Loop
         const cerBody = new THREE.Mesh(
-          this.trackGeo(new THREE.BoxGeometry(0.075, 0.055, 0.2)),
+          this.trackGeo(createChamferedBlockGeo(0.075, 0.055, 0.2, 0.008)),
           this.trackMat(
             new THREE.MeshStandardMaterial({
               map: this.trackTex(createCeramicResistorTexture(maxAniso)),
@@ -447,10 +457,10 @@ export class ServiceToolRackRig {
         const brushHnd = new THREE.Mesh(this.trackGeo(new THREE.CylinderGeometry(0.02, 0.015, 0.26, 12)), matRubber);
         brushHnd.rotation.x = Math.PI / 2;
         brushHnd.position.set(-0.07, 0.022, -0.05);
-        const ferrule = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.065, 0.022, 0.06)), matChrome);
+        const ferrule = new THREE.Mesh(this.trackGeo(createChamferedBlockGeo(0.065, 0.022, 0.06, 0.004)), matChrome);
         ferrule.position.set(-0.07, 0.022, 0.1);
         const bristles = new THREE.Mesh(
-          this.trackGeo(new THREE.BoxGeometry(0.06, 0.018, 0.07)),
+          this.trackGeo(createChamferedBlockGeo(0.06, 0.018, 0.07, 0.004)),
           this.trackMat(new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.9 })),
         );
         bristles.position.set(-0.07, 0.02, 0.16);
@@ -494,11 +504,20 @@ export class ServiceToolRackRig {
         propGroup.add(buildMiniProbe(matRubber, -0.065), buildMiniProbe(matRed, 0.065));
       } else if (def.toolId === 'thermal_cam') {
         // Upright Docked FLIR Thermal Camera
-        const body = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.16, 0.12, 0.22)), matRubber);
+        const body = new THREE.Mesh(
+          this.trackGeo(createRoundedSlabGeo(0.16, 0.12, 0.22, 0.025, 0.008, 4)),
+          matRubber,
+        );
         body.position.set(0, 0.14, 0);
-        const bumper = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.175, 0.045, 0.23)), matOrange);
+        const bumper = new THREE.Mesh(
+          this.trackGeo(createRoundedSlabGeo(0.175, 0.045, 0.23, 0.025, 0.006, 4)),
+          matOrange,
+        );
         bumper.position.set(0, 0.185, 0);
-        const grip = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.075, 0.12, 0.08)), matRubber);
+        const grip = new THREE.Mesh(
+          this.trackGeo(createChamferedBlockGeo(0.075, 0.12, 0.08, 0.01)),
+          matRubber,
+        );
         grip.position.set(0, 0.06, 0.04);
         const lens = new THREE.Mesh(this.trackGeo(new THREE.CylinderGeometry(0.04, 0.045, 0.05, 14)), matDarkSteel);
         lens.rotation.x = Math.PI / 2;
@@ -521,7 +540,10 @@ export class ServiceToolRackRig {
         propGroup.add(body, bumper, grip, lens, irGlass, scr);
       } else if (def.toolId === 'solder') {
         // Compact Hakko Soldering Station Box + Brass Sponge Cup + Resting Iron (fitted in 0.48 wide slot)
-        const station = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.2, 0.15, 0.25)), matBlue);
+        const station = new THREE.Mesh(
+          this.trackGeo(createRoundedSlabGeo(0.2, 0.15, 0.25, 0.024, 0.008, 4)),
+          matBlue,
+        );
         station.position.set(sx - 0.11, baseY + 0.075, sz - 0.04);
         const stationFace = new THREE.Mesh(
           this.trackGeo(new THREE.PlaneGeometry(0.18, 0.11)),
@@ -560,7 +582,10 @@ export class ServiceToolRackRig {
         propGroup.add(ironGrip, barrel, ironTip);
       } else if (def.toolId === 'hot_air') {
         // 858D Hot Air Blower Station + Digital Readout + Side Cradle Gun (fitted in 0.48 wide slot)
-        const stationBox = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.21, 0.15, 0.25)), matDarkSteel);
+        const stationBox = new THREE.Mesh(
+          this.trackGeo(createRoundedSlabGeo(0.21, 0.15, 0.25, 0.024, 0.008, 4)),
+          matDarkSteel,
+        );
         stationBox.position.set(sx - 0.105, baseY + 0.075, sz - 0.04);
         const stationFace = new THREE.Mesh(
           this.trackGeo(new THREE.PlaneGeometry(0.185, 0.11)),
@@ -577,7 +602,10 @@ export class ServiceToolRackRig {
         airKnob.rotation.x = Math.PI / 2;
         airKnob.position.set(sx - 0.03, baseY + 0.05, sz + 0.098);
 
-        const cradle = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.105, 0.028, 0.16)), matChrome);
+        const cradle = new THREE.Mesh(
+          this.trackGeo(createChamferedBlockGeo(0.105, 0.028, 0.16, 0.005)),
+          matChrome,
+        );
         cradle.position.set(sx + 0.115, baseY + 0.02, sz - 0.04);
         this.root.add(stationBox, stationFace, airKnob, cradle);
 
@@ -594,18 +622,18 @@ export class ServiceToolRackRig {
         propGroup.add(gunHandle, gunCollar, gunNozzle);
       } else if (def.toolId === 'cutter') {
         // Diagonal Flush Wire Cutter resting on cradle
-        const handleL = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.036, 0.024, 0.22)), matTeal);
+        const handleL = new THREE.Mesh(this.trackGeo(createChamferedBlockGeo(0.036, 0.024, 0.22, 0.006)), matTeal);
         handleL.position.set(-0.042, 0.02, -0.06);
         handleL.rotation.y = -0.18;
-        const handleR = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.036, 0.024, 0.22)), matTeal);
+        const handleR = new THREE.Mesh(this.trackGeo(createChamferedBlockGeo(0.036, 0.024, 0.22, 0.006)), matTeal);
         handleR.position.set(0.042, 0.02, -0.06);
         handleR.rotation.y = 0.18;
         const pivot = new THREE.Mesh(this.trackGeo(new THREE.CylinderGeometry(0.024, 0.024, 0.028, 12)), matDarkSteel);
         pivot.position.set(0, 0.022, 0.06);
-        const jawL = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.026, 0.018, 0.11)), matChrome);
+        const jawL = new THREE.Mesh(this.trackGeo(createChamferedBlockGeo(0.026, 0.018, 0.11, 0.004)), matChrome);
         jawL.position.set(-0.014, 0.022, 0.13);
         jawL.rotation.y = 0.14;
-        const jawR = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.026, 0.018, 0.11)), matChrome);
+        const jawR = new THREE.Mesh(this.trackGeo(createChamferedBlockGeo(0.026, 0.018, 0.11, 0.004)), matChrome);
         jawR.position.set(0.014, 0.022, 0.13);
         jawR.rotation.y = -0.14;
         propGroup.add(handleL, handleR, pivot, jawL, jawR);

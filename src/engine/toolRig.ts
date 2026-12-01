@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { PartMountKind, ToolId } from '../types/repair';
+import { createChamferedBlockGeo, createPillBarGeo, createRoundedSlabGeo } from './geoUtils';
 import { createCeramicResistorTexture, createThermalCamScreenTexture } from './textures';
 
 const _vProbeTail = new THREE.Vector3();
@@ -101,14 +102,15 @@ export class WorkbenchToolRig {
   private cutterJawLPivot!: THREE.Group;
   private cutterJawRPivot!: THREE.Group;
 
-  // Thermal IPA brush, paste syringe, and B-7000 frame glue tube sub-parts
+  // Thermal IPA brush, paste syringe, B-7000 frame glue tube, and UV epoxy sub-parts
   private thermalBrushSubGroup: THREE.Group;
   private thermalSyringeSubGroup: THREE.Group;
   private thermalGlueSubGroup: THREE.Group;
+  private thermalEpoxySubGroup: THREE.Group;
   private syringePlungerRod!: THREE.Mesh;
   private syringeThumbPad!: THREE.Mesh;
   private syringePasteCore!: THREE.Mesh;
-  private thermalSubMode: 'clean' | 'paste' | 'glue' = 'clean';
+  private thermalSubMode: 'clean' | 'paste' | 'glue' | 'epoxy' = 'clean';
 
   // Hot Air Blower sub-parts
   private hotAirCoilMat!: THREE.MeshStandardMaterial;
@@ -223,7 +225,10 @@ export class WorkbenchToolRig {
     ]);
     const tArm1 = new THREE.Mesh(trackGeo(new THREE.TubeGeometry(tweezerCurveL, 18, 0.013, 8, false)), matDarkSteel);
     const tArm2 = new THREE.Mesh(trackGeo(new THREE.TubeGeometry(tweezerCurveR, 18, 0.013, 8, false)), matDarkSteel);
-    const tSleeve = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.078, 0.24, 0.042)), matDarkGrip);
+    const tSleeve = new THREE.Mesh(
+      trackGeo(createChamferedBlockGeo(0.078, 0.24, 0.042, 0.008)),
+      matDarkGrip,
+    );
     tSleeve.position.set(0, 0.64, 0.01);
     const tCap = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.018, 0.024, 0.09, 10)), matChrome);
     tCap.position.set(0, 0.88, 0);
@@ -231,7 +236,10 @@ export class WorkbenchToolRig {
     const spudgerShaft = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.018, 0.022, 0.66, 10)), matNylon);
     spudgerShaft.position.set(0.11, 0.44, -0.02);
     spudgerShaft.rotation.z = 0.09;
-    const spudgerFlatTip = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.052, 0.12, 0.012)), matNylon);
+    const spudgerFlatTip = new THREE.Mesh(
+      trackGeo(createChamferedBlockGeo(0.052, 0.12, 0.012, 0.003)),
+      matNylon,
+    );
     spudgerFlatTip.position.set(0.078, 0.08, -0.02);
     spudgerFlatTip.rotation.z = 0.09;
 
@@ -289,7 +297,7 @@ export class WorkbenchToolRig {
 
     const resTex = trackTex(createCeramicResistorTexture(4));
     const ceramicBody = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.11, 0.34, 0.085)),
+      trackGeo(createChamferedBlockGeo(0.11, 0.34, 0.085, 0.01)),
       trackMat(new THREE.MeshStandardMaterial({ map: resTex, roughness: 0.48, metalness: 0.04 })),
     );
     ceramicBody.position.y = 0.38;
@@ -305,7 +313,10 @@ export class WorkbenchToolRig {
     const gndLead = new THREE.Mesh(trackGeo(new THREE.TubeGeometry(gndLeadCurve, 18, 0.013, 8, false)), matDarkGrip);
     const clipBoot = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.026, 0.032, 0.09, 10)), matDarkGrip);
     clipBoot.position.set(0.21, 0.08, 0);
-    const clipJaw = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.022, 0.08, 0.034)), matChrome);
+    const clipJaw = new THREE.Mesh(
+      trackGeo(createChamferedBlockGeo(0.022, 0.08, 0.034, 0.004)),
+      matChrome,
+    );
     clipJaw.position.set(0.21, 0.02, 0);
 
     safetyGroup.rotation.x = 0.22;
@@ -350,17 +361,17 @@ export class WorkbenchToolRig {
     this.dmmBenchUnit.position.set(2.62, 0.015, 1.72);
     this.dmmBenchUnit.rotation.y = -0.32;
     const dmmHolster = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.58, 0.14, 0.72)),
+      trackGeo(createRoundedSlabGeo(0.58, 0.14, 0.72, 0.05, 0.012, 4)),
       trackMat(new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.55, metalness: 0.1 })),
     );
     dmmHolster.position.y = 0.07;
     const dmmFace = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.5, 0.03, 0.64)),
+      trackGeo(createRoundedSlabGeo(0.5, 0.03, 0.64, 0.035, 0.006, 4)),
       matDarkGrip,
     );
     dmmFace.position.y = 0.14;
     const dmmLcd = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.36, 0.02, 0.2)),
+      trackGeo(createRoundedSlabGeo(0.36, 0.02, 0.2, 0.02, 0.004, 4)),
       trackMat(
         new THREE.MeshStandardMaterial({
           color: 0x1e3a2f,
@@ -603,11 +614,14 @@ export class WorkbenchToolRig {
 
     this.thermalBrushSubGroup = new THREE.Group();
     const bristles = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.15, 0.17, 0.036)),
+      trackGeo(createChamferedBlockGeo(0.15, 0.17, 0.036, 0.008)),
       trackMat(new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.92 })),
     );
     bristles.position.y = 0.085;
-    const ferrule = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.16, 0.11, 0.046)), matChrome);
+    const ferrule = new THREE.Mesh(
+      trackGeo(createChamferedBlockGeo(0.16, 0.11, 0.046, 0.008)),
+      matChrome,
+    );
     ferrule.position.y = 0.22;
     const brushHandle = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.036, 0.026, 0.64, 14)), matDarkGrip);
     brushHandle.position.y = 0.58;
@@ -636,7 +650,10 @@ export class WorkbenchToolRig {
     syringeBarrel.position.y = 0.48;
     this.syringePasteCore = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.05, 0.05, 0.4, 14)), matSilverPaste);
     this.syringePasteCore.position.y = 0.42;
-    const fingerFlange = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.24, 0.03, 0.12)), matOrangeAccent);
+    const fingerFlange = new THREE.Mesh(
+      trackGeo(createPillBarGeo(0.24, 0.03, 0.12, 4)),
+      matOrangeAccent,
+    );
     fingerFlange.position.y = 0.76;
     this.syringePlungerRod = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.028, 0.028, 0.38, 12)), matOrangeAccent);
     this.syringePlungerRod.position.y = 0.96;
@@ -675,22 +692,70 @@ export class WorkbenchToolRig {
     );
     glueLabelBand.position.y = 0.54;
     const glueCrimpTail = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.19, 0.06, 0.025)),
+      trackGeo(createPillBarGeo(0.19, 0.06, 0.025, 4)),
       matChrome,
     );
     glueCrimpTail.position.y = 0.87;
     this.thermalGlueSubGroup.add(glueNeedleTip, glueCollar, glueTubeBody, glueLabelBand, glueCrimpTail);
     this.thermalGlueSubGroup.visible = false;
 
+    this.thermalEpoxySubGroup = new THREE.Group();
+    const epoxyTip = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.008, 0.015, 0.16, 10)),
+      matDarkGrip,
+    );
+    epoxyTip.position.y = 0.08;
+    const epoxyCollar = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.034, 0.02, 0.09, 12)),
+      matOrangeAccent,
+    );
+    epoxyCollar.position.y = 0.17;
+    const epoxyBarrel = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.058, 0.058, 0.52, 16)),
+      trackMat(
+        new THREE.MeshPhysicalMaterial({
+          color: 0x10b981,
+          roughness: 0.18,
+          clearcoat: 1.0,
+          transparent: true,
+          opacity: 0.72,
+        }),
+      ),
+    );
+    epoxyBarrel.position.y = 0.46;
+    const epoxyFlange = new THREE.Mesh(
+      trackGeo(createPillBarGeo(0.22, 0.028, 0.11, 4)),
+      matDarkGrip,
+    );
+    epoxyFlange.position.y = 0.72;
+    const epoxyPlunger = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.026, 0.026, 0.34, 12)),
+      matOrangeAccent,
+    );
+    epoxyPlunger.position.y = 0.9;
+    this.thermalEpoxySubGroup.add(epoxyTip, epoxyCollar, epoxyBarrel, epoxyFlange, epoxyPlunger);
+    this.thermalEpoxySubGroup.visible = false;
+
     thermalGroup.rotation.x = 0.22;
     thermalGroup.rotation.z = -0.18;
-    thermalGroup.add(this.thermalBrushSubGroup, this.thermalSyringeSubGroup, this.thermalGlueSubGroup);
+    thermalGroup.add(
+      this.thermalBrushSubGroup,
+      this.thermalSyringeSubGroup,
+      this.thermalGlueSubGroup,
+      this.thermalEpoxySubGroup,
+    );
 
     // 7. THERMAL CAMERA
     const camGroup = new THREE.Group();
-    const camHead = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.25, 0.17, 0.35)), matDarkGrip);
+    const camHead = new THREE.Mesh(
+      trackGeo(createRoundedSlabGeo(0.25, 0.17, 0.35, 0.035, 0.012, 4)),
+      matDarkGrip,
+    );
     camHead.position.set(0, 0.56, 0.04);
-    const camBumper = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.27, 0.065, 0.365)), matOrangeAccent);
+    const camBumper = new THREE.Mesh(
+      trackGeo(createRoundedSlabGeo(0.27, 0.065, 0.365, 0.04, 0.01, 4)),
+      matOrangeAccent,
+    );
     camBumper.position.set(0, 0.625, 0.04);
     const irBarrel = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.072, 0.08, 0.11, 18)), matDarkSteel);
     irBarrel.rotation.x = Math.PI / 2;
@@ -723,10 +788,16 @@ export class WorkbenchToolRig {
     );
     camScreen.position.set(0, 0.56, 0.218);
 
-    const camGrip = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.11, 0.35, 0.12)), matDarkGrip);
+    const camGrip = new THREE.Mesh(
+      trackGeo(createChamferedBlockGeo(0.11, 0.35, 0.12, 0.016)),
+      matDarkGrip,
+    );
     camGrip.position.set(0, 0.34, 0.08);
     camGrip.rotation.x = -0.2;
-    const camTrigger = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.045, 0.08, 0.05)), matOrangeAccent);
+    const camTrigger = new THREE.Mesh(
+      trackGeo(createChamferedBlockGeo(0.045, 0.08, 0.05, 0.008)),
+      matOrangeAccent,
+    );
     camTrigger.position.set(0, 0.42, 0.0);
 
     camGroup.rotation.x = 0.55;
@@ -893,12 +964,13 @@ export class WorkbenchToolRig {
     }
   }
 
-  public setThermalSubMode(mode: 'clean' | 'paste' | 'glue'): void {
+  public setThermalSubMode(mode: 'clean' | 'paste' | 'glue' | 'epoxy'): void {
     if (this.thermalSubMode === mode) return;
     this.thermalSubMode = mode;
     this.thermalBrushSubGroup.visible = mode === 'clean';
     this.thermalSyringeSubGroup.visible = mode === 'paste';
     this.thermalGlueSubGroup.visible = mode === 'glue';
+    this.thermalEpoxySubGroup.visible = mode === 'epoxy';
   }
 
   public setTool(tool: ToolId): void {
@@ -980,6 +1052,7 @@ export class WorkbenchToolRig {
     this.syringePasteCore.position.y = 0.42;
 
     this.toolGroups.screwdriver.rotation.set(0, 0, 0);
+    this.toolGroups.inspect.position.set(0, 0, 0);
     this.toolGroups.inspect.rotation.set(0.26, 0, -0.22);
     this.toolGroups.thermal.position.set(0, 0, 0);
     this.toolGroups.safety.rotation.set(0.22, 0, -0.16);
@@ -1321,13 +1394,21 @@ export class WorkbenchToolRig {
     }
   }
 
-  public setInteractiveScrubBrush(worldPos: THREE.Vector3 | null, sweepOffset = 0): void {
+  public setInteractiveScrubBrush(
+    worldPos: THREE.Vector3 | null,
+    sweepOffset = 0,
+    toolMode: 'thermal' | 'inspect' = 'thermal',
+  ): void {
     if (!worldPos) {
       if (this.scriptedMode) this.endScriptedMode();
       return;
     }
-    this.setTool('thermal');
-    this.setThermalSubMode('clean');
+    if (toolMode === 'inspect') {
+      this.setTool('inspect');
+    } else {
+      this.setTool('thermal');
+      this.setThermalSubMode('clean');
+    }
     this.scriptedMode = true;
     this.dualProbeScriptActive = false;
     this.scriptedWorldPos.set(worldPos.x, worldPos.y + 0.02, worldPos.z);
@@ -1543,6 +1624,7 @@ export class WorkbenchToolRig {
         } else if (this.activeTool === 'screwdriver') {
           this.toolGroups.screwdriver.rotation.y = this.scriptedSpinAngle;
         } else if (this.activeTool === 'inspect') {
+          this.toolGroups.inspect.position.set(this.scriptedBrushSweep * 0.1, 0, 0);
           this.toolGroups.inspect.rotation.set(
             0.26 + this.scriptedTiltX,
             0,
@@ -1555,7 +1637,7 @@ export class WorkbenchToolRig {
             this.syringeThumbPad.position.y = 1.15 - p * 0.24;
             this.syringePasteCore.scale.y = Math.max(0.28, 1 - p * 0.6);
             this.syringePasteCore.position.y = 0.24 + 0.18 * this.syringePasteCore.scale.y;
-          } else if (this.thermalSubMode === 'glue') {
+          } else if (this.thermalSubMode === 'glue' || this.thermalSubMode === 'epoxy') {
             this.toolGroups.thermal.position.set(0, 0, 0);
           } else {
             this.toolGroups.thermal.position.set(this.scriptedBrushSweep * 0.12, 0, 0);

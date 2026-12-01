@@ -153,19 +153,33 @@ export function getVisualInspectionPoints(
                 'Penutup belakang rata, namun area atas dekat kamera terasa hangat tidak wajar.',
                 'Rear shell sits flush, though the upper mainboard area near the camera island feels abnormally warm.',
               )
-            : T(
-                lang,
-                'Penutup belakang dan bingkai sisi kelihatan rata tanpa tanda bateri membonggol.',
-                'Casing belakang dan frame samping tampak rata tanpa pembengkakan baterai.',
-                'Rear cover and midframe rails sit flat with no visible battery swelling.',
-              ),
+            : fault === 'broken_trace'
+              ? T(
+                  lang,
+                  'Kesan hentakan bucu berhampiran bahagian atas rangka — kemungkinan jalur tembaga PCB terputus atau pad terangkat di dalam.',
+                  'Ada bekas benturan sudut dekat area mainboard — rawan jalur tembaga PCB putus atau pad terangkat di dalam.',
+                  'Corner impact scuff near the upper logic board housing — likely internal trace tear or lifted PCB pad.',
+                )
+              : T(
+                  lang,
+                  'Penutup belakang dan bingkai sisi kelihatan rata tanpa tanda bateri membonggol.',
+                  'Casing belakang dan frame samping tampak rata tanpa pembengkakan baterai.',
+                  'Rear cover and midframe rails sit flat with no visible battery swelling.',
+                ),
       suspectedPart:
         fault === 'swollen_battery'
           ? T(lang, 'Sel Bateri Li-Po / Li-Ion', 'Sel Baterai Li-Po / Li-Ion', 'Li-Po / Li-Ion Battery Cell')
           : fault === 'mainboard_short'
             ? T(lang, 'Mainboard & IC PMIC', 'Mainboard & IC PMIC', 'Mainboard & PMIC Rail')
-            : T(lang, 'Penutup & Skru Midframe', 'Casing & Sekrup Rangka', 'Back Housing & Midframe'),
-      severity: fault === 'swollen_battery' ? 'critical' : fault === 'mainboard_short' ? 'warning' : 'info',
+            : fault === 'broken_trace'
+              ? T(lang, 'Jalur PCB & Pad Papan Induk', 'Jalur PCB & Pad Mainboard', 'Mainboard Trace & Pads')
+              : T(lang, 'Penutup & Skru Midframe', 'Casing & Sekrup Rangka', 'Back Housing & Midframe'),
+      severity:
+        fault === 'swollen_battery' || fault === 'broken_trace'
+          ? 'critical'
+          : fault === 'mainboard_short'
+            ? 'warning'
+            : 'info',
       markerLocalPos: isIos ? [0, -0.02, 0.1] : [0, 0.29, 0.15],
       flipDevice: backFlip,
       focusYaw: 0.92,
@@ -205,12 +219,19 @@ export function getVisualInspectionPoints(
                   'Port fisik bersih, namun HP mati total dan berpotensi short di jalur papan induk.',
                   'Port pins appear physically intact, pointing to an internal mainboard/PMIC power rail short.',
                 )
-              : T(
-                  lang,
-                  'Lubang pengecasan dan butang sisi kelihatan normal tanpa bendasing tersumbat.',
-                  'Lubang charger dan tombol samping terlihat bersih tanpa sumbatan.',
-                  'Charging socket and side buttons appear free of lint or physical deformation.',
-                ),
+              : fault === 'broken_trace'
+                ? T(
+                    lang,
+                    'Port pengecasan bersih tanpa hangus, tetapi litar terbuka — perlu buka penutup untuk periksa jalur terputus pada mainboard.',
+                    'Port charger bersih tidak gosong, namun koneksi putus — wajib cek jalur mainboard dan pad di dalamnya.',
+                    'Charging socket pins look clean, pointing to an open/broken trace inside the main logic board.',
+                  )
+                : T(
+                    lang,
+                    'Lubang pengecasan dan butang sisi kelihatan normal tanpa bendasing tersumbat.',
+                    'Lubang charger dan tombol samping terlihat bersih tanpa sumbatan.',
+                    'Charging socket and side buttons appear free of lint or physical deformation.',
+                  ),
       suspectedPart:
         fault === 'charging_port'
           ? T(lang, 'Sub-Board Port Pengecasan', 'Sub-Board Port Charger', 'Charging Port Sub-Board')
@@ -218,9 +239,14 @@ export function getVisualInspectionPoints(
             ? T(lang, 'Fleksibel Suis On/Off', 'Fleksibel Tombol On/Off', 'Power Button Flex')
             : fault === 'mainboard_short'
               ? T(lang, 'IC Kuasa PMIC & Kapasitor Utama', 'IC Power PMIC & Kapasitor Utama', 'PMIC & VCC_MAIN Caps')
-              : T(lang, 'Sambungan Pengecasan & Suis', 'Jalur Cas & Sakelar', 'Charging & Power Rail'),
+              : fault === 'broken_trace'
+                ? T(lang, 'Pad & Jalur Papan Induk', 'Pad & Jalur Mainboard', 'Logic Board Copper Trace')
+                : T(lang, 'Sambungan Pengecasan & Suis', 'Jalur Cas & Sakelar', 'Charging & Power Rail'),
       severity:
-        fault === 'charging_port' || fault === 'power_button' || fault === 'mainboard_short'
+        fault === 'charging_port' ||
+        fault === 'power_button' ||
+        fault === 'mainboard_short' ||
+        fault === 'broken_trace'
           ? 'critical'
           : 'info',
       markerLocalPos:

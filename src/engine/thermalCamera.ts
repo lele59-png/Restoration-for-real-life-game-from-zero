@@ -231,7 +231,9 @@ export function computeThermalSnapshot(ctx: ThermalSimulationContext): ComputedT
       : batDone ? 33.4 : 41.2;
     const pmicTemp = fault === 'mainboard_short'
       ? (mbDone ? (ctx.poweredOn ? 39.2 : 31.5) : 92.4 + hardBoost)
-      : (!usbDone || !batDone ? 55.2 + hardBoost * 0.5 : ctx.poweredOn ? 39.6 : 33.0);
+      : fault === 'broken_trace'
+        ? (mbDone ? (ctx.poweredOn ? 38.4 : 31.2) : 33.4)
+        : (!usbDone || !batDone ? 55.2 + hardBoost * 0.5 : ctx.poweredOn ? 39.6 : 33.0);
     const lcdTemp = fault === 'lcd_broken' ? (lcdDone ? 31.5 : 64.2 + hardBoost * 0.4) : 29.0;
     const pwrTemp = fault === 'power_button' ? (pwrDone ? 28.4 : 53.6 + hardBoost * 0.4) : 27.5;
 
@@ -292,19 +294,26 @@ export function computeThermalSnapshot(ctx: ThermalSimulationContext): ComputedT
             `KRITIS ${pmicTemp.toFixed(1)}°C! Short jalur VPH_PWR memanaskan IC PMIC secara ekstrem!`,
             `CRITICAL ${pmicTemp.toFixed(1)}°C! VPH_PWR rail short overheating the PMIC IC!`,
           )
-        : !usbDone
+        : fault === 'broken_trace' && !mbDone
           ? pickLang(
               lang,
-              'PMIC menghangat kerana terus mencuba rundingan pengecasan yang bocor.',
-              'PMIC menghangat karena terus mencoba negosiasi pengisian daya yang bocor.',
-              'PMIC running warm due to repeated leaky charging handshakes.',
+              `Dingin (${pmicTemp.toFixed(1)}°C) — Laluan litar terputus / pad tercabut, arus tidak mengalir ke litar hilir.`,
+              `Dingin (${pmicTemp.toFixed(1)}°C) — Jalur putus / pad terangkat sehingga arus berhenti mengalir ke blok hilir.`,
+              `Cool (${pmicTemp.toFixed(1)}°C) — Open broken trace / lifted pad prevents current from feeding downstream load.`,
             )
-          : pickLang(
-              lang,
-              'Normal — Suhu kerja SoC & PMIC stabil.',
-              'Normal — Suhu kerja SoC & PMIC stabil.',
-              'Normal — Snapdragon SoC & PMIC temperatures nominal.',
-            ),
+          : !usbDone
+            ? pickLang(
+                lang,
+                'PMIC menghangat kerana terus mencuba rundingan pengecasan yang bocor.',
+                'PMIC menghangat karena terus mencoba negosiasi pengisian daya yang bocor.',
+                'PMIC running warm due to repeated leaky charging handshakes.',
+              )
+            : pickLang(
+                lang,
+                'Normal — Suhu kerja SoC & PMIC stabil.',
+                'Normal — Suhu kerja SoC & PMIC stabil.',
+                'Normal — Snapdragon SoC & PMIC temperatures nominal.',
+              ),
     );
     setReading(
       'sm_lcd',
@@ -356,7 +365,9 @@ export function computeThermalSnapshot(ctx: ThermalSimulationContext): ComputedT
       : batDone ? 33.0 : 42.5;
     const pmicTemp = fault === 'mainboard_short'
       ? (mbDone ? (ctx.poweredOn ? 38.4 : 31.2) : 90.8 + hardBoost)
-      : (!usbDone || !batDone ? 57.4 + hardBoost * 0.5 : ctx.poweredOn ? 38.4 : 32.5);
+      : fault === 'broken_trace'
+        ? (mbDone ? (ctx.poweredOn ? 37.8 : 30.8) : 32.9)
+        : (!usbDone || !batDone ? 57.4 + hardBoost * 0.5 : ctx.poweredOn ? 38.4 : 32.5);
     const lcdTemp = fault === 'lcd_broken' ? (lcdDone ? 31.0 : 62.5 + hardBoost * 0.4) : 28.8;
     const pwrTemp = fault === 'power_button' ? (pwrDone ? 28.2 : 52.8 + hardBoost * 0.4) : 27.4;
 
@@ -417,19 +428,26 @@ export function computeThermalSnapshot(ctx: ThermalSimulationContext): ComputedT
             `KRITIS ${pmicTemp.toFixed(1)}°C! Short IC PMIC memanaskan mainboard 4G secara ekstrem!`,
             `CRITICAL ${pmicTemp.toFixed(1)}°C! PMIC IC short overheating the 4G mainboard!`,
           )
-        : !usbDone
+        : fault === 'broken_trace' && !mbDone
           ? pickLang(
               lang,
-              'PMIC & penguat isyarat 4G PA hangat (57.4°C) akibat voltan VBUS yang bocor.',
-              'PMIC & penguat sinyal 4G PA hangat (57.4°C) akibat tegangan VBUS bocor.',
-              'PMIC & 4G RF PA shield running warm (57.4°C) from leaky VBUS charging path.',
+              `Dingin (${pmicTemp.toFixed(1)}°C) — Laluan litar mainboard 4G terputus / pad tercabut (Open Trace).`,
+              `Dingin (${pmicTemp.toFixed(1)}°C) — Jalur PCB mainboard 4G putus / pad terangkat (Open Trace).`,
+              `Cool (${pmicTemp.toFixed(1)}°C) — 4G mainboard trace severed / pad lifted (Open Trace).`,
             )
-          : pickLang(
-              lang,
-              'Normal — Suhu kerja SoC Helio & modul RF 4G LTE stabil.',
-              'Normal — Suhu kerja SoC Helio & modul RF 4G LTE stabil.',
-              'Normal — 4G Helio SoC & LTE RF transceiver temperatures nominal.',
-            ),
+          : !usbDone
+            ? pickLang(
+                lang,
+                'PMIC & penguat isyarat 4G PA hangat (57.4°C) akibat voltan VBUS yang bocor.',
+                'PMIC & penguat sinyal 4G PA hangat (57.4°C) akibat tegangan VBUS bocor.',
+                'PMIC & 4G RF PA shield running warm (57.4°C) from leaky VBUS charging path.',
+              )
+            : pickLang(
+                lang,
+                'Normal — Suhu kerja SoC Helio & modul RF 4G LTE stabil.',
+                'Normal — Suhu kerja SoC Helio & modul RF 4G LTE stabil.',
+                'Normal — 4G Helio SoC & LTE RF transceiver temperatures nominal.',
+              ),
     );
     setReading(
       's4g_lcd',
@@ -471,7 +489,9 @@ export function computeThermalSnapshot(ctx: ThermalSimulationContext): ComputedT
       : batDone ? 33.6 : 42.0;
     const boardTemp = fault === 'mainboard_short'
       ? (mbDone ? (ctx.poweredOn ? 41.0 : 32.0) : 93.6 + hardBoost)
-      : (!flexDone || !batDone ? 58.2 + hardBoost * 0.5 : ctx.poweredOn ? 41.0 : 32.8);
+      : fault === 'broken_trace'
+        ? (mbDone ? (ctx.poweredOn ? 40.2 : 31.6) : 33.2)
+        : (!flexDone || !batDone ? 58.2 + hardBoost * 0.5 : ctx.poweredOn ? 41.0 : 32.8);
     const lcdTemp = fault === 'lcd_broken' ? (lcdDone ? 30.5 : 63.0 + hardBoost * 0.4) : 28.4;
     const pwrTemp = fault === 'power_button' ? (pwrDone ? 28.2 : 54.0 + hardBoost * 0.4) : 27.6;
 
@@ -532,19 +552,26 @@ export function computeThermalSnapshot(ctx: ThermalSimulationContext): ComputedT
             `KRITIS ${boardTemp.toFixed(1)}°C! Short jalur PP_VDD_MAIN membakar IC Hydra / PMIC!`,
             `CRITICAL ${boardTemp.toFixed(1)}°C! PP_VDD_MAIN short overheating Hydra U2 / PMIC!`,
           )
-        : !flexDone
+        : fault === 'broken_trace' && !mbDone
           ? pickLang(
               lang,
-              'IC Hydra U2 / PMIC pada logic board hangat akibat kebocoran VBUS.',
-              'IC Hydra U2 / PMIC pada logic board hangat akibat kebocoran VBUS.',
-              'Hydra U2 / PMIC on logic board running warm from VBUS leak.',
+              `Dingin (${boardTemp.toFixed(1)}°C) — Jalur MIPI/Data logic board iPhone terputus (Open Trace / pad terangkat).`,
+              `Dingin (${boardTemp.toFixed(1)}°C) — Jalur data logic board iPhone putus / pad tercabut (Open Trace).`,
+              `Cool (${boardTemp.toFixed(1)}°C) — Apple logic board fine trace open / pad lifted.`,
             )
-          : pickLang(
-              lang,
-              'Normal — Suhu papan logik Apple Silicon stabil.',
-              'Normal — Suhu logic board Apple Silicon stabil.',
-              'Normal — Apple Silicon logic board temperatures nominal.',
-            ),
+          : !flexDone
+            ? pickLang(
+                lang,
+                'IC Hydra U2 / PMIC pada logic board hangat akibat kebocoran VBUS.',
+                'IC Hydra U2 / PMIC pada logic board hangat akibat kebocoran VBUS.',
+                'Hydra U2 / PMIC on logic board running warm from VBUS leak.',
+              )
+            : pickLang(
+                lang,
+                'Normal — Suhu papan logik Apple Silicon stabil.',
+                'Normal — Suhu logic board Apple Silicon stabil.',
+                'Normal — Apple Silicon logic board temperatures nominal.',
+              ),
     );
     setReading(
       'ios_display',

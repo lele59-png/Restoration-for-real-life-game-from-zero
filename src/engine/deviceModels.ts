@@ -1,7 +1,8 @@
 import * as THREE from 'three';
-import { DeviceId, PhoneFaultType, PhoneModelId } from '../types/repair';
+import { DeviceId, JumperGaugeId, PhoneFaultType, PhoneModelId } from '../types/repair';
 import { DEVICE_CASES } from '../data/devices';
 import { getDefaultPhoneModelForDevice, PHONE_MODELS } from '../data/phoneModels';
+import { createChamferedBlockGeo, createPillBarGeo, createRoundedSlabGeo } from './geoUtils';
 import {
   createAmpFaceplateTexture,
   createBatteryTexture,
@@ -42,44 +43,13 @@ export interface BuiltDeviceAssembly {
   isBackDisplayPhone?: boolean;
   setGlueProgress?: (progress01: number, opacity?: number) => void;
   setTestCableState?: (connected: boolean, progress01: number) => void;
+  setBrokenTraceState?: (opts: {
+    stage: number;
+    scrapeProgress?: number;
+    gauge?: JumperGaugeId;
+    epoxyProgress?: number;
+  }) => void;
   dispose: () => void;
-}
-
-function createRoundedSlabGeo(
-  width: number,
-  height: number,
-  depth: number,
-  radius: number,
-  bevelSize = 0.01,
-  curveSegments = 6,
-): THREE.BufferGeometry {
-  const hw = Math.max(0.05, width / 2 - bevelSize);
-  const hd = Math.max(0.05, depth / 2 - bevelSize);
-  const r = Math.min(radius, hw * 0.45, hd * 0.45);
-
-  const shape = new THREE.Shape();
-  shape.moveTo(-hw + r, -hd);
-  shape.lineTo(hw - r, -hd);
-  shape.quadraticCurveTo(hw, -hd, hw, -hd + r);
-  shape.lineTo(hw, hd - r);
-  shape.quadraticCurveTo(hw, hd, hw - r, hd);
-  shape.lineTo(-hw + r, hd);
-  shape.quadraticCurveTo(-hw, hd, -hw, hd - r);
-  shape.lineTo(-hw, -hd + r);
-  shape.quadraticCurveTo(-hw, -hd, -hw + r, -hd);
-
-  const extrudeDepth = Math.max(0.005, height - bevelSize * 2);
-  const geo = new THREE.ExtrudeGeometry(shape, {
-    depth: extrudeDepth,
-    bevelEnabled: bevelSize > 0,
-    bevelThickness: bevelSize,
-    bevelSize,
-    bevelSegments: 3,
-    curveSegments,
-  });
-  geo.rotateX(-Math.PI / 2);
-  geo.center();
-  return geo;
 }
 
 export function buildDeviceModel(
@@ -100,6 +70,14 @@ export function buildDeviceModel(
   let isBackDisplayPhone = false;
   let setGlueProgress: ((progress01: number, opacity?: number) => void) | undefined;
   let setTestCableState: ((connected: boolean, progress01: number) => void) | undefined;
+  let setBrokenTraceState:
+    | ((opts: {
+        stage: number;
+        scrapeProgress?: number;
+        gauge?: JumperGaugeId;
+        epoxyProgress?: number;
+      }) => void)
+    | undefined;
 
   const geometries: THREE.BufferGeometry[] = [];
   const materials: THREE.Material[] = [];
@@ -388,6 +366,178 @@ export function buildDeviceModel(
       else if (axis === 'x-') cableGroup.position.set(px - slideOffset, py, pz);
       else cableGroup.position.set(px + slideOffset, py, pz);
     };
+  };
+
+  const buildBrokenTraceOverlay = (
+    boardGroup: THREE.Group,
+    padA: [number, number, number],
+    padB: [number, number, number],
+  ) => {
+    const overlayGroup = new THREE.Group();
+    const padGeo = trackGeo(new THREE.CylinderGeometry(0.032, 0.036, 0.008, 12));
+    const copperPadMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0xd97706,
+        metalness: 0.9,
+        roughness: 0.24,
+      }),
+    );
+
+    const padMeshA = new THREE.Mesh(padGeo, copperPadMat);
+    padMeshA.position.set(padA[0], padA[1], padA[2]);
+    const padMeshB = new THREE.Mesh(padGeo, copperPadMat);
+    padMeshB.position.set(padB[0], padB[1], padB[2]);
+    overlayGroup.add(padMeshA, padMeshB);
+
+    const maskMatA = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x065f46,
+        roughness: 0.42,
+        metalness: 0.12,
+        transparent: true,
+        opacity: 0.96,
+      }),
+    );
+    const maskMatB = trackMat(maskMatA.clone());
+    const maskGeo = trackGeo(new THREE.CylinderGeometry(0.038, 0.04, 0.006, 12));
+    const maskMeshA = new THREE.Mesh(maskGeo, maskMatA);
+    maskMeshA.position.set(padA[0], padA[1] + 0.0055, padA[2]);
+    const maskMeshB = new THREE.Mesh(maskGeo, maskMatB);
+    maskMeshB.position.set(padB[0], padB[1] + 0.0055, padB[2]);
+    overlayGroup.add(maskMeshA, maskMeshB);
+
+    // Dangling torn copper trace ribbon protruding off Pad A (stage 0)
+    const excessCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(padA[0], padA[1] + 0.006, padA[2]),
+      new THREE.Vector3(padA[0] - 0.036, padA[1] + 0.022, padA[2] - 0.026),
+      new THREE.Vector3(padA[0] - 0.068, padA[1] + 0.048, padA[2] - 0.012),
+      new THREE.Vector3(padA[0] - 0.092, padA[1] + 0.036, padA[2] + 0.018),
+    ]);
+    const excessTraceMesh = new THREE.Mesh(
+      trackGeo(new THREE.TubeGeometry(excessCurve, 14, 0.007, 6, false)),
+      copperPadMat,
+    );
+    overlayGroup.add(excessTraceMesh);
+
+    // Pre-tinned solder domes on Pad A & Pad B (stage >= 3)
+    const tinGeo = trackGeo(new THREE.SphereGeometry(0.024, 10, 8));
+    const tinMat = trackMat(
+      new THREE.MeshPhysicalMaterial({
+        color: 0xe2e8f0,
+        metalness: 0.94,
+        roughness: 0.14,
+        clearcoat: 0.6,
+      }),
+    );
+    const tinMeshA = new THREE.Mesh(tinGeo, tinMat);
+    tinMeshA.scale.set(1.15, 0.52, 1.15);
+    tinMeshA.position.set(padA[0], padA[1] + 0.007, padA[2]);
+    tinMeshA.visible = false;
+    const tinMeshB = new THREE.Mesh(tinGeo, tinMat);
+    tinMeshB.scale.set(1.15, 0.52, 1.15);
+    tinMeshB.position.set(padB[0], padB[1] + 0.007, padB[2]);
+    tinMeshB.visible = false;
+    overlayGroup.add(tinMeshA, tinMeshB);
+
+    // Three calibrated copper jumper wire arcs connecting Pad A -> Pad B (stage >= 4)
+    const midX = (padA[0] + padB[0]) * 0.5;
+    const midY = Math.max(padA[1], padB[1]) + 0.026;
+    const midZ = (padA[2] + padB[2]) * 0.5;
+    const jumperCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(padA[0], padA[1] + 0.009, padA[2]),
+      new THREE.Vector3((padA[0] + midX) * 0.5, midY - 0.004, (padA[2] + midZ) * 0.5),
+      new THREE.Vector3(midX + 0.008, midY, midZ - 0.008),
+      new THREE.Vector3((midX + padB[0]) * 0.5, midY - 0.004, (midZ + padB[2]) * 0.5),
+      new THREE.Vector3(padB[0], padB[1] + 0.009, padB[2]),
+    ]);
+    const gaugeRadii: Record<JumperGaugeId, number> = {
+      '0.01mm': 0.0034,
+      '0.02mm': 0.0062,
+      '0.10mm': 0.0115,
+    };
+    const jumperMeshes = {} as Record<JumperGaugeId, THREE.Mesh>;
+    const jumperWireMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0xd97706,
+        metalness: 0.92,
+        roughness: 0.2,
+      }),
+    );
+    (Object.keys(gaugeRadii) as JumperGaugeId[]).forEach((g) => {
+      const wireMesh = new THREE.Mesh(
+        trackGeo(new THREE.TubeGeometry(jumperCurve, 18, gaugeRadii[g], 6, false)),
+        jumperWireMat,
+      );
+      wireMesh.visible = false;
+      jumperMeshes[g] = wireMesh;
+      overlayGroup.add(wireMesh);
+    });
+
+    // Glossy translucent green UV solder-mask epoxy encapsulation (stage >= 5 or sweeping)
+    const dx = padB[0] - padA[0];
+    const dz = padB[2] - padA[2];
+    const span = Math.hypot(dx, dz) + 0.075;
+    const epoxyMat = trackMat(
+      new THREE.MeshPhysicalMaterial({
+        color: 0x10b981,
+        emissive: 0x059669,
+        emissiveIntensity: 0.16,
+        roughness: 0.12,
+        metalness: 0.06,
+        clearcoat: 1.0,
+        transparent: true,
+        opacity: 0.72,
+        depthWrite: false,
+      }),
+    );
+    const epoxyDome = new THREE.Mesh(
+      trackGeo(createPillBarGeo(0.068, 0.026, span, 4)),
+      epoxyMat,
+    );
+    epoxyDome.position.set(midX, Math.max(padA[1], padB[1]) + 0.014, midZ);
+    epoxyDome.rotation.y = Math.atan2(dx, dz);
+    epoxyDome.visible = false;
+    overlayGroup.add(epoxyDome);
+
+    boardGroup.add(overlayGroup);
+
+    setBrokenTraceState = ({
+      stage,
+      scrapeProgress = 0,
+      gauge = '0.02mm',
+      epoxyProgress = 0,
+    }) => {
+      excessTraceMesh.visible = stage === 0;
+
+      const showMask = stage < 2;
+      const scrapeFade = stage <= 1 ? THREE.MathUtils.clamp(1 - scrapeProgress, 0.05, 1) : 0;
+      maskMeshA.visible = showMask;
+      maskMeshB.visible = showMask;
+      maskMatA.opacity = 0.96 * scrapeFade;
+      maskMatB.opacity = 0.96 * scrapeFade;
+      const maskScale = 0.35 + 0.65 * scrapeFade;
+      maskMeshA.scale.set(maskScale, 1, maskScale);
+      maskMeshB.scale.set(maskScale, 1, maskScale);
+
+      tinMeshA.visible = stage >= 3;
+      tinMeshB.visible = stage >= 3;
+
+      const showJumper = stage >= 4;
+      (Object.keys(jumperMeshes) as JumperGaugeId[]).forEach((g) => {
+        jumperMeshes[g].visible = showJumper && g === gauge;
+      });
+
+      const ep = stage >= 5 ? 1 : THREE.MathUtils.clamp(epoxyProgress, 0, 1);
+      if (stage >= 4 && ep > 0.01) {
+        epoxyDome.visible = true;
+        epoxyDome.scale.set(0.65 + 0.35 * ep, 0.4 + 0.6 * ep, Math.max(0.15, ep));
+        epoxyMat.opacity = 0.25 + 0.48 * ep;
+      } else {
+        epoxyDome.visible = false;
+      }
+    };
+
+    setBrokenTraceState({ stage: 0 });
   };
 
   if (deviceId === 'smartphone_android') {
@@ -735,43 +885,61 @@ export function buildDeviceModel(
         pcbChips,
       ),
     );
-    const pcb = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.76, 0.03, 1.56)), makePcbMat(smPcbTex));
+    const pcb = new THREE.Mesh(
+      trackGeo(createRoundedSlabGeo(0.76, 0.03, 1.56, 0.04, 0.004, 4)),
+      makePcbMat(smPcbTex),
+    );
     pcb.position.set(0.36, 0.128, -0.58);
     pcbGroup.add(pcb);
 
     const socShield = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.45, 0.044, 0.56)),
+      trackGeo(createChamferedBlockGeo(0.45, 0.044, 0.56, 0.007)),
       trackMat(matAluminum.clone()),
     );
     socShield.position.set(0.36, 0.158, -0.45);
     const copperThermalFoil = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.32, 0.008, 0.38)),
+      trackGeo(createRoundedSlabGeo(0.32, 0.008, 0.38, 0.025, 0.001, 3)),
       trackMat(matCopper.clone()),
     );
     copperThermalFoil.position.set(0.36, 0.183, -0.45);
     pcbGroup.add(socShield, copperThermalFoil);
 
     const nandShield = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.34, 0.036, 0.3)),
+      trackGeo(createChamferedBlockGeo(0.34, 0.036, 0.3, 0.006)),
       trackMat(matDarkMetal.clone()),
     );
     nandShield.position.set(0.36, 0.152, 0.02);
     pcbGroup.add(nandShield);
 
+    const isBrokenTraceSm = phoneFault === 'broken_trace';
     const pmicChip = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.22, 0.026, 0.22)),
+      trackGeo(
+        createChamferedBlockGeo(
+          isBrokenTraceSm ? 0.16 : 0.22,
+          0.026,
+          isBrokenTraceSm ? 0.16 : 0.22,
+          0.005,
+        ),
+      ),
       trackMat(matChipPackage.clone()),
     );
-    pmicChip.position.set(0.36, 0.152, -0.92);
+    pmicChip.position.set(isBrokenTraceSm ? 0.42 : 0.36, 0.152, isBrokenTraceSm ? -0.94 : -0.92);
     pcbGroup.add(pmicChip);
 
-    for (const [lx, lz] of [
-      [0.2, -0.84],
-      [0.2, -1.0],
-      [0.54, -0.92],
-    ]) {
+    const smInductors: Array<[number, number]> = isBrokenTraceSm
+      ? [
+          [0.1, -0.84],
+          [0.14, -1.04],
+          [0.54, -0.92],
+        ]
+      : [
+          [0.2, -0.84],
+          [0.2, -1.0],
+          [0.54, -0.92],
+        ];
+    for (const [lx, lz] of smInductors) {
       const inductor = new THREE.Mesh(
-        trackGeo(new THREE.BoxGeometry(0.09, 0.03, 0.09)),
+        trackGeo(createChamferedBlockGeo(0.09, 0.03, 0.09, 0.006)),
         trackMat(new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.48, metalness: 0.4 })),
       );
       inductor.position.set(lx, 0.152, lz);
@@ -779,7 +947,7 @@ export function buildDeviceModel(
     }
 
     const b2bSocket = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.11, 0.022, 0.16)),
+      trackGeo(createChamferedBlockGeo(0.11, 0.022, 0.16, 0.004)),
       trackMat(matGold.clone()),
     );
     b2bSocket.position.set(0.18, 0.15, -0.68);
@@ -816,6 +984,10 @@ export function buildDeviceModel(
     pmicScorch.position.set(0.22, 0.168, -0.94);
     pmicScorch.visible = phoneFault === 'mainboard_short';
     pcbGroup.add(pmicScorch);
+
+    if (isBrokenTraceSm) {
+      buildBrokenTraceOverlay(pcbGroup, [0.17, 0.147, -0.94], [0.26, 0.147, -0.84]);
+    }
 
     registerPart('sm_mainboard', pcbGroup, [0, 0, 0], undefined, (stage) => {
       if (stage === 'clean' || stage === 'repaired') {
@@ -1276,32 +1448,43 @@ export function buildDeviceModel(
         'TP_VBUS',
       ]),
     );
-    const pcb4g = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.76, 0.03, 1.54)), makePcbMat(pcb4gTex));
+    const pcb4g = new THREE.Mesh(
+      trackGeo(createRoundedSlabGeo(0.76, 0.03, 1.54, 0.04, 0.004, 4)),
+      makePcbMat(pcb4gTex),
+    );
     pcb4g.position.set(0.34, 0.144, -0.58);
     pcbGroup.add(pcb4g);
 
     const socShield4g = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.42, 0.042, 0.52)),
+      trackGeo(createChamferedBlockGeo(0.42, 0.042, 0.52, 0.007)),
       trackMat(matAluminum.clone()),
     );
     socShield4g.position.set(0.34, 0.172, -0.46);
     const rfPaShield = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.32, 0.036, 0.32)),
+      trackGeo(createChamferedBlockGeo(0.32, 0.036, 0.32, 0.006)),
       trackMat(matDarkMetal.clone()),
     );
     rfPaShield.position.set(0.36, 0.168, 0.0);
+    const isBrokenTrace4g = phoneFault === 'broken_trace';
     const pmic4g = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.2, 0.025, 0.2)),
+      trackGeo(
+        createChamferedBlockGeo(
+          isBrokenTrace4g ? 0.15 : 0.2,
+          0.025,
+          isBrokenTrace4g ? 0.15 : 0.2,
+          0.005,
+        ),
+      ),
       trackMat(matChipPackage.clone()),
     );
-    pmic4g.position.set(0.34, 0.167, -0.92);
+    pmic4g.position.set(isBrokenTrace4g ? 0.42 : 0.34, 0.167, isBrokenTrace4g ? -0.94 : -0.92);
     const coaxPad = new THREE.Mesh(
       trackGeo(new THREE.CylinderGeometry(0.03, 0.03, 0.024, 12)),
       trackMat(matGold.clone()),
     );
     coaxPad.position.set(0.66, 0.167, -0.32);
     const b2bSocket4g = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.11, 0.022, 0.16)),
+      trackGeo(createChamferedBlockGeo(0.11, 0.022, 0.16, 0.004)),
       trackMat(matGold.clone()),
     );
     b2bSocket4g.position.set(0.14, 0.164, -0.68);
@@ -1335,6 +1518,9 @@ export function buildDeviceModel(
     pmic4gScorch.position.set(0.22, 0.18, -0.94);
     pmic4gScorch.visible = phoneFault === 'mainboard_short';
     pcbGroup.add(socShield4g, rfPaShield, pmic4g, coaxPad, b2bSocket4g, powerLed4g, pmic4gScorch);
+    if (isBrokenTrace4g) {
+      buildBrokenTraceOverlay(pcbGroup, [0.16, 0.163, -0.94], [0.26, 0.163, -0.84]);
+    }
     registerPart('s4g_mainboard', pcbGroup, [0, 0, 0], undefined, (stage) => {
       if (stage === 'clean' || stage === 'repaired') {
         pmic4gScorch.visible = false;
@@ -1416,26 +1602,26 @@ export function buildDeviceModel(
       ]),
     );
     const usbBoard4g = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(1.18, 0.032, 0.42)),
+      trackGeo(createRoundedSlabGeo(1.18, 0.032, 0.42, 0.035, 0.004, 4)),
       makePcbMat(usb4gTex),
     );
     usbBoard4g.position.set(0.02, 0.144, 1.32);
     usbGroup.add(usbBoard4g);
 
     const microUsbShell = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.26, 0.056, 0.22)),
+      trackGeo(createChamferedBlockGeo(0.26, 0.056, 0.22, 0.008)),
       trackMat(matChrome.clone()),
     );
     microUsbShell.position.set(0, 0.162, 1.53);
     const microUsbCore = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.18, 0.022, 0.14)),
+      trackGeo(createChamferedBlockGeo(0.18, 0.022, 0.14, 0.004)),
       trackMat(matDarkPlastic.clone()),
     );
     microUsbCore.position.set(0, 0.162, 1.59);
     usbGroup.add(microUsbShell, microUsbCore);
 
     const jackBlock = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.22, 0.082, 0.32)),
+      trackGeo(createChamferedBlockGeo(0.22, 0.082, 0.32, 0.01)),
       trackMat(matDarkPlastic.clone()),
     );
     jackBlock.position.set(0.4, 0.17, 1.45);
@@ -1448,7 +1634,7 @@ export function buildDeviceModel(
     usbGroup.add(jackBlock, jackRing);
 
     const speakerBox4g = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.42, 0.064, 0.34)),
+      trackGeo(createRoundedSlabGeo(0.42, 0.064, 0.34, 0.05, 0.008, 4)),
       trackMat(matDarkPlastic.clone()),
     );
     speakerBox4g.position.set(-0.46, 0.168, 1.32);
@@ -1754,23 +1940,31 @@ export function buildDeviceModel(
     upperBoard.position.set(0.38, 0.152, -0.52);
     boardGroup.add(upperBoard);
 
+    const isBrokenTraceIos = phoneFault === 'broken_trace';
     const socShield = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.42, 0.026, 0.56)),
+      trackGeo(
+        createChamferedBlockGeo(
+          0.42,
+          0.026,
+          isBrokenTraceIos ? 0.38 : 0.56,
+          0.006,
+        ),
+      ),
       trackMat(isXr ? matDarkMetal.clone() : matChipPackage.clone()),
     );
-    socShield.position.set(0.38, 0.184, -0.52);
+    socShield.position.set(isBrokenTraceIos ? 0.44 : 0.38, 0.184, isBrokenTraceIos ? -0.41 : -0.52);
     const hydraIc = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.18, 0.022, 0.18)),
+      trackGeo(createChamferedBlockGeo(0.18, 0.022, 0.18, 0.004)),
       trackMat(matChipPackage.clone()),
     );
     hydraIc.position.set(0.38, 0.182, -0.96);
     const b2bBattSocket = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.12, 0.02, 0.15)),
+      trackGeo(createChamferedBlockGeo(0.12, 0.02, 0.15, 0.004)),
       trackMat(matGold.clone()),
     );
     b2bBattSocket.position.set(0.12, 0.182, -0.18);
     const b2bOledSocket = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.11, 0.02, 0.24)),
+      trackGeo(createChamferedBlockGeo(0.11, 0.02, 0.24, 0.004)),
       trackMat(matGold.clone()),
     );
     b2bOledSocket.position.set(0.12, 0.182, -0.56);
@@ -1807,6 +2001,10 @@ export function buildDeviceModel(
     iosScorch.position.set(0.3, 0.186, -0.72);
     iosScorch.visible = phoneFault === 'mainboard_short';
     boardGroup.add(iosScorch);
+
+    if (isBrokenTraceIos) {
+      buildBrokenTraceOverlay(boardGroup, [0.25, 0.179, -0.78], [0.34, 0.179, -0.68]);
+    }
 
     registerPart('ios_mainboard', boardGroup, [0, 0, 0], undefined, (stage) => {
       if (stage === 'clean' || stage === 'repaired') {
@@ -2055,7 +2253,7 @@ export function buildDeviceModel(
     // Dual front stereo speaker chambers left/right of battery
     for (const sx of [-1.68, 1.68]) {
       const spk = new THREE.Mesh(
-        trackGeo(new THREE.BoxGeometry(0.24, 0.07, 0.56)),
+        trackGeo(createRoundedSlabGeo(0.24, 0.07, 0.56, 0.05, 0.008, 4)),
         trackMat(matDarkPlastic.clone()),
       );
       spk.position.set(sx, 0.15, 0.78);
@@ -2077,7 +2275,7 @@ export function buildDeviceModel(
       ]),
     );
     const mbMesh = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(3.34, 0.035, 1.52)),
+      trackGeo(createRoundedSlabGeo(3.34, 0.035, 1.52, 0.06, 0.004, 4)),
       makePcbMat(lpPcbTex),
     );
     mbMesh.position.set(0, 0.138, -0.36);
@@ -2085,14 +2283,14 @@ export function buildDeviceModel(
 
     for (const rz of [-0.36, 0.02]) {
       const ramStick = new THREE.Mesh(
-        trackGeo(new THREE.BoxGeometry(0.96, 0.028, 0.3)),
+        trackGeo(createChamferedBlockGeo(0.96, 0.028, 0.3, 0.004)),
         trackMat(new THREE.MeshStandardMaterial({ color: 0x064e3b, roughness: 0.5, metalness: 0.2 })),
       );
       ramStick.position.set(-1.02, 0.168, rz);
       root.add(ramStick);
       for (let c = -1; c <= 1; c++) {
         const dram = new THREE.Mesh(
-          trackGeo(new THREE.BoxGeometry(0.18, 0.015, 0.16)),
+          trackGeo(createChamferedBlockGeo(0.18, 0.015, 0.16, 0.003)),
           trackMat(matChipPackage.clone()),
         );
         dram.position.set(-1.02 + c * 0.25, 0.188, rz);
@@ -2100,7 +2298,7 @@ export function buildDeviceModel(
       }
       for (const lz of [-0.16, 0.16]) {
         const clip = new THREE.Mesh(
-          trackGeo(new THREE.BoxGeometry(0.12, 0.04, 0.022)),
+          trackGeo(createChamferedBlockGeo(0.12, 0.04, 0.022, 0.004)),
           trackMat(matChrome.clone()),
         );
         clip.position.set(-1.02, 0.172, rz + lz);
@@ -2109,12 +2307,12 @@ export function buildDeviceModel(
     }
 
     const nvmeSsd = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.92, 0.024, 0.26)),
+      trackGeo(createChamferedBlockGeo(0.92, 0.024, 0.26, 0.004)),
       trackMat(new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.42, metalness: 0.24 })),
     );
     nvmeSsd.position.set(1.02, 0.168, 0.06);
     const nvmeCtrl = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.18, 0.02, 0.18)),
+      trackGeo(createChamferedBlockGeo(0.18, 0.02, 0.18, 0.004)),
       trackMat(matChrome.clone()),
     );
     nvmeCtrl.position.set(0.75, 0.184, 0.06);
@@ -2123,7 +2321,7 @@ export function buildDeviceModel(
 
     // M.2 Wi-Fi 6E Card + white/black coax wires
     const wifiCard = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.28, 0.02, 0.24)),
+      trackGeo(createChamferedBlockGeo(0.28, 0.02, 0.24, 0.004)),
       trackMat(matAluminum.clone()),
     );
     wifiCard.position.set(0.68, 0.168, -0.22);
@@ -2131,7 +2329,7 @@ export function buildDeviceModel(
 
     for (let i = 0; i < 4; i++) {
       const choke = new THREE.Mesh(
-        trackGeo(new THREE.BoxGeometry(0.11, 0.045, 0.11)),
+        trackGeo(createChamferedBlockGeo(0.11, 0.045, 0.11, 0.008)),
         trackMat(new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.48, metalness: 0.38 })),
       );
       choke.position.set(-0.56, 0.178, -0.68 + i * 0.16);
@@ -2148,7 +2346,7 @@ export function buildDeviceModel(
     // 3. CPU/GPU Silicon Die + Thermal Paste Layer
     const cpuGroup = new THREE.Group();
     const cpuSub = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.68, 0.03, 0.58)),
+      trackGeo(createChamferedBlockGeo(0.68, 0.03, 0.58, 0.006)),
       trackMat(new THREE.MeshStandardMaterial({ color: 0x065f46, roughness: 0.55, metalness: 0.14 })),
     );
     cpuSub.position.set(-0.15, 0.165, -0.42);
@@ -2166,7 +2364,10 @@ export function buildDeviceModel(
         clearcoat: 0.1,
       }),
     );
-    const cpuDie = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.38, 0.025, 0.3)), dieMat);
+    const cpuDie = new THREE.Mesh(
+      trackGeo(createChamferedBlockGeo(0.38, 0.025, 0.3, 0.005)),
+      dieMat,
+    );
     cpuDie.position.set(-0.15, 0.19, -0.42);
     cpuGroup.add(cpuDie);
 
@@ -2282,7 +2483,7 @@ export function buildDeviceModel(
     // 5. Dual Copper Heatpipes + 4 Spring Screws + Exhaust Fin Array
     const hsGroup = new THREE.Group();
     const coldPlate = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.58, 0.04, 0.5)),
+      trackGeo(createChamferedBlockGeo(0.58, 0.04, 0.5, 0.008)),
       trackMat(matCopper.clone()),
     );
     coldPlate.position.set(-0.15, 0.23, -0.42);
@@ -2403,28 +2604,28 @@ export function buildDeviceModel(
     // 1. PSU Steel Base + Rear IEC C14 Socket + Rocker Switch + ATX 24-Pin Harness
     const psuBaseGroup = new THREE.Group();
     const psuBase = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(2.8, 0.08, 2.55)),
+      trackGeo(createRoundedSlabGeo(2.8, 0.08, 2.55, 0.09, 0.012, curveSeg)),
       trackMat(matDarkMetal.clone()),
     );
     psuBase.position.y = 0.04;
     psuBaseGroup.add(psuBase);
 
     const psuBackWall = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(2.78, 0.94, 0.05)),
+      trackGeo(createChamferedBlockGeo(2.78, 0.94, 0.05, 0.012)),
       trackMat(matDarkMetal.clone()),
     );
     psuBackWall.position.set(0, 0.51, -1.25);
     psuBaseGroup.add(psuBackWall);
 
     const iecInlet = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.46, 0.32, 0.08)),
+      trackGeo(createChamferedBlockGeo(0.46, 0.32, 0.08, 0.015)),
       trackMat(matChipPackage.clone()),
     );
     iecInlet.position.set(-0.92, 0.36, -1.27);
     psuBaseGroup.add(iecInlet);
 
     const rockerSwitch = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.24, 0.32, 0.09)),
+      trackGeo(createChamferedBlockGeo(0.24, 0.32, 0.09, 0.015)),
       trackMat(new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.42, metalness: 0.1 })),
     );
     rockerSwitch.position.set(-0.42, 0.36, -1.27);
@@ -2468,14 +2669,14 @@ export function buildDeviceModel(
       ]),
     );
     const psuPcb = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(2.55, 0.04, 2.26)),
+      trackGeo(createRoundedSlabGeo(2.55, 0.04, 2.26, 0.06, 0.005, 4)),
       makePcbMat(psuPcbTex),
     );
     psuPcb.position.set(0, 0.12, 0);
     pcbGroup.add(psuPcb);
 
     const x2Cap = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.26, 0.24, 0.16)),
+      trackGeo(createChamferedBlockGeo(0.26, 0.24, 0.16, 0.02)),
       trackMat(new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.38 })),
     );
     x2Cap.position.set(-1.02, 0.26, -0.92);
@@ -2487,7 +2688,7 @@ export function buildDeviceModel(
     ntcDisc.rotation.z = Math.PI / 2;
     ntcDisc.position.set(-1.08, 0.22, 0.18);
     const optoIc = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.11, 0.06, 0.08)),
+      trackGeo(createChamferedBlockGeo(0.11, 0.06, 0.08, 0.006)),
       trackMat(matChipPackage.clone()),
     );
     optoIc.position.set(0.06, 0.17, 0.92);
@@ -2507,17 +2708,17 @@ export function buildDeviceModel(
     pcbGroup.add(toroidCore, toroidWinding);
 
     const trafoCore = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.62, 0.66, 0.56)),
+      trackGeo(createChamferedBlockGeo(0.62, 0.66, 0.56, 0.03)),
       trackMat(new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.32, metalness: 0.12 })),
     );
     trafoCore.position.set(0.05, 0.47, -0.1);
     const ferriteTop = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.68, 0.14, 0.62)),
+      trackGeo(createChamferedBlockGeo(0.68, 0.14, 0.62, 0.02)),
       trackMat(matChipPackage.clone()),
     );
     ferriteTop.position.set(0.05, 0.84, -0.1);
     const standbyTrafo = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.32, 0.36, 0.3)),
+      trackGeo(createChamferedBlockGeo(0.32, 0.36, 0.3, 0.02)),
       trackMat(new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.35 })),
     );
     standbyTrafo.position.set(0.05, 0.32, 0.55);
@@ -2525,14 +2726,14 @@ export function buildDeviceModel(
 
     for (const side of [-0.42, 0.52]) {
       const hs = new THREE.Mesh(
-        trackGeo(new THREE.BoxGeometry(0.12, 0.7, 1.32)),
+        trackGeo(createChamferedBlockGeo(0.12, 0.7, 1.32, 0.014)),
         trackMat(matAluminum.clone()),
       );
       hs.position.set(side, 0.49, -0.15);
       pcbGroup.add(hs);
       for (let f = -3; f <= 3; f++) {
         const topTooth = new THREE.Mesh(
-          trackGeo(new THREE.BoxGeometry(0.125, 0.12, 0.11)),
+          trackGeo(createChamferedBlockGeo(0.125, 0.12, 0.11, 0.01)),
           trackMat(matAluminum.clone()),
         );
         topTooth.position.set(side, 0.89, -0.15 + f * 0.19);
@@ -2735,14 +2936,14 @@ export function buildDeviceModel(
     // 7. PSU Steel Top Cover + 120mm Fan + ATX 500W Spec Plate
     const psuCoverGroup = new THREE.Group();
     const coverTop = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(2.82, 0.05, 2.58)),
+      trackGeo(createRoundedSlabGeo(2.82, 0.05, 2.58, 0.09, 0.01, curveSeg)),
       trackMat(matDarkMetal.clone()),
     );
     coverTop.position.y = 1.02;
     psuCoverGroup.add(coverTop);
 
     const coverSideL = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.05, 0.96, 2.58)),
+      trackGeo(createChamferedBlockGeo(0.05, 0.96, 2.58, 0.01)),
       trackMat(matDarkMetal.clone()),
     );
     coverSideL.position.set(-1.385, 0.54, 0);
@@ -2915,7 +3116,7 @@ export function buildDeviceModel(
       ]),
     );
     const lipsBoard = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(1.18, 0.035, 1.25)),
+      trackGeo(createRoundedSlabGeo(1.18, 0.035, 1.25, 0.05, 0.005, 4)),
       makePcbMat(lipsTex),
     );
     lipsBoard.position.set(-0.95, 0.21, 0);
@@ -2928,7 +3129,7 @@ export function buildDeviceModel(
     lipsCap.rotation.z = Math.PI / 2;
     lipsCap.position.set(-1.12, 0.34, -0.25);
     const lipsTrafo = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.36, 0.18, 0.34)),
+      trackGeo(createChamferedBlockGeo(0.36, 0.18, 0.34, 0.018)),
       trackMat(new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.34 })),
     );
     lipsTrafo.position.set(-0.85, 0.31, 0.18);
@@ -2939,7 +3140,7 @@ export function buildDeviceModel(
     boostInductor.rotation.x = Math.PI / 2;
     boostInductor.position.set(-0.62, 0.28, -0.34);
     const driverIc = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.16, 0.024, 0.12)),
+      trackGeo(createChamferedBlockGeo(0.16, 0.024, 0.12, 0.004)),
       trackMat(matChipPackage.clone()),
     );
     driverIc.position.set(-0.56, 0.24, 0.42);
@@ -2960,12 +3161,12 @@ export function buildDeviceModel(
       ]),
     );
     const tconBoard = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(1.15, 0.035, 0.95)),
+      trackGeo(createRoundedSlabGeo(1.15, 0.035, 0.95, 0.05, 0.005, 4)),
       makePcbMat(tconTex),
     );
     tconBoard.position.set(0.95, 0.21, 0.12);
     const scalerIc = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.32, 0.035, 0.32)),
+      trackGeo(createChamferedBlockGeo(0.32, 0.035, 0.32, 0.006)),
       trackMat(matChipPackage.clone()),
     );
     scalerIc.position.set(0.95, 0.24, 0.12);
@@ -2973,7 +3174,7 @@ export function buildDeviceModel(
 
     for (const px of [0.68, 1.05]) {
       const port = new THREE.Mesh(
-        trackGeo(new THREE.BoxGeometry(0.24, 0.065, 0.18)),
+        trackGeo(createChamferedBlockGeo(0.24, 0.065, 0.18, 0.008)),
         trackMat(matChrome.clone()),
       );
       port.position.set(px, 0.255, 0.56);
@@ -3021,7 +3222,7 @@ export function buildDeviceModel(
     );
     monBack.position.y = 0.4;
     const vesaHub = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.86, 0.14, 0.86)),
+      trackGeo(createRoundedSlabGeo(0.86, 0.14, 0.86, 0.09, 0.016, 4)),
       trackMat(matDarkMetal.clone()),
     );
     vesaHub.position.y = 0.48;
@@ -3053,7 +3254,7 @@ export function buildDeviceModel(
 
     // Brushed front audio control strip plate
     const faceplateStrip = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(3.16, 0.24, 0.04)),
+      trackGeo(createChamferedBlockGeo(3.16, 0.24, 0.04, 0.008)),
       trackMat(
         new THREE.MeshStandardMaterial({
           map: trackTex(createAmpFaceplateTexture(maxAnisotropy)),
@@ -3067,12 +3268,12 @@ export function buildDeviceModel(
 
     // EI Power Transformer
     const eiStack = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.88, 0.65, 0.78)),
+      trackGeo(createChamferedBlockGeo(0.88, 0.65, 0.78, 0.03)),
       trackMat(matDarkMetal.clone()),
     );
     eiStack.position.set(-1.02, 0.42, -0.45);
     const eiCoil = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.54, 0.72, 0.84)),
+      trackGeo(createChamferedBlockGeo(0.54, 0.72, 0.84, 0.035)),
       trackMat(matCopper.clone()),
     );
     eiCoil.position.set(-1.02, 0.42, -0.45);
@@ -3116,7 +3317,7 @@ export function buildDeviceModel(
       ]),
     );
     const ampPcb = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(2.02, 0.04, 1.86)),
+      trackGeo(createRoundedSlabGeo(2.02, 0.04, 1.86, 0.05, 0.005, 4)),
       makePcbMat(ampPcbTex),
     );
     ampPcb.position.set(0.42, 0.14, 0.05);
@@ -3134,7 +3335,7 @@ export function buildDeviceModel(
 
     for (const rz of [-0.15, 0.05]) {
       const cementRes = new THREE.Mesh(
-        trackGeo(new THREE.BoxGeometry(0.24, 0.08, 0.09)),
+        trackGeo(createChamferedBlockGeo(0.24, 0.08, 0.09, 0.008)),
         trackMat(matCeramicWhite.clone()),
       );
       cementRes.position.set(0.35, 0.2, rz);
@@ -3143,7 +3344,7 @@ export function buildDeviceModel(
 
     for (const fx of [0.22, 0.34, 0.46]) {
       const filmCap = new THREE.Mesh(
-        trackGeo(new THREE.BoxGeometry(0.07, 0.11, 0.1)),
+        trackGeo(createChamferedBlockGeo(0.07, 0.11, 0.1, 0.012)),
         trackMat(new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.32 })),
       );
       filmCap.position.set(fx, 0.21, 0.38);
@@ -3188,7 +3389,7 @@ export function buildDeviceModel(
     // IC Power Amp TDA2030 + Finned Heatsink + Cracked Solder Joint Rings
     const icGroup = new THREE.Group();
     const heatsinkSpine = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(1.16, 0.68, 0.08)),
+      trackGeo(createChamferedBlockGeo(1.16, 0.68, 0.08, 0.014)),
       trackMat(matDarkMetal.clone()),
     );
     heatsinkSpine.position.set(0.68, 0.5, -0.62);
@@ -3196,7 +3397,7 @@ export function buildDeviceModel(
     const hsFinCount = isSoftwareGl ? 6 : 10;
     for (let f = 0; f < hsFinCount; f++) {
       const fin = new THREE.Mesh(
-        trackGeo(new THREE.BoxGeometry(0.03, 0.68, 0.16)),
+        trackGeo(createChamferedBlockGeo(0.03, 0.68, 0.16, 0.006)),
         trackMat(matDarkMetal.clone()),
       );
       fin.position.set(0.14 + (f / (hsFinCount - 1)) * 1.08, 0.5, -0.74);
@@ -3204,7 +3405,7 @@ export function buildDeviceModel(
     }
 
     const icBody = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.32, 0.34, 0.12)),
+      trackGeo(createChamferedBlockGeo(0.32, 0.34, 0.12, 0.014)),
       trackMat(matChipPackage.clone()),
     );
     icBody.position.set(0.68, 0.36, -0.52);
@@ -3435,24 +3636,24 @@ export function buildDeviceModel(
       ]),
     );
     const pbPcb = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(1.16, 0.035, 0.44)),
+      trackGeo(createRoundedSlabGeo(1.16, 0.035, 0.44, 0.04, 0.004, 4)),
       makePcbMat(pbPcbTex),
     );
     pbPcb.position.set(0, 0.255, -0.72);
     pbPcbGroup.add(pbPcb);
 
     const boostInductor = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.2, 0.095, 0.2)),
+      trackGeo(createChamferedBlockGeo(0.2, 0.095, 0.2, 0.016)),
       trackMat(matDarkMetal.clone()),
     );
     boostInductor.position.set(-0.28, 0.315, -0.68);
     const pdChip = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.14, 0.025, 0.14)),
+      trackGeo(createChamferedBlockGeo(0.14, 0.025, 0.14, 0.004)),
       trackMat(matChipPackage.clone()),
     );
     pdChip.position.set(0.02, 0.285, -0.66);
     const dwChip = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.11, 0.022, 0.08)),
+      trackGeo(createChamferedBlockGeo(0.11, 0.022, 0.08, 0.004)),
       trackMat(matChipPackage.clone()),
     );
     dwChip.position.set(-0.46, 0.282, -0.58);
@@ -3461,12 +3662,12 @@ export function buildDeviceModel(
     // Dual USB-A Metal Sockets
     for (const ux of [-0.42, -0.1]) {
       const usbShell = new THREE.Mesh(
-        trackGeo(new THREE.BoxGeometry(0.24, 0.11, 0.22)),
+        trackGeo(createChamferedBlockGeo(0.24, 0.11, 0.22, 0.01)),
         trackMat(matChrome.clone()),
       );
       usbShell.position.set(ux, 0.32, -0.84);
       const usbTongue = new THREE.Mesh(
-        trackGeo(new THREE.BoxGeometry(0.18, 0.025, 0.18)),
+        trackGeo(createChamferedBlockGeo(0.18, 0.025, 0.18, 0.004)),
         trackMat(new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.4 })),
       );
       usbTongue.position.set(ux, 0.32, -0.86);
@@ -3476,7 +3677,7 @@ export function buildDeviceModel(
     // B+ / B- Copper Solder Pads
     for (const px of [-0.36, 0.02]) {
       const pad = new THREE.Mesh(
-        trackGeo(new THREE.BoxGeometry(0.12, 0.012, 0.09)),
+        trackGeo(createChamferedBlockGeo(0.12, 0.012, 0.09, 0.003)),
         trackMat(matCopper.clone()),
       );
       pad.position.set(px, 0.275, -0.44);
@@ -3487,12 +3688,12 @@ export function buildDeviceModel(
     // 3. USB-C PD Port Board (with cleanable green oxidation crust)
     const pbPortGroup = new THREE.Group();
     const portSub = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.32, 0.032, 0.22)),
+      trackGeo(createRoundedSlabGeo(0.32, 0.032, 0.22, 0.025, 0.004, 4)),
       trackMat(new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.5 })),
     );
     portSub.position.set(0.24, 0.26, -0.82);
     const usbcShell = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.2, 0.082, 0.18)),
+      trackGeo(createPillBarGeo(0.2, 0.082, 0.18, 4)),
       trackMat(matChrome.clone()),
     );
     usbcShell.position.set(0.24, 0.31, -0.86);
@@ -3602,7 +3803,7 @@ export function buildDeviceModel(
     // 1. Extruded Base Chassis, 12V Battery Terminals, 220V AC Socket & Cooling Fan
     const invBaseGroup = new THREE.Group();
     const invTray = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(2.44, 0.14, 2.02)),
+      trackGeo(createRoundedSlabGeo(2.44, 0.14, 2.02, 0.08, 0.012, curveSeg)),
       trackMat(matDarkMetal.clone()),
     );
     invTray.position.y = 0.07;
@@ -3610,7 +3811,7 @@ export function buildDeviceModel(
 
     for (const sx of [-1.2, 1.2]) {
       const sideWall = new THREE.Mesh(
-        trackGeo(new THREE.BoxGeometry(0.06, 0.72, 2.02)),
+        trackGeo(createChamferedBlockGeo(0.06, 0.72, 2.02, 0.012)),
         trackMat(matAluminum.clone()),
       );
       sideWall.position.set(sx, 0.42, 0);
@@ -3639,19 +3840,19 @@ export function buildDeviceModel(
 
     // 220V AC Universal Output Socket + Rocker Switch
     const acFace = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.68, 0.48, 0.08)),
+      trackGeo(createChamferedBlockGeo(0.68, 0.48, 0.08, 0.018)),
       trackMat(matDarkPlastic.clone()),
     );
     acFace.position.set(0.62, 0.42, 1.01);
     const acRecess = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.42, 0.36, 0.04)),
+      trackGeo(createChamferedBlockGeo(0.42, 0.36, 0.04, 0.012)),
       trackMat(matChipPackage.clone()),
     );
     acRecess.position.set(0.62, 0.42, 1.045);
     invBaseGroup.add(acFace, acRecess);
 
     const pwrRocker = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.14, 0.2, 0.06)),
+      trackGeo(createChamferedBlockGeo(0.14, 0.2, 0.06, 0.01)),
       trackMat(new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.4 })),
     );
     pwrRocker.position.set(0.1, 0.42, 1.01);
@@ -3659,7 +3860,7 @@ export function buildDeviceModel(
 
     // Rear Cooling Fan Housing + Spinning Blades
     const fanShroud = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.62, 0.56, 0.08)),
+      trackGeo(createChamferedBlockGeo(0.62, 0.56, 0.08, 0.018)),
       trackMat(matDarkPlastic.clone()),
     );
     fanShroud.position.set(0, 0.42, -1.0);
@@ -3675,7 +3876,7 @@ export function buildDeviceModel(
     invFanHub.add(invHubCore);
     for (let i = 0; i < 7; i++) {
       const blade = new THREE.Mesh(
-        trackGeo(new THREE.BoxGeometry(0.22, 0.018, 0.075)),
+        trackGeo(createPillBarGeo(0.22, 0.018, 0.075, 3)),
         trackMat(matDarkPlastic.clone()),
       );
       const a = (i / 7) * Math.PI * 2;
@@ -3700,24 +3901,24 @@ export function buildDeviceModel(
       ]),
     );
     const invPcb = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(2.18, 0.04, 1.76)),
+      trackGeo(createRoundedSlabGeo(2.18, 0.04, 1.76, 0.05, 0.005, 4)),
       makePcbMat(invPcbTex),
     );
     invPcb.position.set(0, 0.16, 0);
     invTrafoGroup.add(invPcb);
 
     const stepUpCore = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.56, 0.44, 0.48)),
+      trackGeo(createChamferedBlockGeo(0.56, 0.44, 0.48, 0.025)),
       trackMat(new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.36 })),
     );
     stepUpCore.position.set(0.06, 0.4, 0.16);
     const stepUpCap = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.62, 0.12, 0.54)),
+      trackGeo(createChamferedBlockGeo(0.62, 0.12, 0.54, 0.018)),
       trackMat(matChipPackage.clone()),
     );
     stepUpCap.position.set(0.06, 0.64, 0.16);
     const pwmIc = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.22, 0.045, 0.12)),
+      trackGeo(createChamferedBlockGeo(0.22, 0.045, 0.12, 0.006)),
       trackMat(matChipPackage.clone()),
     );
     pwmIc.position.set(-0.08, 0.2, 0.66);
@@ -3917,19 +4118,19 @@ export function buildDeviceModel(
       ]),
     );
     const adpPcb = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(1.86, 0.038, 1.02)),
+      trackGeo(createRoundedSlabGeo(1.86, 0.038, 1.02, 0.05, 0.004, 4)),
       makePcbMat(adpPcbTex),
     );
     adpPcb.position.set(0, 0.19, 0);
     adpPcbGroup.add(adpPcb);
 
     const smpsTrafo = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.42, 0.36, 0.4)),
+      trackGeo(createChamferedBlockGeo(0.42, 0.36, 0.4, 0.024)),
       trackMat(new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.34 })),
     );
     smpsTrafo.position.set(-0.1, 0.38, 0);
     const opto = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.09, 0.06, 0.08)),
+      trackGeo(createChamferedBlockGeo(0.09, 0.06, 0.08, 0.006)),
       trackMat(matChipPackage.clone()),
     );
     opto.position.set(-0.08, 0.24, 0.36);
@@ -3999,12 +4200,15 @@ export function buildDeviceModel(
     // 5. Dual Schottky Barrier Rectifier on Heatsink Tab
     const adpRectGroup = new THREE.Group();
     const secHs = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.32, 0.34, 0.05)),
+      trackGeo(createChamferedBlockGeo(0.32, 0.34, 0.05, 0.008)),
       trackMat(matAluminum.clone()),
     );
     secHs.position.set(0.24, 0.37, -0.4);
     const rectMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x1c1917, roughness: 0.78 }));
-    const rectBody = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.18, 0.2, 0.08)), rectMat);
+    const rectBody = new THREE.Mesh(
+      trackGeo(createChamferedBlockGeo(0.18, 0.2, 0.08, 0.012)),
+      rectMat,
+    );
     rectBody.position.set(0.24, 0.32, -0.34);
     const rectScorch = new THREE.Mesh(
       trackGeo(new THREE.CylinderGeometry(0.08, 0.08, 0.015, 12)),
@@ -4062,6 +4266,7 @@ export function buildDeviceModel(
     isBackDisplayPhone,
     setGlueProgress,
     setTestCableState,
+    setBrokenTraceState,
     dispose: () => {
       geometries.forEach((g) => g.dispose());
       materials.forEach((m) => m.dispose());

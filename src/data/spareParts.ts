@@ -369,6 +369,36 @@ export const SPARE_PART_CATALOG: SparePartCatalogItem[] = [
     compatibleDevices: ['adapter', 'inverter', 'psu'],
     usageSummary: 'Mengganti penyearah sekunder Schottky rail 12V & regulator 5V yang short pada adapter.',
   },
+  {
+    id: 'part_jumper_wire',
+    sku: 'JMP-CU-001-010',
+    name: 'Set Kawat Jumper Email Tembaga (0.01 / 0.02 / 0.10mm)',
+    supplySection: 'soldering',
+    category: 'Termal & Solder',
+    specs: 'Tembaga Enamel · 0.01mm Data, 0.02mm Sinyal, 0.10mm Daya',
+    unitPrice: 24,
+    bulkQty: 3,
+    bulkPrice: 64,
+    defaultStock: 3,
+    defaultMinStock: 1,
+    compatibleDevices: ['smartphone_android', 'smartphone_4g', 'smartphone_ios'],
+    usageSummary: 'Menyambung jalur PCB yang putus atau pad terangkat sesuai ketebalan jalur asli.',
+  },
+  {
+    id: 'part_uv_epoxy',
+    sku: 'EPX-UV-MASK-GRN',
+    name: 'Epoxy UV Solder Mask Pelindung Jalur (Suntikan 10cc)',
+    supplySection: 'soldering',
+    category: 'Termal & Solder',
+    specs: 'Resin Hijau Insulator · Keras & Anti-Korslet',
+    unitPrice: 26,
+    bulkQty: 3,
+    bulkPrice: 68,
+    defaultStock: 3,
+    defaultMinStock: 1,
+    compatibleDevices: ['smartphone_android', 'smartphone_4g', 'smartphone_ios'],
+    usageSummary: 'Menutup dan melindungi kawat jumper agar tidak bergeser atau korslet ke bodi.',
+  },
 ];
 
 export function getSupplySectionSummary(
@@ -475,6 +505,12 @@ export function getRequiredSparePartForStep(
     if (targetPartId === 'adp_out_caps') return 'part_elco_cap';
     if (targetPartId === 'adp_rectifier') return 'part_schottky_diode';
   }
+  if (actionKind === 'solder_jumper') {
+    return 'part_jumper_wire';
+  }
+  if (actionKind === 'apply_epoxy') {
+    return 'part_uv_epoxy';
+  }
   return null;
 }
 
@@ -488,13 +524,19 @@ export function getDeviceRequiredSpareParts(
       deviceId === 'smartphone_4g' ||
       deviceId === 'smartphone_ios')
   ) {
+    if (phoneFault === 'broken_trace') {
+      return [
+        { part: SPARE_PART_MAP.part_jumper_wire, qtyNeeded: 1 },
+        { part: SPARE_PART_MAP.part_uv_epoxy, qtyNeeded: 1 },
+      ];
+    }
     const batId: SparePartId =
       deviceId === 'smartphone_ios'
         ? 'part_ios_battery'
         : deviceId === 'smartphone_4g'
           ? 'part_4g_battery'
           : 'part_lipo_battery';
-    const faultPartMap: Record<PhoneFaultType, SparePartId> = {
+    const faultPartMap: Record<Exclude<PhoneFaultType, 'broken_trace'>, SparePartId> = {
       swollen_battery: batId,
       charging_port: 'part_charging_port',
       lcd_broken: 'part_lcd_screen',

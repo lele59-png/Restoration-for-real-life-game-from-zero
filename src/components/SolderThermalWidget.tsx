@@ -13,6 +13,8 @@ const SOLDER_TEXT: Record<
     phaseDesolder: string;
     phaseSolder: string;
     phaseReflow: string;
+    phaseTinPad: string;
+    phaseSolderJumper: string;
     pinLabel: (idx: number, total: number) => string;
     touchingUp: string;
     liftedDown: string;
@@ -29,6 +31,8 @@ const SOLDER_TEXT: Record<
     phaseDesolder: 'Nyahpateri Kaki Lama',
     phaseSolder: 'Pateri Kaki Komponen Baru',
     phaseReflow: 'Pateri Semula Kaki Komponen',
+    phaseTinPad: 'Taruh Timah Sedikit pada Pad',
+    phaseSolderJumper: 'Pateri Wayar Jumper ke Pad',
     pinLabel: (idx, total) => `Kaki ${idx + 1}/${total}`,
     touchingUp: 'Sentuh: Suhu Naik ↑',
     liftedDown: 'Angkat: Suhu Turun ↓',
@@ -44,6 +48,8 @@ const SOLDER_TEXT: Record<
     phaseDesolder: 'Lepas Timah Kaki Lama',
     phaseSolder: 'Solder Kaki Komponen Baru',
     phaseReflow: 'Solder Ulang Kaki Komponen',
+    phaseTinPad: 'Beri Timah Sedikit di Pad',
+    phaseSolderJumper: 'Solder Kawat Jumper ke Pad',
     pinLabel: (idx, total) => `Kaki ${idx + 1}/${total}`,
     touchingUp: 'Disentuh: Suhu Naik ↑',
     liftedDown: 'Diangkat: Suhu Turun ↓',
@@ -59,6 +65,8 @@ const SOLDER_TEXT: Record<
     phaseDesolder: 'Desolder Old Component Pins',
     phaseSolder: 'Solder New Component Pins',
     phaseReflow: 'Reflow Component Pins',
+    phaseTinPad: 'Pre-Tin Scraped Copper Pads',
+    phaseSolderJumper: 'Solder Jumper Wire to Pads',
     pinLabel: (idx, total) => `Pin ${idx + 1}/${total}`,
     touchingUp: 'Touching: Temp Rising ↑',
     liftedDown: 'Lifted: Cooling Down ↓',
@@ -85,7 +93,11 @@ export function SolderThermalWidget({
       ? t.phaseDesolder
       : state.phase === 'solder'
         ? t.phaseSolder
-        : t.phaseReflow;
+        : state.phase === 'tin_pad'
+          ? t.phaseTinPad
+          : state.phase === 'solder_jumper'
+            ? t.phaseSolderJumper
+            : t.phaseReflow;
 
   const tempClamped = Math.max(25, Math.min(440, state.activePinTempC));
   const needlePct = ((tempClamped - 25) / (440 - 25)) * 100;

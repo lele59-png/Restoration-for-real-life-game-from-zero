@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { DeviceId } from '../types/repair';
+import { DeviceId, PhoneFaultType } from '../types/repair';
 
 export interface PartProcessCoordinates {
   blackPin: THREE.Vector3;
@@ -411,12 +411,66 @@ const PART_COORD_MAP: Partial<Record<DeviceId, Record<string, PartCoordDef>>> = 
   },
 };
 
+const BROKEN_TRACE_COORD_MAP: Partial<Record<DeviceId, Record<string, PartCoordDef>>> = {
+  smartphone_android: {
+    sm_mainboard: {
+      blackPin: [0.17, 0.15, -0.94],
+      redPin: [0.26, 0.15, -0.84],
+      solderPins: [
+        [0.17, 0.15, -0.94],
+        [0.26, 0.15, -0.84],
+      ],
+      cleanPoints: [
+        [0.17, 0.15, -0.94],
+        [0.215, 0.15, -0.89],
+        [0.26, 0.15, -0.84],
+      ],
+      installTarget: [0.215, 0.15, -0.89],
+    },
+  },
+  smartphone_4g: {
+    s4g_mainboard: {
+      blackPin: [0.16, 0.166, -0.94],
+      redPin: [0.26, 0.166, -0.84],
+      solderPins: [
+        [0.16, 0.166, -0.94],
+        [0.26, 0.166, -0.84],
+      ],
+      cleanPoints: [
+        [0.16, 0.166, -0.94],
+        [0.21, 0.166, -0.89],
+        [0.26, 0.166, -0.84],
+      ],
+      installTarget: [0.21, 0.166, -0.89],
+    },
+  },
+  smartphone_ios: {
+    ios_mainboard: {
+      blackPin: [0.25, 0.182, -0.78],
+      redPin: [0.34, 0.182, -0.68],
+      solderPins: [
+        [0.25, 0.182, -0.78],
+        [0.34, 0.182, -0.68],
+      ],
+      cleanPoints: [
+        [0.25, 0.182, -0.78],
+        [0.295, 0.182, -0.73],
+        [0.34, 0.182, -0.68],
+      ],
+      installTarget: [0.295, 0.182, -0.73],
+    },
+  },
+};
+
 export function getPartProcessCoordinates(
   deviceId: DeviceId,
   partId: string,
   fallbackHit: THREE.Vector3,
+  phoneFault?: PhoneFaultType,
 ): PartProcessCoordinates {
-  const def = PART_COORD_MAP[deviceId]?.[partId];
+  const brokenDef =
+    phoneFault === 'broken_trace' ? BROKEN_TRACE_COORD_MAP[deviceId]?.[partId] : undefined;
+  const def = brokenDef ?? PART_COORD_MAP[deviceId]?.[partId];
   if (def) {
     return {
       blackPin: new THREE.Vector3(...def.blackPin),

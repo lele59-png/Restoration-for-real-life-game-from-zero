@@ -2,7 +2,9 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { getPhoneModelSpec } from '../data/phoneModels';
 import { getLocalizedDeviceCase } from '../i18n/deviceLocalization';
+import { createChamferedBlockGeo, createPillBarGeo, createRoundedSlabGeo } from './geoUtils';
 import { getGpuProbeInfo } from './gpuProbe';
+import { repairAudio } from './audio';
 import {
   CustomerOrder,
   CustomerSpeechBubble,
@@ -12,6 +14,7 @@ import {
 
 export type WorkshopInteractTarget =
   | { kind: 'workbench' }
+  | { kind: 'workbench_chair' }
   | { kind: 'supply_soldering' }
   | { kind: 'supply_cleaning' }
   | { kind: 'supply_components' }
@@ -273,6 +276,20 @@ export class WorkshopWalkthroughEngine {
   private supplyCleaningPos = new THREE.Vector3(4.25, 1.15, 0.78);
   private supplyComponentsPos = new THREE.Vector3(4.25, 1.15, 2.22);
   private workbenchBeacon!: THREE.Mesh;
+  private chairBeacon!: THREE.Mesh;
+  private benchChairGroup!: THREE.Group;
+  private benchChairPos = new THREE.Vector3(-2.45, 0, 0.78);
+  private sitAnim: {
+    active: boolean;
+    elapsed: number;
+    duration: number;
+    startPos: THREE.Vector3;
+    startYaw: number;
+    startPitch: number;
+    startChairZ: number;
+    startChairYaw: number;
+    onComplete: () => void;
+  } | null = null;
   private counterBeacon!: THREE.Mesh;
   private supplyBeacons: THREE.Mesh[] = [];
   private supplyCabinetDoors: Array<{
@@ -545,9 +562,15 @@ export class WorkshopWalkthroughEngine {
     const woodMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.75 }));
     const esdMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0x0c4a6e, roughness: 0.85 }));
 
-    const tableTop = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(2.4, 0.1, 1.25)), woodMat);
+    const tableTop = new THREE.Mesh(
+      this.trackGeo(createRoundedSlabGeo(2.4, 0.1, 1.25, 0.08, 0.015, 4)),
+      woodMat,
+    );
     tableTop.position.y = 0.85;
-    const matPad = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(1.75, 0.02, 0.92)), esdMat);
+    const matPad = new THREE.Mesh(
+      this.trackGeo(createRoundedSlabGeo(1.75, 0.02, 0.92, 0.04, 0.004, 4)),
+      esdMat,
+    );
     matPad.position.set(-0.1, 0.91, 0.04);
     [
       [-1.08, -0.52],
@@ -555,14 +578,17 @@ export class WorkshopWalkthroughEngine {
       [-1.08, 0.52],
       [1.08, 0.52],
     ].forEach(([lx, lz]) => {
-      const leg = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.09, 0.85, 0.09)), darkMetal);
+      const leg = new THREE.Mesh(
+        this.trackGeo(new THREE.CylinderGeometry(0.045, 0.042, 0.85, 10)),
+        darkMetal,
+      );
       leg.position.set(lx, 0.425, lz);
       benchGroup.add(leg);
     });
 
     // Workbench props: Diagnostic monitor, Solder station, Device under lamp
     const monScreen = new THREE.Mesh(
-      this.trackGeo(new THREE.BoxGeometry(0.75, 0.44, 0.04)),
+      this.trackGeo(createRoundedSlabGeo(0.75, 0.44, 0.04, 0.03, 0.008, 4)),
       this.trackMat(
         new THREE.MeshStandardMaterial({
           color: 0x0f172a,
@@ -576,19 +602,19 @@ export class WorkshopWalkthroughEngine {
     monStand.position.set(-0.55, 1.0, -0.4);
 
     const solderBox = new THREE.Mesh(
-      this.trackGeo(new THREE.BoxGeometry(0.28, 0.18, 0.24)),
+      this.trackGeo(createRoundedSlabGeo(0.28, 0.18, 0.24, 0.03, 0.01, 4)),
       this.trackMat(new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.4 })),
     );
     solderBox.position.set(0.82, 0.99, -0.25);
 
     const dmmProp = new THREE.Mesh(
-      this.trackGeo(new THREE.BoxGeometry(0.2, 0.06, 0.28)),
+      this.trackGeo(createRoundedSlabGeo(0.2, 0.06, 0.28, 0.025, 0.008, 4)),
       this.trackMat(new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.5 })),
     );
     dmmProp.position.set(0.45, 0.94, 0.18);
 
     const samplePhone = new THREE.Mesh(
-      this.trackGeo(new THREE.BoxGeometry(0.22, 0.03, 0.38)),
+      this.trackGeo(createRoundedSlabGeo(0.22, 0.03, 0.38, 0.03, 0.005, 4)),
       this.trackMat(new THREE.MeshStandardMaterial({ color: 0x10b981, emissive: 0x064e3b, emissiveIntensity: 0.4 })),
     );
     samplePhone.position.set(-0.08, 0.935, 0.06);
@@ -630,6 +656,154 @@ export class WorkshopWalkthroughEngine {
     this.scene.add(benchGroup);
     this.colliders.push({ minX: -3.75, maxX: -1.05, minZ: -1.05, maxZ: 0.45 });
 
+    // 2B. Ergonomic Technician Rolling Chair in front of Workbench
+    this.benchChairGroup = new THREE.Group();
+    this.benchChairGroup.position.copy(this.benchChairPos);
+    this.benchChairGroup.rotation.y = 0.14;
+
+    const chromeMat = this.trackMat(
+      new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.88, roughness: 0.22 }),
+    );
+    const cushionMat = this.trackMat(
+      new THREE.MeshStandardMaterial({ color: 0x161d29, metalness: 0.08, roughness: 0.72 }),
+    );
+    const cushionTrimMat = this.trackMat(
+      new THREE.MeshStandardMaterial({ color: 0xd97706, metalness: 0.25, roughness: 0.5 }),
+    );
+
+    // 5-star caster base + 5 dual-wheel casters flush on y = 0
+    const hub = new THREE.Mesh(
+      this.trackGeo(new THREE.CylinderGeometry(0.055, 0.065, 0.06, 12)),
+      chromeMat,
+    );
+    hub.position.y = 0.07;
+    this.benchChairGroup.add(hub);
+
+    for (let i = 0; i < 5; i++) {
+      const ang = (i / 5) * Math.PI * 2;
+      const spoke = new THREE.Mesh(
+        this.trackGeo(createPillBarGeo(0.28, 0.026, 4)),
+        chromeMat,
+      );
+      spoke.position.set(Math.cos(ang) * 0.14, 0.06, Math.sin(ang) * 0.14);
+      spoke.rotation.y = -ang;
+      this.benchChairGroup.add(spoke);
+
+      const wheel = new THREE.Mesh(
+        this.trackGeo(new THREE.CylinderGeometry(0.028, 0.028, 0.036, 10)),
+        darkMetal,
+      );
+      wheel.rotation.z = Math.PI / 2;
+      wheel.rotation.y = -ang + Math.PI / 2;
+      wheel.position.set(Math.cos(ang) * 0.27, 0.028, Math.sin(ang) * 0.27);
+      this.benchChairGroup.add(wheel);
+    }
+
+    // Pneumatic gas-lift cylinder + height lever
+    const liftCylinder = new THREE.Mesh(
+      this.trackGeo(new THREE.CylinderGeometry(0.032, 0.038, 0.36, 12)),
+      chromeMat,
+    );
+    liftCylinder.position.y = 0.25;
+    const seatBracket = new THREE.Mesh(
+      this.trackGeo(createRoundedSlabGeo(0.24, 0.04, 0.24, 0.03, 0.008, 3)),
+      darkMetal,
+    );
+    seatBracket.position.y = 0.43;
+    const heightLever = new THREE.Mesh(
+      this.trackGeo(createPillBarGeo(0.16, 0.012, 3)),
+      darkMetal,
+    );
+    heightLever.position.set(0.14, 0.42, 0.02);
+    this.benchChairGroup.add(liftCylinder, seatBracket, heightLever);
+
+    // Contoured seat cushion + subtle amber accent strip
+    const seatCushion = new THREE.Mesh(
+      this.trackGeo(createRoundedSlabGeo(0.5, 0.085, 0.48, 0.08, 0.018, 4)),
+      cushionMat,
+    );
+    seatCushion.position.y = 0.485;
+    const seatTrim = new THREE.Mesh(
+      this.trackGeo(createRoundedSlabGeo(0.51, 0.018, 0.49, 0.08, 0.005, 4)),
+      cushionTrimMat,
+    );
+    seatTrim.position.y = 0.455;
+    this.benchChairGroup.add(seatCushion, seatTrim);
+
+    // Left & Right ergonomic armrests
+    [-0.27, 0.27].forEach((ax) => {
+      const post = new THREE.Mesh(
+        this.trackGeo(createPillBarGeo(0.18, 0.02, 3)),
+        darkMetal,
+      );
+      post.rotation.z = Math.PI / 2;
+      post.position.set(ax, 0.56, 0.03);
+      const pad = new THREE.Mesh(
+        this.trackGeo(createRoundedSlabGeo(0.065, 0.03, 0.26, 0.02, 0.008, 3)),
+        cushionMat,
+      );
+      pad.position.set(ax, 0.65, 0.01);
+      this.benchChairGroup.add(post, pad);
+    });
+
+    // Curved spine + high-back ergonomic backrest (chair sits on +Z facing workbench -Z, so backrest is at +Z)
+    const spine = new THREE.Mesh(
+      this.trackGeo(createPillBarGeo(0.46, 0.028, 4)),
+      chromeMat,
+    );
+    spine.rotation.z = Math.PI / 2;
+    spine.rotation.x = 0.14;
+    spine.position.set(0, 0.67, 0.24);
+
+    const backrest = new THREE.Mesh(
+      this.trackGeo(createRoundedSlabGeo(0.44, 0.46, 0.07, 0.07, 0.015, 4)),
+      cushionMat,
+    );
+    backrest.position.set(0, 0.85, 0.225);
+    backrest.rotation.x = -0.1;
+
+    const lumbarPad = new THREE.Mesh(
+      this.trackGeo(createRoundedSlabGeo(0.32, 0.11, 0.035, 0.03, 0.008, 3)),
+      cushionTrimMat,
+    );
+    lumbarPad.position.set(0, 0.69, 0.188);
+    lumbarPad.rotation.x = -0.08;
+    this.benchChairGroup.add(spine, backrest, lumbarPad);
+
+    // Invisible interaction hit box for chair + subtle floor beacon
+    const chairHit = new THREE.Mesh(
+      this.trackGeo(new THREE.BoxGeometry(0.75, 1.15, 0.75)),
+      this.trackMat(new THREE.MeshBasicMaterial({ visible: false })),
+    );
+    chairHit.position.y = 0.58;
+    chairHit.userData.interactKind = 'workbench_chair';
+    this.interactMeshes.push(chairHit);
+
+    this.chairBeacon = new THREE.Mesh(
+      this.trackGeo(new THREE.RingGeometry(0.14, 0.2, 24)),
+      this.trackMat(
+        new THREE.MeshBasicMaterial({
+          color: 0x38bdf8,
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity: 0.78,
+        }),
+      ),
+    );
+    this.chairBeacon.rotation.x = -Math.PI / 2;
+    this.chairBeacon.position.set(0, 0.535, 0);
+
+    this.benchChairGroup.add(chairHit, this.chairBeacon);
+    this.benchChairGroup.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh && obj !== chairHit && obj !== this.chairBeacon) {
+        const allowChairShadow = this.renderer.shadowMap.enabled;
+        obj.castShadow = allowChairShadow;
+        obj.receiveShadow = allowChairShadow;
+      }
+    });
+    this.scene.add(this.benchChairGroup);
+    this.colliders.push({ minX: -2.84, maxX: -2.06, minZ: 0.48, maxZ: 1.06 });
+
     // Pegboard behind left wall next to workbench
     const pegboard = new THREE.Mesh(
       this.trackGeo(new THREE.BoxGeometry(0.08, 1.4, 2.6)),
@@ -642,25 +816,25 @@ export class WorkshopWalkthroughEngine {
     const counterGroup = new THREE.Group();
     counterGroup.position.set(1.9, 0, -1.55);
     const counterBody = new THREE.Mesh(
-      this.trackGeo(new THREE.BoxGeometry(2.1, 0.98, 0.82)),
+      this.trackGeo(createRoundedSlabGeo(2.1, 0.98, 0.82, 0.07, 0.015, 4)),
       this.trackMat(new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.65 })),
     );
     counterBody.position.y = 0.49;
     const counterTop = new THREE.Mesh(
-      this.trackGeo(new THREE.BoxGeometry(2.22, 0.07, 0.94)),
+      this.trackGeo(createRoundedSlabGeo(2.22, 0.07, 0.94, 0.08, 0.014, 4)),
       this.trackMat(new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.45 })),
     );
     counterTop.position.y = 1.01;
 
     // QR Code Standee on counter!
     const qrStandBase = new THREE.Mesh(
-      this.trackGeo(new THREE.BoxGeometry(0.24, 0.03, 0.16)),
+      this.trackGeo(createRoundedSlabGeo(0.24, 0.03, 0.16, 0.025, 0.005, 4)),
       darkMetal,
     );
     qrStandBase.position.set(-0.52, 1.06, -0.15);
     const qrTex = this.trackTex(createQrStandeeTexture());
     const qrCard = new THREE.Mesh(
-      this.trackGeo(new THREE.BoxGeometry(0.22, 0.28, 0.02)),
+      this.trackGeo(createChamferedBlockGeo(0.22, 0.28, 0.02, 0.004)),
       this.trackMat(new THREE.MeshStandardMaterial({ map: qrTex, roughness: 0.3 })),
     );
     qrCard.position.set(-0.52, 1.2, -0.15);
@@ -673,7 +847,7 @@ export class WorkshopWalkthroughEngine {
     );
     posStand.position.set(0.58, 1.11, -0.14);
     const posFrame = new THREE.Mesh(
-      this.trackGeo(new THREE.BoxGeometry(0.32, 0.22, 0.028)),
+      this.trackGeo(createChamferedBlockGeo(0.32, 0.22, 0.028, 0.006)),
       darkMetal,
     );
     posFrame.position.set(0.58, 1.24, -0.14);
@@ -849,7 +1023,7 @@ export class WorkshopWalkthroughEngine {
         // Upper shelf: thermal paste syringes & solder wick reels
         [-0.28, 0.05, 0.34].forEach((sz, idx) => {
           const box = new THREE.Mesh(
-            this.trackGeo(new THREE.BoxGeometry(0.22, 0.14, 0.22)),
+            this.trackGeo(createRoundedSlabGeo(0.22, 0.14, 0.22, 0.025, 0.008, 4)),
             this.trackMat(
               new THREE.MeshStandardMaterial({
                 color: idx === 0 ? 0xf59e0b : idx === 1 ? 0x0284c7 : 0xd97706,
@@ -862,7 +1036,7 @@ export class WorkshopWalkthroughEngine {
         });
         // Lower shelf storage crate
         const lowerCrate = new THREE.Mesh(
-          this.trackGeo(new THREE.BoxGeometry(0.5, 0.28, 0.92)),
+          this.trackGeo(createRoundedSlabGeo(0.5, 0.28, 0.92, 0.04, 0.012, 4)),
           this.trackMat(new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.65 })),
         );
         lowerCrate.position.set(0, 0.52, 0);
@@ -889,7 +1063,7 @@ export class WorkshopWalkthroughEngine {
         });
         // Lint-free wipe box on top shelf + ESD brush jar
         const wipeBox = new THREE.Mesh(
-          this.trackGeo(new THREE.BoxGeometry(0.32, 0.18, 0.42)),
+          this.trackGeo(createRoundedSlabGeo(0.32, 0.18, 0.42, 0.03, 0.01, 4)),
           whiteBottleMat,
         );
         wipeBox.position.set(0, 1.78, -0.2);
@@ -901,7 +1075,7 @@ export class WorkshopWalkthroughEngine {
         rack.add(wipeBox, brushCup);
 
         const lowerCrate = new THREE.Mesh(
-          this.trackGeo(new THREE.BoxGeometry(0.5, 0.28, 0.92)),
+          this.trackGeo(createRoundedSlabGeo(0.5, 0.28, 0.92, 0.04, 0.012, 4)),
           this.trackMat(new THREE.MeshStandardMaterial({ color: 0x115e59, roughness: 0.6 })),
         );
         lowerCrate.position.set(0, 0.52, 0);
@@ -912,7 +1086,7 @@ export class WorkshopWalkthroughEngine {
           [-0.36, 0.0, 0.36].forEach((bz, bIdx) => {
             const binColor = [0x0284c7, 0x2563eb, 0x059669, 0xd97706][(sIdx + bIdx) % 4];
             const bin = new THREE.Mesh(
-              this.trackGeo(new THREE.BoxGeometry(0.5, 0.22, 0.3)),
+              this.trackGeo(createRoundedSlabGeo(0.5, 0.22, 0.3, 0.03, 0.01, 4)),
               this.trackMat(new THREE.MeshStandardMaterial({ color: binColor, roughness: 0.52 })),
             );
             bin.position.set(-0.02, sy, bz);
@@ -1126,25 +1300,54 @@ export class WorkshopWalkthroughEngine {
       new THREE.MeshBasicMaterial({ color: 0xef4444 }),
     );
 
+    const wheelMat = this.trackMat(
+      new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.85, metalness: 0.12 }),
+    );
+    const wheelGeo = this.trackGeo(new THREE.CylinderGeometry(0.22, 0.22, 0.14, 14));
+    wheelGeo.rotateX(Math.PI / 2);
+
     for (let i = 0; i < 6; i++) {
       const car = new THREE.Group();
       const bodyColor = carColors[i % carColors.length];
       const carMat = this.trackMat(
         new THREE.MeshStandardMaterial({ color: bodyColor, metalness: 0.55, roughness: 0.32 }),
       );
-      const chassis = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(2.3, 0.58, 1.05)), carMat);
-      chassis.position.y = 0.42;
-      const cabin = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(1.25, 0.44, 0.92)), carMat);
-      cabin.position.set(-0.1, 0.88, 0);
+      const chassis = new THREE.Mesh(
+        this.trackGeo(createRoundedSlabGeo(2.3, 0.52, 1.05, 0.14, 0.04, 4)),
+        carMat,
+      );
+      chassis.position.y = 0.44;
+      const cabin = new THREE.Mesh(
+        this.trackGeo(createRoundedSlabGeo(1.25, 0.42, 0.9, 0.12, 0.04, 4)),
+        carMat,
+      );
+      cabin.position.set(-0.1, 0.86, 0);
+
+      for (const [wx, wz] of [
+        [-0.72, -0.52],
+        [0.72, -0.52],
+        [-0.72, 0.52],
+        [0.72, 0.52],
+      ]) {
+        const wheel = new THREE.Mesh(wheelGeo, wheelMat);
+        wheel.position.set(wx, 0.2, wz);
+        car.add(wheel);
+      }
 
       const dir = i % 2 === 0 ? 1 : -1;
-      const frontX = dir > 0 ? 1.16 : -1.16;
+      const frontX = dir > 0 ? 1.15 : -1.15;
       const backX = -frontX;
 
       [-0.36, 0.36].forEach((lz) => {
-        const hl = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.05, 0.14, 0.2)), headLightMat);
+        const hl = new THREE.Mesh(
+          this.trackGeo(createChamferedBlockGeo(0.05, 0.12, 0.18, 0.01)),
+          headLightMat,
+        );
         hl.position.set(frontX, 0.44, lz);
-        const tl = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.05, 0.14, 0.2)), tailLightMat);
+        const tl = new THREE.Mesh(
+          this.trackGeo(createChamferedBlockGeo(0.05, 0.12, 0.18, 0.01)),
+          tailLightMat,
+        );
         tl.position.set(backX, 0.46, lz);
         car.add(hl, tl);
       });
@@ -1176,49 +1379,68 @@ export class WorkshopWalkthroughEngine {
     const shoeMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.7 }));
     const boxMat = this.trackMat(new THREE.MeshStandardMaterial({ color: app.accentHex, roughness: 0.45 }));
 
-    const leftLeg = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.15, 0.72, 0.17)), pantsMat);
+    const legGeo = this.trackGeo(new THREE.CapsuleGeometry(0.075, 0.56, 6, 12));
+    const leftLeg = new THREE.Mesh(legGeo, pantsMat);
     leftLeg.position.set(-0.1, 0.36, 0);
-    const rightLeg = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.15, 0.72, 0.17)), pantsMat);
+    const rightLeg = new THREE.Mesh(legGeo, pantsMat);
     rightLeg.position.set(0.1, 0.36, 0);
 
-    const torso = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.42, 0.56, 0.24)), shirtMat);
+    const torso = new THREE.Mesh(
+      this.trackGeo(createRoundedSlabGeo(0.42, 0.56, 0.24, 0.075, 0.025, 4)),
+      shirtMat,
+    );
     torso.position.y = 1.02;
 
-    const head = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.27, 0.28, 0.26)), skinMat);
-    head.position.y = 1.47;
+    const head = new THREE.Mesh(this.trackGeo(new THREE.SphereGeometry(0.155, 16, 12)), skinMat);
+    head.scale.set(0.94, 1.04, 0.96);
+    head.position.y = 1.48;
 
-    const hair = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.28, 0.11, 0.27)), hairMat);
-    hair.position.set(0, 1.59, -0.01);
+    const hair = new THREE.Mesh(
+      this.trackGeo(new THREE.SphereGeometry(0.162, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.56)),
+      hairMat,
+    );
+    hair.position.set(0, 1.5, -0.015);
 
     const eyeMat = this.trackMat(new THREE.MeshBasicMaterial({ color: 0x0f172a }));
-    const leftEye = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.036, 0.036, 0.015)), eyeMat);
-    leftEye.position.set(-0.055, 1.485, 0.132);
-    const rightEye = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.036, 0.036, 0.015)), eyeMat);
-    rightEye.position.set(0.055, 1.485, 0.132);
+    const eyeGeo = this.trackGeo(new THREE.SphereGeometry(0.02, 8, 8));
+    const leftEye = new THREE.Mesh(eyeGeo, eyeMat);
+    leftEye.position.set(-0.052, 1.49, 0.135);
+    const rightEye = new THREE.Mesh(eyeGeo, eyeMat);
+    rightEye.position.set(0.052, 1.49, 0.135);
     const mouth = new THREE.Mesh(
-      this.trackGeo(new THREE.BoxGeometry(0.065, 0.016, 0.015)),
+      this.trackGeo(createPillBarGeo(0.06, 0.015, 0.015, 3)),
       this.trackMat(new THREE.MeshBasicMaterial({ color: 0x9a3412 })),
     );
-    mouth.position.set(0, 1.405, 0.132);
+    mouth.position.set(0, 1.41, 0.14);
 
-    const leftArm = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.12, 0.48, 0.13)), shirtMat);
-    leftArm.position.set(-0.29, 1.02, 0);
-    const rightArm = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.12, 0.48, 0.13)), shirtMat);
-    rightArm.position.set(0.29, 1.02, 0.08);
+    const armGeo = this.trackGeo(new THREE.CapsuleGeometry(0.06, 0.36, 6, 10));
+    const leftArm = new THREE.Mesh(armGeo, shirtMat);
+    leftArm.position.set(-0.28, 1.02, 0);
+    const rightArm = new THREE.Mesh(armGeo, shirtMat);
+    rightArm.position.set(0.28, 1.02, 0.08);
     rightArm.rotation.x = -0.35;
 
     // Small broken device parcel held in hand
-    const parcel = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.22, 0.08, 0.18)), boxMat);
+    const parcel = new THREE.Mesh(
+      this.trackGeo(createRoundedSlabGeo(0.22, 0.08, 0.18, 0.025, 0.008, 4)),
+      boxMat,
+    );
     parcel.position.set(0.22, 0.84, 0.24);
 
     if (app.hasCap) {
-      const capBrim = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.3, 0.04, 0.16)), boxMat);
-      capBrim.position.set(0, 1.59, 0.14);
+      const capBrim = new THREE.Mesh(
+        this.trackGeo(createRoundedSlabGeo(0.28, 0.036, 0.15, 0.04, 0.008, 4)),
+        boxMat,
+      );
+      capBrim.position.set(0, 1.57, 0.13);
       root.add(capBrim);
     }
     if (app.hasGlasses) {
-      const glassFrame = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.26, 0.06, 0.04)), shoeMat);
-      glassFrame.position.set(0, 1.49, 0.14);
+      const glassFrame = new THREE.Mesh(
+        this.trackGeo(createPillBarGeo(0.24, 0.045, 0.035, 3)),
+        shoeMat,
+      );
+      glassFrame.position.set(0, 1.495, 0.145);
       root.add(glassFrame);
     }
 
@@ -1367,6 +1589,37 @@ export class WorkshopWalkthroughEngine {
     this.callbacks.onPrimaryInteract?.(this.currentTarget);
   }
 
+  public startSitDownAnimation(onComplete: () => void): void {
+    if (this.sitAnim?.active) return;
+    this.isDragging = false;
+    this.lookPointerId = null;
+    this.keysPressed.clear();
+    this.virtualMove.set(0, 0);
+    repairAudio.unlock();
+    repairAudio.playChairSitDown();
+
+    this.sitAnim = {
+      active: true,
+      elapsed: 0,
+      duration: 0.94,
+      startPos: this.playerPos.clone(),
+      startYaw: this.yaw,
+      startPitch: this.pitch,
+      startChairZ: this.benchChairGroup.position.z,
+      startChairYaw: this.benchChairGroup.rotation.y,
+      onComplete,
+    };
+  }
+
+  public resetSitState(): void {
+    this.sitAnim = null;
+    if (this.benchChairGroup) {
+      this.benchChairGroup.position.copy(this.benchChairPos);
+      this.benchChairGroup.rotation.y = 0.14;
+    }
+    this.playerPos.y = 1.62;
+  }
+
   private syncCameraPose(): void {
     this.camera.position.set(
       this.playerPos.x,
@@ -1401,6 +1654,7 @@ export class WorkshopWalkthroughEngine {
   };
 
   private onPointerDown = (e: PointerEvent): void => {
+    if (this.sitAnim?.active) return;
     if (this.isDragging && this.lookPointerId !== null) return;
     this.isDragging = true;
     this.dragMoved = false;
@@ -1410,6 +1664,7 @@ export class WorkshopWalkthroughEngine {
   };
 
   private onPointerMove = (e: PointerEvent): void => {
+    if (this.sitAnim?.active) return;
     if (!this.isDragging || e.pointerId !== this.lookPointerId) return;
     const dx = e.clientX - this.lastPointerX;
     const dy = e.clientY - this.lastPointerY;
@@ -1427,7 +1682,7 @@ export class WorkshopWalkthroughEngine {
 
   private onPointerUp = (e: PointerEvent): void => {
     if (e.pointerId !== this.lookPointerId) return;
-    if (this.isDragging && !this.dragMoved && this.currentTarget) {
+    if (!this.sitAnim?.active && this.isDragging && !this.dragMoved && this.currentTarget) {
       this.callbacks.onPrimaryInteract?.(this.currentTarget);
     }
     this.isDragging = false;
@@ -1488,6 +1743,56 @@ export class WorkshopWalkthroughEngine {
   }
 
   private updatePlayerMovement(delta: number): void {
+    if (this.sitAnim?.active) {
+      const s = this.sitAnim;
+      s.elapsed += delta;
+      const p = Math.min(1, s.elapsed / s.duration);
+      const approachX = -2.45;
+      const approachZ = 1.12;
+      const sitX = -2.45;
+      const sitZ = 0.74;
+
+      if (p < 0.44) {
+        const t = p / 0.44;
+        const ease = 1 - Math.pow(1 - t, 3);
+        this.playerPos.x = THREE.MathUtils.lerp(s.startPos.x, approachX, ease);
+        this.playerPos.z = THREE.MathUtils.lerp(s.startPos.z, approachZ, ease);
+        this.playerPos.y = THREE.MathUtils.lerp(s.startPos.y, 1.56, ease);
+
+        // Shortest-angle yaw lerp toward workbench (-Z => yaw ~ 0.02)
+        let dYaw = ((0.02 - s.startYaw + Math.PI) % (Math.PI * 2)) - Math.PI;
+        if (dYaw < -Math.PI) dYaw += Math.PI * 2;
+        this.yaw = s.startYaw + dYaw * ease;
+        this.pitch = THREE.MathUtils.lerp(s.startPitch, -0.32, ease);
+
+        // Pull chair back slightly & straighten swivel ready to sit
+        this.benchChairGroup.position.z = THREE.MathUtils.lerp(s.startChairZ, 0.87, ease);
+        this.benchChairGroup.rotation.y = THREE.MathUtils.lerp(s.startChairYaw, 0.0, ease);
+      } else {
+        const t = (p - 0.44) / 0.56;
+        const ease = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+        const cushionDip = Math.sin(t * Math.PI) * 0.032;
+        this.playerPos.x = THREE.MathUtils.lerp(approachX, sitX, ease);
+        this.playerPos.z = THREE.MathUtils.lerp(approachZ, sitZ, ease);
+        this.playerPos.y = THREE.MathUtils.lerp(1.56, 1.16, ease) - cushionDip;
+        this.pitch = THREE.MathUtils.lerp(-0.32, -0.52, ease);
+
+        // Roll chair gently forward under the desk
+        this.benchChairGroup.position.z = THREE.MathUtils.lerp(0.87, 0.72, ease);
+        this.benchChairGroup.rotation.y = 0;
+      }
+
+      this.walkBob = 0;
+      this.syncCameraPose();
+
+      if (p >= 1) {
+        const done = s.onComplete;
+        this.sitAnim = null;
+        done();
+      }
+      return;
+    }
+
     let moveRight = this.virtualMove.x;
     let moveFwd = this.virtualMove.y;
 
@@ -1573,6 +1878,7 @@ export class WorkshopWalkthroughEngine {
     // 3. Beacon hover pulse & Supply cabinet doors smooth open/close
     const s = 1 + Math.sin(elapsed * 4.5) * 0.08;
     this.workbenchBeacon.scale.set(s, s, 1);
+    this.chairBeacon.scale.set(s, s, 1);
     this.counterBeacon.scale.set(s, s, 1);
     for (const sb of this.supplyBeacons) {
       sb.scale.set(s, s, 1);
@@ -1590,6 +1896,7 @@ export class WorkshopWalkthroughEngine {
   }
 
   private updateInteractTarget(now: number): void {
+    if (this.sitAnim?.active) return;
     if (now - this.lastInteractCheckTs < 90) return;
     this.lastInteractCheckTs = now;
 
@@ -1602,6 +1909,8 @@ export class WorkshopWalkthroughEngine {
       const ud = hits[0].object.userData;
       if (ud.interactKind === 'workbench') {
         next = { kind: 'workbench' };
+      } else if (ud.interactKind === 'workbench_chair') {
+        next = { kind: 'workbench_chair' };
       } else if (ud.interactKind === 'supply_soldering') {
         next = { kind: 'supply_soldering' };
       } else if (ud.interactKind === 'supply_cleaning') {
@@ -1620,6 +1929,10 @@ export class WorkshopWalkthroughEngine {
         this.playerPos.x - this.workbenchPos.x,
         this.playerPos.z - this.workbenchPos.z,
       );
+      const dChair = Math.hypot(
+        this.playerPos.x - this.benchChairPos.x,
+        this.playerPos.z - this.benchChairPos.z,
+      );
       const dCounter = Math.hypot(
         this.playerPos.x - this.counterPos.x,
         this.playerPos.z - this.counterPos.z,
@@ -1637,7 +1950,8 @@ export class WorkshopWalkthroughEngine {
         this.playerPos.z - this.supplyComponentsPos.z,
       );
 
-      if (dBench < 2.2) next = { kind: 'workbench' };
+      if (dChair < 1.35) next = { kind: 'workbench_chair' };
+      else if (dBench < 2.2) next = { kind: 'workbench' };
       else if (dCounter < 2.2) {
         const firstCust = Array.from(this.customers.values()).find((c) => !c.leaving);
         next = { kind: 'counter', customerId: firstCust?.id ?? null };
@@ -1809,6 +2123,7 @@ export class WorkshopWalkthroughEngine {
       bubbles.push({
         orderId: node.order.id,
         customerName: node.order.customerName,
+        appearance: node.order.appearance,
         deviceName,
         faultLabel,
         complaint: node.order.complaint,

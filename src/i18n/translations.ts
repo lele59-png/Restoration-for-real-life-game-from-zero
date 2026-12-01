@@ -782,6 +782,20 @@ export interface UiTextDictionary {
     processLiveBadge: string;
     toolsToggleShow: string;
     toolsToggleHide: string;
+    scrapePanel: {
+      title: string;
+      movingHint: string;
+      idleHint: string;
+    };
+    jumperWidget: {
+      title: string;
+      requiredTraceLabel: string;
+      selectGaugeLabel: string;
+      matchedBadge: string;
+      mismatchBadge: string;
+      focusBtn: string;
+      gaugeSpecs: Record<'0.01mm' | '0.02mm' | '0.10mm', string>;
+    };
   };
   appToasts: {
     journalSnapshotSummary: string;
@@ -827,6 +841,12 @@ export interface UiTextDictionary {
     trimmedSuccess: (partName: string, lengthMm: number) => string;
     trimTooShort: (lengthMm: number) => string;
     trimTooLong: (lengthMm: number) => string;
+    pullExcessTrace: (partName: string) => string;
+    scrapedPad: (partName: string) => string;
+    tinnedPad: (partName: string) => string;
+    jumperSoldered: (partName: string, gauge: string) => string;
+    epoxyApplied: (partName: string) => string;
+    jumperGaugeMismatch: (selectedGauge: string, requiredGauge: string) => string;
     powerTestBlocked: string;
     powerTestSuccess: string;
     hintSubtle: (stepNum: number, focus: string, tool: string, modeNote: string) => string;
@@ -897,6 +917,10 @@ export interface UiTextDictionary {
       processApplyGlueDetail: string;
       processPressCover: string;
       processPressCoverDetail: string;
+      processPullTrace: string;
+      processPullTraceDetail: string;
+      processApplyEpoxy: string;
+      processApplyEpoxyDetail: string;
     };
   };
 }
@@ -1165,6 +1189,24 @@ export const UI_TEXT: Record<AppLanguage, UiTextDictionary> = {
       processLiveBadge: 'PROSES BAIK PULIH 3D',
       toolsToggleShow: 'Alatan Servis: Papar',
       toolsToggleHide: 'Alatan Servis: Sembunyi',
+      scrapePanel: {
+        title: 'Kikis Lapisan Masking Pad',
+        movingHint: 'Mengikis lapisan pelindung hingga terdedah kuprum berkilat...',
+        idleHint: 'Sentuh & seret ulang-alik di atas dua pad yang terputus',
+      },
+      jumperWidget: {
+        title: 'Pilihan Wayar Jumper',
+        requiredTraceLabel: 'Saiz Litar Sasaran',
+        selectGaugeLabel: 'Pilih Diameter Kawat',
+        matchedBadge: 'SAIZ TEPAT — SEDIA PATERI',
+        mismatchBadge: 'SAIZ TIDAK PADAN',
+        focusBtn: 'Fokus Pad',
+        gaugeSpecs: {
+          '0.01mm': 'Data MIPI Halus',
+          '0.02mm': 'Isyarat & VBUS',
+          '0.10mm': 'Laluan Kuasa',
+        },
+      },
     },
     appToasts: {
       journalSnapshotSummary: 'Foto manual meja kerja dirakam oleh juruteknik.',
@@ -1220,6 +1262,12 @@ export const UI_TEXT: Record<AppLanguage, UiTextDictionary> = {
       trimmedSuccess: (p, mm) => `Semua kaki panjang ${p} dipotong kemas pada ${mm.toFixed(1)} mm di atas timah gunung!`,
       trimTooShort: (mm) => `Panjang ${mm.toFixed(1)} mm terlalu pendek — risiko meretakkan timah gunung! Laraskan ke 1.0–2.0 mm.`,
       trimTooLong: (mm) => `Panjang ${mm.toFixed(1)} mm masih terlalu panjang — risiko pintasan casing! Laraskan ke 1.0–2.0 mm.`,
+      pullExcessTrace: (p) => `Cebisan litar terputus yang terlebih pada ${p} dicabut kemas!`,
+      scrapedPad: (p) => `Lapisan masking pad ${p} dikikis hingga terdedah tembaga berkilat!`,
+      tinnedPad: (p) => `Pad terputus pada ${p} berjaya ditimah sedikit dengan kemas!`,
+      jumperSoldered: (p, gauge) => `Wayar jumper ${gauge} disambung kemas pada kedua-dua pad ${p}!`,
+      epoxyApplied: (p) => `Epoxy UV pelindung disapu rata di atas jumper ${p} untuk perlindungan kekal!`,
+      jumperGaugeMismatch: (sel, req) => `Saiz wayar ${sel} tidak padan dengan litar! Pilih saiz ${req} pada panel Wayar Jumper dahulu.`,
       powerTestBlocked: 'Selesaikan semua langkah pemasangan semula sebelum menekan Uji Nyala!',
       powerTestSuccess: 'Ujian kuasa berjaya! Peranti kembali normal sepenuhnya.',
       hintSubtle: (num, focus, tool, modeNote) =>
@@ -1291,6 +1339,10 @@ export const UI_TEXT: Record<AppLanguage, UiTextDictionary> = {
         processApplyGlueDetail: 'Menarik garisan gam halus tepat di atas bibir bingkai casis...',
         processPressCover: 'Menekan & Merapatkan Penutup Telefon',
         processPressCoverDetail: 'Menekap kesemua bucu & klip bingkai hingga rapat rata...',
+        processPullTrace: 'Mencabut Litar Terputus yang Terlebih',
+        processPullTraceDetail: 'Menarik keluar cebisan kuprum yang terkoyak secara berhati-hati...',
+        processApplyEpoxy: 'Menyapu Epoxy UV Pelindung Jumper',
+        processApplyEpoxyDetail: 'Menutup wayar jumper & pad terdedah dengan resin epoxy pelindung...',
       },
     },
   },
@@ -1558,6 +1610,24 @@ export const UI_TEXT: Record<AppLanguage, UiTextDictionary> = {
       processLiveBadge: 'PROSES PERBAIKAN 3D',
       toolsToggleShow: 'Alat Servis: Tampil',
       toolsToggleHide: 'Alat Servis: Sembunyi',
+      scrapePanel: {
+        title: 'Kikis Lapisan Masking Pad',
+        movingHint: 'Mengikis cat solder mask hingga tampak tembaga mengilap...',
+        idleHint: 'Sentuh & geser bolak-balik di atas kedua pad yang putus',
+      },
+      jumperWidget: {
+        title: 'Pilih Kawat Jumper',
+        requiredTraceLabel: 'Ukuran Jalur Target',
+        selectGaugeLabel: 'Pilih Diameter Kawat',
+        matchedBadge: 'UKURAN TEPAT — SIAP SOLDER',
+        mismatchBadge: 'UKURAN TIDAK SESUAI',
+        focusBtn: 'Fokus Pad',
+        gaugeSpecs: {
+          '0.01mm': 'Jalur Data MIPI',
+          '0.02mm': 'Jalur Sinyal VBUS',
+          '0.10mm': 'Jalur Daya Utama',
+        },
+      },
     },
     appToasts: {
       journalSnapshotSummary: 'Foto manual meja kerja direkam oleh teknisi.',
@@ -1613,6 +1683,12 @@ export const UI_TEXT: Record<AppLanguage, UiTextDictionary> = {
       trimmedSuccess: (p, mm) => `Semua kaki panjang ${p} dipotong rapi pada ${mm.toFixed(1)} mm di atas timah gunung!`,
       trimTooShort: (mm) => `Panjang potong ${mm.toFixed(1)} mm terlalu pendek — berisiko meretakkan timah gunung! Atur ke 1.0–2.0 mm.`,
       trimTooLong: (mm) => `Panjang potong ${mm.toFixed(1)} mm masih terlalu panjang — berisiko short ke casing! Atur ke 1.0–2.0 mm.`,
+      pullExcessTrace: (p) => `Sisa jalur putus yang berlebih pada ${p} berhasil dicabut rapi!`,
+      scrapedPad: (p) => `Lapisan masking pad ${p} dikikis hingga tampak tembaga murni!`,
+      tinnedPad: (p) => `Kedua pad terputus pada ${p} berhasil diberi timah tipis!`,
+      jumperSoldered: (p, gauge) => `Kawat jumper ${gauge} tersolder kuat di kedua pad ${p}!`,
+      epoxyApplied: (p) => `Epoxy UV pelindung dioleskan merata menutup jumper ${p}!`,
+      jumperGaugeMismatch: (sel, req) => `Ukuran kawat ${sel} tidak cocok dengan lebar jalur! Pilih ${req} di panel Kawat Jumper terlebih dahulu.`,
       powerTestBlocked: 'Selesaikan semua langkah pemasangan kembali sebelum menekan Uji Nyala!',
       powerTestSuccess: 'Uji nyala berhasil! Perangkat kembali beroperasi normal.',
       hintSubtle: (num, focus, tool, modeNote) =>
@@ -1684,6 +1760,10 @@ export const UI_TEXT: Record<AppLanguage, UiTextDictionary> = {
         processApplyGlueDetail: 'Mengalirkan jalur lem B-7000 tipis di atas bibir frame sasis...',
         processPressCover: 'Menekan & Merapatkan Penutup HP',
         processPressCoverDetail: 'Menekan sudut dan sisi casing hingga menempel rata & rapat...',
+        processPullTrace: 'Mencabut Sisa Jalur Putus Berlebih',
+        processPullTraceDetail: 'Menarik keluar serpihan foil tembaga yang terkelupas secara hati-hati...',
+        processApplyEpoxy: 'Mengoles Epoxy UV Pelindung Jumper',
+        processApplyEpoxyDetail: 'Menutup kawat jumper & pad terbuka dengan lapisan resin epoxy UV...',
       },
     },
   },
@@ -1951,6 +2031,24 @@ export const UI_TEXT: Record<AppLanguage, UiTextDictionary> = {
       processLiveBadge: '3D REPAIR PROCESS',
       toolsToggleShow: '3D Tools: On',
       toolsToggleHide: '3D Tools: Off',
+      scrapePanel: {
+        title: 'Scrape Pad Solder Mask',
+        movingHint: 'Scraping protective solder mask down to shiny bare copper...',
+        idleHint: 'Touch & drag back-and-forth across both broken trace pads',
+      },
+      jumperWidget: {
+        title: 'Jumper Wire Gauge',
+        requiredTraceLabel: 'Target Trace Spec',
+        selectGaugeLabel: 'Select Wire Diameter',
+        matchedBadge: 'EXACT GAUGE — READY TO SOLDER',
+        mismatchBadge: 'GAUGE MISMATCH',
+        focusBtn: 'Focus Pads',
+        gaugeSpecs: {
+          '0.01mm': 'Fine MIPI Data',
+          '0.02mm': 'Signal & VBUS',
+          '0.10mm': 'Main Power Rail',
+        },
+      },
     },
     appToasts: {
       journalSnapshotSummary: 'Manual workbench snapshot captured by technician.',
@@ -2006,6 +2104,12 @@ export const UI_TEXT: Record<AppLanguage, UiTextDictionary> = {
       trimmedSuccess: (p, mm) => `All protruding ${p} leads trimmed cleanly to ${mm.toFixed(1)} mm above the volcano fillets!`,
       trimTooShort: (mm) => `${mm.toFixed(1)} mm cut is too flush — risks cracking the solder volcano! Set to 1.0–2.0 mm.`,
       trimTooLong: (mm) => `${mm.toFixed(1)} mm lead is still too long — clearance hazard! Set to 1.0–2.0 mm.`,
+      pullExcessTrace: (p) => `Excess dangling trace foil on ${p} pulled away cleanly!`,
+      scrapedPad: (p) => `Solder mask scraped off ${p} pads — bright bare copper exposed!`,
+      tinnedPad: (p) => `Both exposed pads on ${p} pre-tinned with a light solder dome!`,
+      jumperSoldered: (p, gauge) => `${gauge} jumper wire soldered cleanly across ${p} pads!`,
+      epoxyApplied: (p) => `Protective UV epoxy cured smoothly over the ${p} jumper bridge!`,
+      jumperGaugeMismatch: (sel, req) => `Wire gauge ${sel} does not match this trace! Select ${req} in the Jumper Wire panel first.`,
       powerTestBlocked: 'Complete all reassembly steps before running Power Test!',
       powerTestSuccess: 'Power test passed! Device is fully restored.',
       hintSubtle: (num, focus, tool, modeNote) =>
@@ -2077,6 +2181,10 @@ export const UI_TEXT: Record<AppLanguage, UiTextDictionary> = {
         processApplyGlueDetail: 'Running a clean adhesive bead along the chassis lip before closing...',
         processPressCover: 'Seating & Pressing Cover Flush',
         processPressCoverDetail: 'Pressing corners & perimeter clips until sealed flush...',
+        processPullTrace: 'Pulling Excess Torn Trace',
+        processPullTraceDetail: 'Lifting loose torn copper strip cleanly off the PCB...',
+        processApplyEpoxy: 'Dispensing UV Protective Epoxy',
+        processApplyEpoxyDetail: 'Coating jumper wire & exposed copper pads with UV solder mask...',
       },
     },
   },

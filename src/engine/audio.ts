@@ -1,4 +1,5 @@
 import {
+  AppLanguage,
   DeviceId,
   MultimeterMode,
   MultimeterReading,
@@ -6,6 +7,23 @@ import {
   ThermalProbeState,
   ToolId,
 } from '../types/repair';
+
+const FEMALE_CUSTOMER_NAMES = new Set([
+  'Siti Nurhaliza',
+  'Mei Ling',
+  'Dewi Lestari',
+  'Nadia Sofea',
+  'Putri Amanda',
+  'Hannah Wong',
+]);
+
+const VOWEL_FORMANTS: Record<string, [number, number]> = {
+  a: [730, 1180],
+  e: [510, 1850],
+  i: [330, 2220],
+  o: [490, 910],
+  u: [350, 820],
+};
 
 interface SolderHumNodes {
   humOsc1: OscillatorNode;
@@ -56,6 +74,9 @@ class RepairAudioEngine {
   private hotAirAirflow = 60;
   private hotAirTempC = 350;
   private poweredFanDevice: DeviceId | null = null;
+  private voiceToken = 0;
+  private voiceTimers: number[] = [];
+  private activeVoiceEndCb: (() => void) | null = null;
 
   public setEnabled(enabled: boolean): void {
     this.enabled = enabled;
@@ -70,6 +91,7 @@ class RepairAudioEngine {
 
     if (!enabled) {
       this.stopAllLoops();
+      this.stopCustomerVoice();
     } else {
       if (this.activeTool === 'solder') {
         this.startSolderHum();
@@ -1762,6 +1784,316 @@ class RepairAudioEngine {
     filter.connect(nGain);
     nGain.connect(out);
     src.start(now);
+  }
+
+  public stopCustomerVoice(): void {
+    this.voiceToken++;
+    for (const tid of this.voiceTimers) {
+      window.clearTimeout(tid);
+    }
+    this.voiceTimers = [];
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // ignore synthesis errors
+      }
+    }
+    if (this.activeVoiceEndCb) {
+      const cb = this.activeVoiceEndCb;
+      this.activeVoiceEndCb = null;
+      cb();
+    }
+  }
+
+  public playCustomerVoice(
+    text: string,
+    customerName: string,
+    lang: AppLanguage,
+    callbacks?: { onStart?: () => void; onEnd?: () => void },
+  ): void {
+    this.stopCustomerVoice();
+    if (!this.enabled || !text.trim()) {
+      callbacks?.onEnd?.();
+      return;
+    }
+
+    const token = ++this.voiceToken;
+    this.activeVoiceEndCb = callbacks?.onEnd ?? null;
+
+    const isFemale = FEMALE_CUSTOMER_NAMES.has(customerName);
+    let hash = 0;
+    for (let i = 0; i < customerName.length; i++) {
+      hash = (hash * 31 + customerName.charCodeAt(i)) >>> 0;
+    }
+    const basePitchHz = (isFemale ? 212 : 128) + ((hash % 15) - 7) * 1.8;
+
+    const targetLocale = lang === 'ms' ? 'ms-MY' : lang === 'id' ? 'id-ID' : 'en-US';
+    const langPrefix = targetLocale.slice(0, 2).toLowerCase();
+
+    let canUseTts = false;
+    let matchedVoice: SpeechSynthesisVoice | undefined;
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        const voices = window.speechSynthesis.getVoices();
+        matchedVoice =
+          voices.find((v) => v.lang.toLowerCase() === targetLocale.toLowerCase()) ||
+          voices.find((v) => v.lang.toLowerCase().startsWith(langPrefix));
+        canUseTts = Boolean(matchedVoice);
+      } catch {
+        canUseTts = false;
+      }
+    }
+
+    if (canUseTts && matchedVoice) {
+      let started = false;
+      let fellBack = false;
+      const fallbackTimer = window.setTimeout(() => {
+        if (this.voiceToken !== token || started || fellBack) return;
+        fellBack = true;
+        try {
+          window.speechSynthesis.cancel();
+        } catch {
+          // ignore
+        }
+        this.playSynthCustomerSpeech(text, basePitchHz, token, callbacks);
+      }, 240);
+      this.voiceTimers.push(fallbackTimer);
+
+      try {
+        const utt = new SpeechSynthesisUtterance(text);
+        utt.lang = targetLocale;
+        utt.voice = matchedVoice;
+        utt.rate = 1.02;
+        utt.pitch = isFemale ? 1.12 : 0.94;
+        utt.onstart = () => {
+          if (this.voiceToken !== token || fellBack) return;
+          started = true;
+          callbacks?.onStart?.();
+        };
+        utt.onend = () => {
+          if (this.voiceToken !== token || fellBack) return;
+          this.activeVoiceEndCb = null;
+          callbacks?.onEnd?.();
+        };
+        utt.onerror = () => {
+          if (this.voiceToken !== token || fellBack) return;
+          fellBack = true;
+          this.playSynthCustomerSpeech(text, basePitchHz, token, callbacks);
+        };
+        window.speechSynthesis.speak(utt);
+        return;
+      } catch {
+        fellBack = true;
+      }
+    }
+
+    this.playSynthCustomerSpeech(text, basePitchHz, token, callbacks);
+  }
+
+  private playSynthCustomerSpeech(
+    text: string,
+    basePitchHz: number,
+    token: number,
+    callbacks?: { onStart?: () => void; onEnd?: () => void },
+  ): void {
+    const ctx = this.ensureContext();
+    if (!ctx) {
+      const doneTimer = window.setTimeout(() => {
+        if (this.voiceToken !== token) return;
+        this.activeVoiceEndCb = null;
+        callbacks?.onEnd?.();
+      }, 650);
+      this.voiceTimers.push(doneTimer);
+      callbacks?.onStart?.();
+      return;
+    }
+
+    const out = this.getOutputNode(ctx);
+    const words = text
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 12);
+
+    const syllables: Array<{ vowel: string; dur: number; pauseAfter: number; accent: number }> = [];
+    for (let wIdx = 0; wIdx < words.length && syllables.length < 14; wIdx++) {
+      const w = words[wIdx].toLowerCase().replace(/[^a-z]/g, '');
+      const vowelsFound = w.match(/[aeiou]/g) ?? ['a'];
+      const sylCount = Math.min(2, vowelsFound.length);
+      for (let s = 0; s < sylCount && syllables.length < 14; s++) {
+        const v = vowelsFound[s] ?? 'a';
+        const isLastWord = wIdx === words.length - 1;
+        syllables.push({
+          vowel: VOWEL_FORMANTS[v] ? v : 'a',
+          dur: 0.085 + (s === 0 ? 0.025 : 0),
+          pauseAfter: s === sylCount - 1 ? (isLastWord ? 0.04 : 0.045) : 0.012,
+          accent: wIdx === 0 && s === 0 ? 1.07 : isLastWord ? 0.91 : 0.98 + ((wIdx + s) % 3) * 0.03,
+        });
+      }
+    }
+    if (syllables.length === 0) {
+      syllables.push({ vowel: 'a', dur: 0.11, pauseAfter: 0.02, accent: 1 });
+    }
+
+    callbacks?.onStart?.();
+    let tCursor = ctx.currentTime + 0.025;
+    const isQuestion = text.includes('?');
+
+    syllables.forEach((syl, idx) => {
+      const progress = idx / Math.max(1, syllables.length - 1);
+      const contour = isQuestion
+        ? 0.96 + progress * 0.16
+        : 1.04 - progress * 0.14;
+      const pitch = basePitchHz * contour * syl.accent;
+      const [f1Hz, f2Hz] = VOWEL_FORMANTS[syl.vowel] ?? VOWEL_FORMANTS.a;
+
+      const glottal = ctx.createOscillator();
+      glottal.type = 'sawtooth';
+      glottal.frequency.setValueAtTime(pitch * 1.03, tCursor);
+      glottal.frequency.exponentialRampToValueAtTime(
+        Math.max(70, pitch * (idx === syllables.length - 1 ? 0.9 : 0.98)),
+        tCursor + syl.dur,
+      );
+
+      const sub = ctx.createOscillator();
+      sub.type = 'triangle';
+      sub.frequency.setValueAtTime(pitch, tCursor);
+
+      const f1 = ctx.createBiquadFilter();
+      f1.type = 'bandpass';
+      f1.frequency.setValueAtTime(f1Hz, tCursor);
+      f1.Q.setValueAtTime(5.2, tCursor);
+
+      const f2 = ctx.createBiquadFilter();
+      f2.type = 'bandpass';
+      f2.frequency.setValueAtTime(f2Hz, tCursor);
+      f2.Q.setValueAtTime(6.8, tCursor);
+
+      const vGain = ctx.createGain();
+      vGain.gain.setValueAtTime(0.0001, tCursor);
+      vGain.gain.linearRampToValueAtTime(0.075, tCursor + 0.016);
+      vGain.gain.setValueAtTime(0.068, tCursor + syl.dur * 0.65);
+      vGain.gain.exponentialRampToValueAtTime(0.0005, tCursor + syl.dur);
+
+      const f2Gain = ctx.createGain();
+      f2Gain.gain.setValueAtTime(0.55, tCursor);
+
+      glottal.connect(f1);
+      glottal.connect(f2);
+      sub.connect(f1);
+      f1.connect(vGain);
+      f2.connect(f2Gain);
+      f2Gain.connect(vGain);
+      vGain.connect(out);
+
+      glottal.start(tCursor);
+      sub.start(tCursor);
+      glottal.stop(tCursor + syl.dur + 0.015);
+      sub.stop(tCursor + syl.dur + 0.015);
+
+      // Soft consonant breath onset on alternating syllables
+      if (idx % 2 === 0 && this.getNoiseBuffer(ctx)) {
+        const cBuf = this.getNoiseBuffer(ctx)!;
+        const cSrc = ctx.createBufferSource();
+        cSrc.buffer = cBuf;
+        const cFilter = ctx.createBiquadFilter();
+        cFilter.type = 'bandpass';
+        cFilter.frequency.setValueAtTime(2400 + (idx % 3) * 550, tCursor);
+        cFilter.Q.setValueAtTime(2.0, tCursor);
+        const cGain = ctx.createGain();
+        cGain.gain.setValueAtTime(0.018, tCursor);
+        cGain.gain.exponentialRampToValueAtTime(0.0004, tCursor + 0.028);
+        cSrc.connect(cFilter);
+        cFilter.connect(cGain);
+        cGain.connect(out);
+        cSrc.start(tCursor);
+        cSrc.stop(tCursor + 0.03);
+      }
+
+      tCursor += syl.dur + syl.pauseAfter;
+    });
+
+    const totalMs = Math.max(250, Math.round((tCursor - ctx.currentTime) * 1000));
+    const endTimer = window.setTimeout(() => {
+      if (this.voiceToken !== token) return;
+      this.activeVoiceEndCb = null;
+      callbacks?.onEnd?.();
+    }, totalMs);
+    this.voiceTimers.push(endTimer);
+  }
+
+  public playChairSitDown(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const out = this.getOutputNode(ctx);
+
+    // Caster wheel micro-roll click + frame swivel
+    const click = ctx.createOscillator();
+    const clickGain = ctx.createGain();
+    click.type = 'triangle';
+    click.frequency.setValueAtTime(240, now);
+    click.frequency.exponentialRampToValueAtTime(95, now + 0.07);
+    clickGain.gain.setValueAtTime(0.055, now);
+    clickGain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+    click.connect(clickGain);
+    clickGain.connect(out);
+    click.start(now);
+    click.stop(now + 0.09);
+
+    // Soft cushioned sit-down thud + pneumatic gas cylinder settle
+    const thudTime = now + 0.36;
+    const thudOsc = ctx.createOscillator();
+    const thudGain = ctx.createGain();
+    thudOsc.type = 'sine';
+    thudOsc.frequency.setValueAtTime(118, thudTime);
+    thudOsc.frequency.exponentialRampToValueAtTime(48, thudTime + 0.18);
+    thudGain.gain.setValueAtTime(0.095, thudTime);
+    thudGain.gain.exponentialRampToValueAtTime(0.0008, thudTime + 0.22);
+    thudOsc.connect(thudGain);
+    thudGain.connect(out);
+    thudOsc.start(thudTime);
+    thudOsc.stop(thudTime + 0.24);
+
+    const nBuf = this.getNoiseBuffer(ctx);
+    if (nBuf) {
+      const airSrc = ctx.createBufferSource();
+      airSrc.buffer = nBuf;
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'bandpass';
+      lp.frequency.setValueAtTime(680, thudTime + 0.04);
+      lp.Q.setValueAtTime(1.2, thudTime + 0.04);
+      const airGain = ctx.createGain();
+      airGain.gain.setValueAtTime(0.032, thudTime + 0.04);
+      airGain.gain.exponentialRampToValueAtTime(0.0006, thudTime + 0.26);
+      airSrc.connect(lp);
+      lp.connect(airGain);
+      airGain.connect(out);
+      airSrc.start(thudTime + 0.04);
+      airSrc.stop(thudTime + 0.28);
+    }
+  }
+
+  public playAnalysisConfirm(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const out = this.getOutputNode(ctx);
+
+    [659.25, 987.77].forEach((hz, idx) => {
+      const t = now + idx * 0.075;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(hz, t);
+      gain.gain.setValueAtTime(0.068, t);
+      gain.gain.exponentialRampToValueAtTime(0.0007, t + 0.19);
+      osc.connect(gain);
+      gain.connect(out);
+      osc.start(t);
+      osc.stop(t + 0.21);
+    });
   }
 }
 
