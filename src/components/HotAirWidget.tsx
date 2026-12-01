@@ -1,4 +1,5 @@
-import { AlertTriangle, Wind, Wrench } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { AlertTriangle, GripHorizontal, RotateCcw, Wind, Wrench } from 'lucide-react';
 import {
   AppLanguage,
   HotAirSettings,
@@ -78,6 +79,22 @@ const HOT_AIR_TEXT: Record<
   },
 };
 
+const HOT_AIR_POS_STORAGE_KEY = 'rfz_hot_air_widget_pos_v1';
+
+function clampHotAirPos(
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+): { x: number; y: number } {
+  const maxX = Math.max(8, window.innerWidth - width - 8);
+  const maxY = Math.max(8, window.innerHeight - height - 8);
+  return {
+    x: Math.max(8, Math.min(maxX, x)),
+    y: Math.max(8, Math.min(maxY, y)),
+  };
+}
+
 export function HotAirWidget({
   settings,
   maintenance,
@@ -85,6 +102,44 @@ export function HotAirWidget({
   onChange,
   onOpenMaintenance,
 }: HotAirWidgetProps) {
+  const cardRef = useRef<HTMLDivElement | null>(null);
+  const dragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    origLeft: number;
+    origTop: number;
+    width: number;
+    height: number;
+  } | null>(null);
+
+  const [pos, setPos] = useState<{ x: number; y: number } | null>(() => {
+    try {
+      const raw = localStorage.getItem(HOT_AIR_POS_STORAGE_KEY);
+      if (!raw) return null;
+      const p = JSON.parse(raw) as { x?: unknown; y?: unknown };
+      if (typeof p.x === 'number' && typeof p.y === 'number') {
+        return clampHotAirPos(p.x, p.y, 260, 280);
+      }
+    } catch {
+      // ignore
+    }
+    return null;
+  });
+  const [dragging, setDragging] = useState(false);
+
+  useEffect(() => {
+    const onResize = () => {
+      setPos((prev) => {
+        if (!prev) return null;
+        const rect = cardRef.current?.getBoundingClientRect();
+        return clampHotAirPos(prev.x, prev.y, rect?.width ?? 260, rect?.height ?? 280);
+      });
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
   const t = HOT_AIR_TEXT[language] ?? HOT_AIR_TEXT.ms;
   const level = maintenance?.level ?? 100;
   const isBroken = maintenance?.condition === 'broken';
@@ -97,32 +152,127 @@ export function HotAirWidget({
         ? 'text-orange-300'
         : 'text-amber-300';
 
+  const persistPos = (next: { x: number; y: number } | null) => {
+    try {
+      if (next) {
+        localStorage.setItem(HOT_AIR_POS_STORAGE_KEY, JSON.stringify(next));
+      } else {
+        localStorage.removeItem(HOT_AIR_POS_STORAGE_KEY);
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleHeaderPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('button, input, a, select')) return;
+    if (!cardRef.current) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const rect = cardRef.current.getBoundingClientRect();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    dragRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      origLeft: rect.left,
+      origTop: rect.top,
+      width: rect.width,
+      height: rect.height,
+    };
+    setDragging(true);
+    setPos(clampHotAirPos(rect.left, rect.top, rect.width, rect.height));
+  };
+
+  const handleHeaderPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const d = dragRef.current;
+    if (!d || d.pointerId !== e.pointerId) return;
+    e.preventDefault();
+    setPos(
+      clampHotAirPos(
+        d.origLeft + (e.clientX - d.startX),
+        d.origTop + (e.clientY - d.startY),
+        d.width,
+        d.height,
+      ),
+    );
+  };
+
+  const handleHeaderPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    const d = dragRef.current;
+    if (!d || d.pointerId !== e.pointerId) return;
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+    dragRef.current = null;
+    setDragging(false);
+    setPos((cur) => {
+      persistPos(cur);
+      return cur;
+    });
+  };
+
+  const handleResetPos = () => {
+    setPos(null);
+    persistPos(null);
+  };
+
   return (
-    <div className="pointer-events-auto w-48 @[640px]:w-60 @[920px]:w-68 rounded-xl border border-orange-500/45 bg-[#111824]/95 p-2 text-slate-100 shadow-xl space-y-1.5">
-      {/* Header + Health */}
-      <div className="flex items-center justify-between gap-2">
+    <div
+      ref={cardRef}
+      style={
+        pos
+          ? { position: 'fixed', left: `${pos.x}px`, top: `${pos.y}px`, zIndex: 41, margin: 0 }
+          : undefined
+      }
+      className={`pointer-events-auto w-48 @[640px]:w-60 @[920px]:w-68 rounded-xl border bg-[#111824]/95 p-2 text-slate-100 shadow-xl space-y-1.5 ${
+        dragging ? 'border-orange-400 ring-2 ring-orange-400/35' : 'border-orange-500/45'
+      }`}
+    >
+      {/* Draggable Header + Health */}
+      <div
+        onPointerDown={handleHeaderPointerDown}
+        onPointerMove={handleHeaderPointerMove}
+        onPointerUp={handleHeaderPointerUp}
+        onPointerCancel={handleHeaderPointerUp}
+        onDoubleClick={handleResetPos}
+        className="flex items-center justify-between gap-2 cursor-grab active:cursor-grabbing select-none touch-none rounded-md -mx-1 -mt-1 px-1 py-0.5 hover:bg-slate-800/45 transition-colors"
+      >
         <div className="flex items-center gap-1.5 min-w-0">
+          <GripHorizontal className="h-3.5 w-3.5 text-orange-400/75 shrink-0" />
           <Wind className="h-3.5 w-3.5 text-orange-400 shrink-0" />
           <span className="font-display text-[10px] @[640px]:text-[11px] font-bold tracking-wide text-orange-300 truncate">
             {t.title}
           </span>
         </div>
-        {maintenance && (
-          <button
-            type="button"
-            onClick={onOpenMaintenance}
-            className={`flex items-center gap-1 rounded border px-1.5 py-0.5 font-mono-tabular text-[10px] font-bold transition-colors shrink-0 ${
-              isBroken
-                ? 'border-red-500/70 bg-red-500/20 text-red-200 hover:bg-red-500/30'
-                : isLow
-                  ? 'border-amber-500/60 bg-amber-500/20 text-amber-200 hover:bg-amber-500/30'
-                  : 'border-slate-700 bg-slate-800/90 text-emerald-300 hover:bg-slate-700'
-            }`}
-          >
-            <Wrench className="h-2.5 w-2.5" />
-            <span>{Math.round(level)}%</span>
-          </button>
-        )}
+        <div className="flex items-center gap-1 shrink-0">
+          {pos && (
+            <button
+              type="button"
+              onClick={handleResetPos}
+              className="rounded border border-slate-700 bg-slate-800/80 p-0.5 text-slate-300 hover:bg-slate-700 hover:text-white transition-colors"
+            >
+              <RotateCcw className="h-2.5 w-2.5" />
+            </button>
+          )}
+          {maintenance && (
+            <button
+              type="button"
+              onClick={onOpenMaintenance}
+              className={`flex items-center gap-1 rounded border px-1.5 py-0.5 font-mono-tabular text-[10px] font-bold transition-colors shrink-0 ${
+                isBroken
+                  ? 'border-red-500/70 bg-red-500/20 text-red-200 hover:bg-red-500/30'
+                  : isLow
+                    ? 'border-amber-500/60 bg-amber-500/20 text-amber-200 hover:bg-amber-500/30'
+                    : 'border-slate-700 bg-slate-800/90 text-emerald-300 hover:bg-slate-700'
+              }`}
+            >
+              <Wrench className="h-2.5 w-2.5" />
+              <span>{Math.round(level)}%</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Digital Dual LED Readout */}

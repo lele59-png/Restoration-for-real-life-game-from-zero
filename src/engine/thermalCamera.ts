@@ -175,8 +175,9 @@ const pickLang = (lang: AppLanguage, ms: string, id: string, en: string): string
 
 export function computeThermalSnapshot(ctx: ThermalSimulationContext): ComputedThermalSnapshot {
   const lang: AppLanguage = ctx.language ?? 'ms';
-  const ambientTempC = ctx.difficulty === 'hard' ? 27.2 : 25.4;
-  const hardBoost = ctx.difficulty === 'hard' ? 6.8 : 0;
+  const ambientTempC =
+    ctx.difficulty === 'expert' ? 28.0 : ctx.difficulty === 'hard' ? 27.2 : 25.4;
+  const hardBoost = ctx.difficulty === 'expert' ? 9.2 : ctx.difficulty === 'hard' ? 6.8 : 0;
   const partReadings = new Map<string, PartThermalInfo>();
   const hotspots: ThermalHotspot[] = [];
   const deviceCase = DEVICE_CASES[ctx.deviceId];

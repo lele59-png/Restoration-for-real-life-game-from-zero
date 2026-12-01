@@ -1282,9 +1282,10 @@ export class RepairSceneEngine {
       };
     }
 
-    // 2. Hard-mode safety prerequisites check
+    // 2. Hard/Expert-mode safety prerequisites check
+    const isStrictMode = this.difficulty === 'hard' || this.difficulty === 'expert';
     if (
-      this.difficulty === 'hard' &&
+      isStrictMode &&
       !this.isDeviceCoverRemoved() &&
       step.actionKind !== 'unscrew' &&
       step.actionKind !== 'remove_cover' &&
@@ -1309,7 +1310,7 @@ export class RepairSceneEngine {
     }
 
     if (
-      this.difficulty === 'hard' &&
+      isStrictMode &&
       !this.esdProtected &&
       step.actionKind !== 'unscrew' &&
       step.actionKind !== 'remove_cover' &&
@@ -1656,6 +1657,8 @@ export class RepairSceneEngine {
       this.assembly.powerLedMaterials.forEach((m) => {
         m.emissiveIntensity = 2.4;
       });
+      this.assembly.onPowerButtonPress?.();
+      this.assembly.onPowerDisplay?.();
       this.assembly.parts.forEach((p) => {
         p.onVisualRepair?.('powered');
       });
@@ -1678,6 +1681,24 @@ export class RepairSceneEngine {
     if (st.phase === 'passed') {
       this.confirmPowerTestCompletion();
     }
+  }
+
+  public triggerPhonePowerButtonVisual(): void {
+    this.assembly?.onPowerButtonPress?.();
+    repairAudio.unlock();
+    repairAudio.playCoverSnap(this.deviceId, 'connector');
+  }
+
+  public setPhoneScreenAwake(awake: boolean): void {
+    if (!this.assembly) return;
+    this.assembly.poweredDisplayMaterials.forEach((mat) => {
+      mat.emissive.setHex(awake ? 0xffffff : 0x000000);
+      mat.emissiveIntensity = awake ? 1.32 : 0;
+      mat.needsUpdate = true;
+    });
+    this.assembly.powerLedMaterials.forEach((m) => {
+      m.emissiveIntensity = awake ? 2.4 : 0.3;
+    });
   }
 
   public confirmPowerTestCompletion(): void {
@@ -1977,7 +1998,7 @@ export class RepairSceneEngine {
     if (!partSpec || !step) return false;
 
     if (
-      this.difficulty === 'hard' &&
+      (this.difficulty === 'hard' || this.difficulty === 'expert') &&
       !partSpec.isScrew &&
       !partSpec.isCover &&
       !this.isDeviceCoverRemoved() &&
@@ -2024,7 +2045,7 @@ export class RepairSceneEngine {
     }
 
     if (
-      this.difficulty === 'hard' &&
+      (this.difficulty === 'hard' || this.difficulty === 'expert') &&
       !this.esdProtected &&
       !partSpec.isScrew &&
       !partSpec.isCover &&
@@ -2553,6 +2574,17 @@ export class RepairSceneEngine {
       return;
     }
 
+    if (
+      this.poweredOn &&
+      hit.kind === 'part' &&
+      (hit.partId === 'sm_power_btn' ||
+        hit.partId === 's4g_power_btn' ||
+        hit.partId === 'ios_power_btn')
+    ) {
+      this.triggerPhonePowerButtonVisual();
+      return;
+    }
+
     this.handlePartInteraction(hit.partId, hit.point);
   };
 
@@ -2637,9 +2669,9 @@ export class RepairSceneEngine {
       return;
     }
 
-    // Strict Hard Mode: touching internal parts while casing cover is still closed
+    // Strict Hard/Expert Mode: touching internal parts while casing cover is still closed
     if (
-      this.difficulty === 'hard' &&
+      (this.difficulty === 'hard' || this.difficulty === 'expert') &&
       !partSpec.isScrew &&
       !partSpec.isCover &&
       !this.isDeviceCoverRemoved() &&
@@ -2651,9 +2683,9 @@ export class RepairSceneEngine {
       return;
     }
 
-    // Hard Mode: allow activating ESD wrist strap proactively with Safety K3 on casing/screws
+    // Hard/Expert Mode: allow activating ESD wrist strap proactively with Safety K3 on casing/screws
     if (
-      this.difficulty === 'hard' &&
+      (this.difficulty === 'hard' || this.difficulty === 'expert') &&
       this.currentTool === 'safety' &&
       !this.esdProtected &&
       step?.actionKind !== 'safety_esd' &&
@@ -2863,9 +2895,9 @@ export class RepairSceneEngine {
       return;
     }
 
-    // Hard Mode: touching exposed PCB/IC without ESD protection
+    // Hard/Expert Mode: touching exposed PCB/IC without ESD protection
     if (
-      this.difficulty === 'hard' &&
+      (this.difficulty === 'hard' || this.difficulty === 'expert') &&
       !this.esdProtected &&
       !partSpec.isScrew &&
       !partSpec.isCover &&
@@ -4449,13 +4481,13 @@ export class RepairSceneEngine {
       ) {
         this.assembly.root.rotation.z = this.displayFlipCurrent * Math.PI;
         const flipLift =
-          this.deviceId === 'monitor' ||
-          this.deviceId === 'laptop' ||
-          this.deviceId === 'amplifier'
-            ? 0.44
-            : this.deviceId === 'psu' || this.deviceId === 'inverter'
-              ? 0.36
-              : 0.27;
+          this.deviceId === 'monitor'
+            ? 0.56
+            : this.deviceId === 'laptop' || this.deviceId === 'amplifier'
+              ? 0.44
+              : this.deviceId === 'psu' || this.deviceId === 'inverter'
+                ? 0.36
+                : 0.27;
         this.assembly.root.position.y = this.displayFlipCurrent * flipLift;
       }
 
@@ -4509,7 +4541,7 @@ export class RepairSceneEngine {
           st.bootProgress = Math.min(1, st.bootProgress + delta * 0.55);
           this.assembly.poweredDisplayMaterials.forEach((mat) => {
             mat.emissive.setHex(0xffffff);
-            mat.emissiveIntensity = 0.22 + st.bootProgress * 0.92;
+            mat.emissiveIntensity = 0.45 + st.bootProgress * 0.95;
           });
           if (st.bootProgress >= 0.38) st.railChecked = true;
           if (st.bootProgress >= 0.72) st.functionChecked = true;

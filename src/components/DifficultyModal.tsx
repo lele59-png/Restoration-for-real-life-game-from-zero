@@ -1,16 +1,28 @@
-import { AlertTriangle, Check, Cpu, Flame, ShieldAlert, ShieldCheck, Shuffle, Wrench, X } from 'lucide-react';
+import {
+  AlertTriangle,
+  Check,
+  Cpu,
+  Crown,
+  Flame,
+  ShieldAlert,
+  ShieldCheck,
+  Shuffle,
+  Wrench,
+  X,
+} from 'lucide-react';
 import { getDifficultyProfiles, getUiText } from '../i18n/translations';
-import { AppLanguage, RepairDifficulty } from '../types/repair';
+import { AppLanguage, CareerProgress, RepairDifficulty } from '../types/repair';
 
 interface DifficultyModalProps {
   open: boolean;
   difficulty: RepairDifficulty;
+  career?: CareerProgress;
   inWorkbench: boolean;
   language?: AppLanguage;
   onClose: () => void;
 }
 
-const ORDER: RepairDifficulty[] = ['easy', 'normal', 'hard'];
+const ORDER: RepairDifficulty[] = ['easy', 'normal', 'hard', 'expert'];
 
 const DIFFICULTY_STYLES: Record<
   RepairDifficulty,
@@ -39,11 +51,18 @@ const DIFFICULTY_STYLES: Record<
     iconBg: 'bg-red-500/20 text-red-400',
     badgeCls: 'bg-red-500/20 text-red-300 border-red-500/40',
   },
+  expert: {
+    Icon: Crown,
+    activeBorder: 'border-fuchsia-500 bg-fuchsia-500/14',
+    iconBg: 'bg-fuchsia-500/20 text-fuchsia-300',
+    badgeCls: 'bg-fuchsia-500/20 text-fuchsia-200 border-fuchsia-500/45',
+  },
 };
 
 export function DifficultyModal({
   open,
   difficulty,
+  career,
   inWorkbench,
   language = 'ms',
   onClose,
@@ -53,6 +72,21 @@ export function DifficultyModal({
   const ui = getUiText(language);
   const dText = ui.difficultyModal;
   const profiles = getDifficultyProfiles(language);
+  const streak = career?.hardExpertStreak ?? 0;
+  const streakBonusActive = Boolean(career?.streakBonusActive);
+
+  const streakLabel =
+    language === 'en'
+      ? streakBonusActive
+        ? `Hard/Expert Streak: ${streak} in a row (+15% Balance Bonus Active!)`
+        : `Hard/Expert Zero-Mistake Streak: ${streak}/3 (+15% bonus at 3x)`
+      : language === 'id'
+        ? streakBonusActive
+          ? `Streak Hard/Expert: ${streak}x beruntun (Bonus Saldo +15% Aktif!)`
+          : `Streak Hard/Expert Tanpa Kesalahan: ${streak}/3 (Bonus +15% di 3x)`
+        : streakBonusActive
+          ? `Streak Sukar/Pakar: ${streak}x berturut-turut (Bonus Baki +15% Aktif!)`
+          : `Streak Sukar/Pakar Tanpa Kesilapan: ${streak}/3 (Bonus +15% pada 3x)`;
 
   return (
     <div
@@ -64,7 +98,7 @@ export function DifficultyModal({
       aria-modal="true"
       aria-labelledby="difficulty-title"
     >
-      <div className="w-full max-w-2xl rounded-xl border border-slate-700/80 bg-[#111824] text-slate-100 shadow-2xl overflow-hidden max-h-full flex flex-col">
+      <div className="w-full max-w-4xl rounded-xl border border-slate-700/80 bg-[#111824] text-slate-100 shadow-2xl overflow-hidden max-h-full flex flex-col">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-slate-800 px-4 py-2.5 @[640px]:px-5 @[640px]:py-3 shrink-0">
           <div className="min-w-0">
@@ -93,7 +127,25 @@ export function DifficultyModal({
 
         {/* Informational Difficulty Tier Cards (Current Roll Highlighted) */}
         <div className="modal-scroll flex-1 min-h-0 overflow-y-auto px-4 py-2.5 @[640px]:px-5 @[640px]:py-3.5 space-y-2.5">
-          <div className="grid grid-cols-1 @[500px]:grid-cols-3 gap-2 @[640px]:gap-3">
+          {career && (
+            <div
+              className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-[11px] @[640px]:text-xs font-semibold ${
+                streakBonusActive
+                  ? 'border-emerald-500/55 bg-emerald-500/15 text-emerald-200'
+                  : 'border-amber-500/35 bg-amber-500/10 text-amber-200'
+              }`}
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <Flame className={`h-4 w-4 shrink-0 ${streakBonusActive ? 'text-emerald-400' : 'text-amber-400'}`} />
+                <span className="truncate">{streakLabel}</span>
+              </div>
+              <span className="font-mono-tabular rounded border border-current/30 px-1.5 py-0.5 text-[10px] shrink-0">
+                {streakBonusActive ? '+15%' : `${Math.min(3, streak)}/3`}
+              </span>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 @[500px]:grid-cols-2 @[820px]:grid-cols-4 gap-2 @[640px]:gap-3">
             {ORDER.map((id) => {
               const profile = profiles[id];
               const style = DIFFICULTY_STYLES[id];

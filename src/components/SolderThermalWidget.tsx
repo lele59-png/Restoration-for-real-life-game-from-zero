@@ -1,4 +1,5 @@
-import { Flame, Thermometer, ZoomIn } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Flame, GripHorizontal, RotateCcw, Thermometer, ZoomIn } from 'lucide-react';
 import { AppLanguage, SolderThermalState } from '../types/repair';
 
 interface SolderThermalWidgetProps {
@@ -25,6 +26,8 @@ const SOLDER_TEXT: Record<
     statusOverheat: string;
     statusDone: string;
     macroZoomBtn: string;
+    dragTitle: string;
+    resetPosTitle: string;
   }
 > = {
   ms: {
@@ -43,6 +46,8 @@ const SOLDER_TEXT: Record<
     statusOverheat: 'Terlalu Panas! Angkat!',
     statusDone: 'Kaki Siap!',
     macroZoomBtn: 'Zum Kaki',
+    dragTitle: 'Seret untuk gerakkan widget suhu',
+    resetPosTitle: 'Kembalikan posisi asal',
   },
   id: {
     phaseDesolder: 'Lepas Timah Kaki Lama',
@@ -60,6 +65,8 @@ const SOLDER_TEXT: Record<
     statusOverheat: 'Overheat! Angkat Solder!',
     statusDone: 'Kaki Selesai!',
     macroZoomBtn: 'Zoom Kaki',
+    dragTitle: 'Seret untuk menggeser widget suhu',
+    resetPosTitle: 'Kembalikan ke posisi awal',
   },
   en: {
     phaseDesolder: 'Desolder Old Component Pins',
@@ -77,14 +84,65 @@ const SOLDER_TEXT: Record<
     statusOverheat: 'Overheat! Lift Iron!',
     statusDone: 'Pin Complete!',
     macroZoomBtn: 'Macro Zoom',
+    dragTitle: 'Drag to move temperature widget',
+    resetPosTitle: 'Snap back to dock',
   },
 };
+
+const POS_STORAGE_KEY = 'rfz_solder_widget_pos_v1';
+
+function clampPos(x: number, y: number, width: number, height: number): { x: number; y: number } {
+  const maxX = Math.max(8, window.innerWidth - width - 8);
+  const maxY = Math.max(8, window.innerHeight - height - 8);
+  return {
+    x: Math.max(8, Math.min(maxX, x)),
+    y: Math.max(8, Math.min(maxY, y)),
+  };
+}
 
 export function SolderThermalWidget({
   state,
   language = 'ms',
   onFocusPin,
 }: SolderThermalWidgetProps) {
+  const cardRef = useRef<HTMLDivElement | null>(null);
+  const dragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    origLeft: number;
+    origTop: number;
+    width: number;
+    height: number;
+  } | null>(null);
+
+  const [pos, setPos] = useState<{ x: number; y: number } | null>(() => {
+    try {
+      const raw = localStorage.getItem(POS_STORAGE_KEY);
+      if (!raw) return null;
+      const p = JSON.parse(raw) as { x?: unknown; y?: unknown };
+      if (typeof p.x === 'number' && typeof p.y === 'number') {
+        return clampPos(p.x, p.y, 288, 220);
+      }
+    } catch {
+      // ignore
+    }
+    return null;
+  });
+  const [dragging, setDragging] = useState(false);
+
+  useEffect(() => {
+    const onResize = () => {
+      setPos((prev) => {
+        if (!prev) return null;
+        const rect = cardRef.current?.getBoundingClientRect();
+        return clampPos(prev.x, prev.y, rect?.width ?? 288, rect?.height ?? 220);
+      });
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
   if (!state.active) return null;
   const t = SOLDER_TEXT[language] ?? SOLDER_TEXT.ms;
 
@@ -126,10 +184,95 @@ export function SolderThermalWidget({
 
   const activeProg = state.pinProgress[state.activePinIndex] ?? 0;
 
+  const persistPos = (next: { x: number; y: number } | null) => {
+    try {
+      if (next) {
+        localStorage.setItem(POS_STORAGE_KEY, JSON.stringify(next));
+      } else {
+        localStorage.removeItem(POS_STORAGE_KEY);
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleHeaderPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('button, input, a, select')) return;
+    if (!cardRef.current) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const rect = cardRef.current.getBoundingClientRect();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    dragRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      origLeft: rect.left,
+      origTop: rect.top,
+      width: rect.width,
+      height: rect.height,
+    };
+    setDragging(true);
+    setPos(clampPos(rect.left, rect.top, rect.width, rect.height));
+  };
+
+  const handleHeaderPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const d = dragRef.current;
+    if (!d || d.pointerId !== e.pointerId) return;
+    e.preventDefault();
+    const next = clampPos(
+      d.origLeft + (e.clientX - d.startX),
+      d.origTop + (e.clientY - d.startY),
+      d.width,
+      d.height,
+    );
+    setPos(next);
+  };
+
+  const handleHeaderPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    const d = dragRef.current;
+    if (!d || d.pointerId !== e.pointerId) return;
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+    dragRef.current = null;
+    setDragging(false);
+    setPos((cur) => {
+      persistPos(cur);
+      return cur;
+    });
+  };
+
+  const handleResetPos = () => {
+    setPos(null);
+    persistPos(null);
+  };
+
   return (
-    <div className="pointer-events-auto w-60 @[640px]:w-72 rounded-xl border border-amber-500/45 bg-[#0e1522]/96 p-3 text-slate-100 shadow-2xl space-y-2">
-      <div className="flex items-center justify-between gap-2">
+    <div
+      ref={cardRef}
+      style={
+        pos
+          ? { position: 'fixed', left: `${pos.x}px`, top: `${pos.y}px`, zIndex: 42, margin: 0 }
+          : undefined
+      }
+      className={`pointer-events-auto w-60 @[640px]:w-72 rounded-xl border bg-[#0e1522]/96 p-3 text-slate-100 shadow-2xl space-y-2 ${
+        dragging ? 'border-amber-400 ring-2 ring-amber-400/35' : 'border-amber-500/45'
+      }`}
+    >
+      {/* Draggable Header Handle */}
+      <div
+        onPointerDown={handleHeaderPointerDown}
+        onPointerMove={handleHeaderPointerMove}
+        onPointerUp={handleHeaderPointerUp}
+        onPointerCancel={handleHeaderPointerUp}
+        onDoubleClick={handleResetPos}
+        title={t.dragTitle}
+        className="flex items-center justify-between gap-1.5 cursor-grab active:cursor-grabbing select-none touch-none rounded-md -mx-1 -mt-1 px-1 py-0.5 hover:bg-slate-800/45 transition-colors"
+      >
         <div className="flex items-center gap-1.5 min-w-0">
+          <GripHorizontal className="h-3.5 w-3.5 text-amber-400/75 shrink-0" />
           <Flame className="h-4 w-4 text-amber-400 shrink-0" />
           <div className="min-w-0">
             <div className="text-[10px] font-bold uppercase tracking-wider text-amber-300 truncate">
@@ -140,7 +283,17 @@ export function SolderThermalWidget({
             </div>
           </div>
         </div>
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex items-center gap-1 shrink-0">
+          {pos && (
+            <button
+              type="button"
+              onClick={handleResetPos}
+              title={t.resetPosTitle}
+              className="rounded border border-slate-700 bg-slate-800/80 p-0.5 text-slate-300 hover:bg-slate-700 hover:text-white transition-colors"
+            >
+              <RotateCcw className="h-3 w-3" />
+            </button>
+          )}
           {onFocusPin && (
             <button
               type="button"

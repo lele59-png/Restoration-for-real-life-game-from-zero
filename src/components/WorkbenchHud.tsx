@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -22,13 +23,14 @@ import {
   ShieldAlert,
   ShieldCheck,
   ShoppingBag,
+  Smartphone,
   Thermometer,
   Wind,
   Wrench,
   X,
   Zap,
 } from 'lucide-react';
-import { getPhoneModelSpec } from '../data/phoneModels';
+import { getPhoneModelSpec, isSmartphoneDevice } from '../data/phoneModels';
 import {
   formatRupiah,
   getRequiredSparePartForStep,
@@ -48,6 +50,7 @@ import {
   ActionProgressState,
   CabinetPromptState,
   CameraPreset,
+  CareerProgress,
   CustomerOrder,
   DeviceCase,
   DevicePowerState,
@@ -83,6 +86,7 @@ import { HotAirWidget } from './HotAirWidget';
 import { JumperWireWidget } from './JumperWireWidget';
 import { LeadCutterWidget } from './LeadCutterWidget';
 import { MultimeterWidget } from './MultimeterWidget';
+import { PhonePowerSimWidget } from './PhonePowerSimWidget';
 import { PowerTestOverlay } from './PowerTestOverlay';
 import { SolderThermalWidget } from './SolderThermalWidget';
 import { ThermalCameraWidget } from './ThermalCameraWidget';
@@ -115,6 +119,7 @@ interface WorkbenchHudProps {
   failureReason: string | null;
   powerState: DevicePowerState;
   difficulty: RepairDifficulty;
+  career?: CareerProgress;
   activeHint: RepairHint | null;
   journalEntryCount: number;
   inventory: SparePartsInventoryState;
@@ -148,6 +153,8 @@ interface WorkbenchHudProps {
   onRunPowerTest: () => void;
   onAdvancePowerTest?: () => void;
   onConfirmPowerTest?: () => void;
+  onPhonePowerButtonPress?: () => void;
+  onPhoneScreenAwakeChange?: (awake: boolean) => void;
   onFocusSolderPin?: (pinIndex?: number) => void;
   onSelectJumperGauge?: (gauge: JumperGaugeId) => void;
   onFocusJumperPads?: () => void;
@@ -274,6 +281,7 @@ export function WorkbenchHud({
   failureReason,
   powerState,
   difficulty,
+  career,
   activeHint,
   journalEntryCount,
   inventory,
@@ -307,6 +315,8 @@ export function WorkbenchHud({
   onRunPowerTest,
   onAdvancePowerTest,
   onConfirmPowerTest,
+  onPhonePowerButtonPress,
+  onPhoneScreenAwakeChange,
   onFocusSolderPin,
   onSelectJumperGauge,
   onFocusJumperPads,
@@ -347,6 +357,28 @@ export function WorkbenchHud({
   const activeStep = deviceCase.steps[currentStepIndex] ?? null;
   const isCompleted = currentStepIndex >= totalSteps;
   const isReadyForPowerTest = activeStep?.actionKind === 'power_test';
+  const isPhoneDevice = isSmartphoneDevice(deviceCase.id);
+
+  const [phoneSimOpen, setPhoneSimOpen] = useState(false);
+  const [phoneSimDismissedForTest, setPhoneSimDismissedForTest] = useState(false);
+
+  useEffect(() => {
+    if (powerTestProgress?.active && isPhoneDevice) {
+      setPhoneSimDismissedForTest(false);
+    }
+  }, [powerTestProgress?.active, isPhoneDevice]);
+
+  useEffect(() => {
+    setPhoneSimOpen(false);
+    setPhoneSimDismissedForTest(false);
+  }, [deviceCase.id, phoneModelId]);
+
+  const showPhoneSimDuringTest = Boolean(
+    isPhoneDevice && powerTestProgress?.active && !phoneSimDismissedForTest,
+  );
+  const showPhoneSimStandalone = Boolean(
+    isPhoneDevice && !powerTestProgress?.active && phoneSimOpen,
+  );
 
   const rawInspected = hoveredPart ?? selectedPart;
   const inspectedPart = rawInspected ? (deviceCase.parts[rawInspected.id] ?? rawInspected) : null;
@@ -527,11 +559,13 @@ export function WorkbenchHud({
             <button
               onClick={onOpenDifficulty}
               className={`flex items-center gap-1 rounded-lg border px-1.5 @[960px]:px-2 py-1 text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 ${
-                difficulty === 'hard'
-                  ? 'border-red-500/50 bg-red-500/15 text-red-200 hover:bg-red-500/25'
-                  : difficulty === 'easy'
-                    ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
-                    : 'border-amber-500/45 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
+                difficulty === 'expert'
+                  ? 'border-fuchsia-500/55 bg-fuchsia-500/15 text-fuchsia-200 hover:bg-fuchsia-500/25'
+                  : difficulty === 'hard'
+                    ? 'border-red-500/50 bg-red-500/15 text-red-200 hover:bg-red-500/25'
+                    : difficulty === 'easy'
+                      ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
+                      : 'border-amber-500/45 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
               }`}
               title={diffProfiles[difficulty].name}
             >
@@ -539,6 +573,17 @@ export function WorkbenchHud({
               <span className="hidden @[1120px]:inline">
                 {diffProfiles[difficulty].name.split(' ')[0]}
               </span>
+              {career && (career.hardExpertStreak > 0 || career.streakBonusActive) && (
+                <span
+                  className={`rounded px-1 font-mono-tabular text-[9px] font-bold ${
+                    career.streakBonusActive
+                      ? 'bg-emerald-500/25 text-emerald-200'
+                      : 'bg-amber-500/25 text-amber-200'
+                  }`}
+                >
+                  {career.streakBonusActive ? '+15%' : `${career.hardExpertStreak}/3`}
+                </span>
+              )}
             </button>
             <button
               onClick={onOpenSettings}
@@ -600,7 +645,8 @@ export function WorkbenchHud({
                     · {localizedTools.find((t) => t.id === activeStep.requiredTool)?.shortName}
                     {activeStep.requiredMultimeterMode &&
                       ` (${hud.multimeterModes[activeStep.requiredMultimeterMode].short})`}
-                    {difficulty === 'hard' && activeStep.actionKind === 'measure_multimeter'
+                    {(difficulty === 'hard' || difficulty === 'expert') &&
+                    activeStep.actionKind === 'measure_multimeter'
                       ? ` · ${extra.multiCheckTag}`
                       : ''}
                   </span>
@@ -930,16 +976,43 @@ export function WorkbenchHud({
             />
           )}
           {powerTestProgress?.active ? (
-            <PowerTestOverlay
-              state={powerTestProgress}
-              deviceId={deviceCase.id}
-              phoneFault={phoneFault}
-              language={lang}
-              onAdvanceStep={() => onAdvancePowerTest?.()}
-              onConfirmPass={() => onConfirmPowerTest?.()}
-            />
+            <div className="flex items-end gap-2">
+              {showPhoneSimDuringTest && (
+                <PhonePowerSimWidget
+                  deviceId={deviceCase.id}
+                  phoneModelId={phoneModelId}
+                  language={lang}
+                  powerTestProgress={powerTestProgress}
+                  devicePoweredOn={isCompleted}
+                  onTriggerPowerOn={onAdvancePowerTest}
+                  onPowerButtonClick={onPhonePowerButtonPress}
+                  onScreenAwakeChange={onPhoneScreenAwakeChange}
+                  onClose={() => setPhoneSimDismissedForTest(true)}
+                />
+              )}
+              <PowerTestOverlay
+                state={powerTestProgress}
+                deviceId={deviceCase.id}
+                phoneFault={phoneFault}
+                language={lang}
+                onAdvanceStep={() => onAdvancePowerTest?.()}
+                onConfirmPass={() => onConfirmPowerTest?.()}
+              />
+            </div>
           ) : (
             <>
+              {showPhoneSimStandalone && (
+                <PhonePowerSimWidget
+                  deviceId={deviceCase.id}
+                  phoneModelId={phoneModelId}
+                  language={lang}
+                  powerTestProgress={null}
+                  devicePoweredOn={isCompleted}
+                  onPowerButtonClick={onPhonePowerButtonPress}
+                  onScreenAwakeChange={onPhoneScreenAwakeChange}
+                  onClose={() => setPhoneSimOpen(false)}
+                />
+              )}
               {currentTool === 'multimeter' && (
                 <MultimeterWidget
                   mode={multimeterMode}
@@ -1159,6 +1232,26 @@ export function WorkbenchHud({
                   </button>
                 ))}
 
+                {isPhoneDevice && (isCompleted || isReadyForPowerTest) && !powerTestProgress?.active && (
+                  <button
+                    onClick={() => setPhoneSimOpen((v) => !v)}
+                    className={`flex items-center gap-1 rounded-lg border px-2 @[640px]:px-2.5 py-0.5 @[640px]:py-1 text-[10px] @[640px]:text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                      phoneSimOpen
+                        ? 'border-sky-400 bg-sky-500/25 text-sky-200'
+                        : 'border-slate-700 bg-[#141c2b] text-slate-200 hover:bg-slate-800'
+                    }`}
+                  >
+                    <Smartphone className="h-3.5 w-3.5 text-sky-300 shrink-0" />
+                    <span>
+                      {lang === 'en'
+                        ? 'Phone Power Sim'
+                        : lang === 'id'
+                          ? 'Simulasi Tombol HP'
+                          : 'Simulasi Butang Telefon'}
+                    </span>
+                  </button>
+                )}
+
                 <button
                   onClick={onRunPowerTest}
                   className={`flex items-center gap-1 rounded-lg px-2.5 @[640px]:px-3 py-0.5 @[640px]:py-1 text-[11px] font-bold transition-colors whitespace-nowrap shrink-0 ${
@@ -1236,6 +1329,9 @@ export function WorkbenchHud({
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400 font-mono-tabular">
                   <span>
                     {hud.powerResultModal.baseService} {formatRupiah(lastPayout.basePay)}
+                    {lastPayout.streakBonus && lastPayout.streakBonus > 0
+                      ? ` · +15% Streak +${formatRupiah(lastPayout.streakBonus)}`
+                      : ''}
                     {lastPayout.safetyBonus > 0
                       ? ` · ${hud.powerResultModal.zeroMistakeBonus} +${formatRupiah(lastPayout.safetyBonus)}`
                       : ''}
@@ -1248,6 +1344,22 @@ export function WorkbenchHud({
             )}
 
             <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+              {isPhoneDevice && (
+                <button
+                  onClick={() => {
+                    onClosePowerTest();
+                    setPhoneSimOpen(true);
+                  }}
+                  className="flex items-center gap-1.5 rounded-lg border border-sky-500/45 bg-sky-500/15 px-3.5 py-2 text-xs font-semibold text-sky-200 hover:bg-sky-500/25"
+                >
+                  <Smartphone className="h-3.5 w-3.5" />
+                  {lang === 'en'
+                    ? 'Test Phone Power Button'
+                    : lang === 'id'
+                      ? 'Simulasi Tombol HP'
+                      : 'Simulasi Butang Telefon'}
+                </button>
+              )}
               <button
                 onClick={() => {
                   onClosePowerTest();

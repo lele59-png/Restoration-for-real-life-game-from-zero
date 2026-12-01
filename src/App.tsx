@@ -335,13 +335,22 @@ function loadSettings(): RepairSettings {
 function loadCareer(): CareerProgress {
   try {
     const raw = localStorage.getItem(CAREER_STORAGE_KEY);
-    if (!raw) return { completedDevices: {}, totalRepairs: 0 };
+    if (!raw) {
+      return {
+        completedDevices: {},
+        totalRepairs: 0,
+        hardExpertStreak: 0,
+        streakBonusActive: false,
+      };
+    }
     const p = JSON.parse(raw) as {
       completedDevices?: Record<
         string,
         { completedAt: string; bestTimeSec: number; safetyMistakes: number }
       >;
       totalRepairs?: number;
+      hardExpertStreak?: number;
+      streakBonusActive?: boolean;
     };
     const migratedCompleted: CareerProgress['completedDevices'] = {};
     if (p.completedDevices) {
@@ -352,12 +361,25 @@ function loadCareer(): CareerProgress {
         }
       }
     }
+    const streak =
+      typeof p.hardExpertStreak === 'number' && Number.isFinite(p.hardExpertStreak)
+        ? Math.max(0, Math.floor(p.hardExpertStreak))
+        : 0;
+    const bonusActive =
+      typeof p.streakBonusActive === 'boolean' ? p.streakBonusActive : streak >= 3;
     return {
       completedDevices: migratedCompleted,
       totalRepairs: typeof p.totalRepairs === 'number' ? p.totalRepairs : 0,
+      hardExpertStreak: streak,
+      streakBonusActive: bonusActive,
     };
   } catch {
-    return { completedDevices: {}, totalRepairs: 0 };
+    return {
+      completedDevices: {},
+      totalRepairs: 0,
+      hardExpertStreak: 0,
+      streakBonusActive: false,
+    };
   }
 }
 
@@ -443,6 +465,7 @@ export default function App() {
     order: CustomerOrder;
     basePay: number;
     safetyBonus: number;
+    streakBonus: number;
     totalEarned: number;
   } | null>(null);
   const [manualCatalogOpen, setManualCatalogOpen] = useState(false);
@@ -511,6 +534,7 @@ export default function App() {
   const lastTelemetryEmitRef = useRef<number>(0);
   const actionProgressRef = useRef<ActionProgressState | null>(actionProgress);
   const activeCustomerOrderRef = useRef<CustomerOrder | null>(activeCustomerOrder);
+  const careerRef = useRef<CareerProgress>(career);
   const pendingBenchTargetRef = useRef<{
     deviceId: DeviceId;
     difficulty: RepairDifficulty;
@@ -529,6 +553,7 @@ export default function App() {
   settingsOpenRef.current = settingsOpen;
   actionProgressRef.current = actionProgress;
   activeCustomerOrderRef.current = activeCustomerOrder;
+  careerRef.current = career;
 
   const handleTelemetry = useCallback((next: PerformanceTelemetry) => {
     const now = performance.now();
@@ -823,6 +848,20 @@ export default function App() {
         setRepairFailed(true);
         setFailureReason(reason);
         setActiveHint(null);
+        setCareer((prev) => {
+          if (prev.hardExpertStreak === 0 && !prev.streakBonusActive) return prev;
+          const next: CareerProgress = {
+            ...prev,
+            hardExpertStreak: 0,
+            streakBonusActive: false,
+          };
+          try {
+            localStorage.setItem(CAREER_STORAGE_KEY, JSON.stringify(next));
+          } catch {
+            // ignore
+          }
+          return next;
+        });
       },
       onPowerTestComplete: () => {
         setPowerTestOpen(true);
@@ -831,6 +870,8 @@ export default function App() {
         const elapsedSec = Math.max(1, Math.round((Date.now() - sessionStartRef.current) / 1000));
         const mistakes = engine.getSafetyMistakes();
         const completedDevice = activeDeviceRef.current;
+        const currentDiff = difficultyRef.current;
+        const bonusActiveForThisRepair = careerRef.current.streakBonusActive;
         const localizedCase = getLocalizedDeviceCase(
           completedDevice,
           lang,
@@ -839,20 +880,24 @@ export default function App() {
         );
         const payout = computeServicePayout(
           completedDevice,
-          difficultyRef.current,
+          currentDiff,
           mistakes,
           inventoryRef.current.balance,
+          bonusActiveForThisRepair,
         );
 
         const activeCust = activeCustomerOrderRef.current;
         if (activeCust) {
           const basePay = activeCust.quotedReward;
-          const totalEarned = basePay + payout.safetyBonus;
+          const streakBonus = bonusActiveForThisRepair ? Math.round(basePay * 0.15) : 0;
+          const totalEarned = basePay + streakBonus + payout.safetyBonus;
           setLastPayout({
             deviceId: completedDevice,
             basePay,
             difficultyMultiplier: payout.difficultyMultiplier,
             safetyBonus: payout.safetyBonus,
+            streakBonus,
+            streakBonusApplied: bonusActiveForThisRepair,
             totalEarned,
             newBalance: inventoryRef.current.balance + totalEarned,
           });
@@ -860,19 +905,24 @@ export default function App() {
             order: activeCust,
             basePay,
             safetyBonus: payout.safetyBonus,
+            streakBonus,
             totalEarned,
           });
         } else {
           setLastPayout(payout);
           updateInventory((prev) => {
+            const streakTag =
+              payout.streakBonus && payout.streakBonus > 0
+                ? ` · +15% Streak +${formatRupiah(payout.streakBonus)}`
+                : '';
             const tx: SparePartTransaction = {
               id: `tx_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
               kind: 'reward',
               title: misc.txServiceTitle(localizedCase.name),
-              detail: misc.txServiceDetail(
+              detail: `${misc.txServiceDetail(
                 formatRupiah(payout.basePay),
                 payout.safetyBonus > 0 ? formatRupiah(payout.safetyBonus) : null,
-              ),
+              )}${streakTag}`,
               amountDelta: payout.totalEarned,
               timestamp: new Date().toISOString(),
             };
@@ -884,10 +934,29 @@ export default function App() {
           });
         }
 
+        const qualifiesForStreak =
+          (currentDiff === 'hard' || currentDiff === 'expert') && mistakes === 0;
+        const prevCareer = careerRef.current;
+        const nextStreak = qualifiesForStreak ? prevCareer.hardExpertStreak + 1 : 0;
+        const nextBonusActive = nextStreak >= 3;
+
+        if (nextBonusActive && !prevCareer.streakBonusActive) {
+          const unlockMsg =
+            lang === 'en'
+              ? '3x Hard/Expert Zero-Mistake Streak! +15% balance bonus unlocked for next repairs!'
+              : lang === 'id'
+                ? 'Streak 3x Hard/Expert Tanpa Kesalahan K3! Bonus saldo +15% aktif untuk servis berikutnya!'
+                : 'Streak 3x Sukar/Pakar Tanpa Kesilapan K3! Bonus baki +15% aktif untuk pembaikan seterusnya!';
+          showToast('success', unlockMsg);
+        }
+
         setCareer((prev) => {
           const prevRecord = prev.completedDevices[completedDevice];
+          const computedStreak = qualifiesForStreak ? prev.hardExpertStreak + 1 : 0;
           const next: CareerProgress = {
             totalRepairs: prev.totalRepairs + 1,
+            hardExpertStreak: computedStreak,
+            streakBonusActive: computedStreak >= 3,
             completedDevices: {
               ...prev.completedDevices,
               [completedDevice]: {
@@ -1293,7 +1362,7 @@ export default function App() {
       if (!pendingCustomerPayout) return;
       const lang = settingsRef.current.language;
       const misc = APP_MISC_TEXT[lang] ?? APP_MISC_TEXT.ms;
-      const { order, basePay, safetyBonus, totalEarned } = pendingCustomerPayout;
+      const { order, basePay, safetyBonus, streakBonus, totalEarned } = pendingCustomerPayout;
       const localizedCase = getLocalizedDeviceCase(order.deviceId, lang);
 
       if (method === 'cash') {
@@ -1303,6 +1372,8 @@ export default function App() {
       }
 
       const methodTag = method === 'cash' ? 'Cash' : 'Online QR';
+      const streakTag =
+        streakBonus > 0 ? ` · +15% Streak +${formatRupiah(streakBonus)}` : '';
       updateInventory((prev) => {
         const tx: SparePartTransaction = {
           id: `tx_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -1311,7 +1382,7 @@ export default function App() {
           detail: `${methodTag} · ${misc.txServiceDetail(
             formatRupiah(basePay),
             safetyBonus > 0 ? formatRupiah(safetyBonus) : null,
-          )}`,
+          )}${streakTag}`,
           amountDelta: totalEarned,
           timestamp: new Date().toISOString(),
         };
@@ -2078,6 +2149,7 @@ export default function App() {
           failureReason={failureReason}
           powerState={powerState}
           difficulty={difficulty}
+          career={career}
           activeHint={activeHint}
           journalEntryCount={activeJournalSession?.entries.length ?? 0}
           inventory={inventory}
@@ -2118,6 +2190,8 @@ export default function App() {
           onRunPowerTest={handleRunPowerTest}
           onAdvancePowerTest={() => engineRef.current?.advancePowerTestStep()}
           onConfirmPowerTest={() => engineRef.current?.confirmPowerTestCompletion()}
+          onPhonePowerButtonPress={() => engineRef.current?.triggerPhonePowerButtonVisual()}
+          onPhoneScreenAwakeChange={(awake) => engineRef.current?.setPhoneScreenAwake(awake)}
           onFocusSolderPin={(pinIdx) => engineRef.current?.focusSolderPins(pinIdx)}
           onSelectJumperGauge={(gauge) => engineRef.current?.setJumperGauge(gauge)}
           onFocusJumperPads={() => engineRef.current?.focusJumperPads()}
@@ -2165,15 +2239,17 @@ export default function App() {
         order={pendingCustomerPayout?.order ?? null}
         basePay={pendingCustomerPayout?.basePay ?? 0}
         safetyBonus={pendingCustomerPayout?.safetyBonus ?? 0}
+        streakBonus={pendingCustomerPayout?.streakBonus ?? 0}
         totalEarned={pendingCustomerPayout?.totalEarned ?? 0}
         language={lang}
         onCompletePayment={handleCompleteCustomerPayment}
       />
 
-      {/* Random Difficulty Info Modal (Easy / Normal / Hard) */}
+      {/* Random Difficulty Info Modal (Easy / Normal / Hard / Expert) */}
       <DifficultyModal
         open={difficultyOpen}
         difficulty={difficulty}
+        career={career}
         inWorkbench={inWorkbench}
         language={lang}
         onClose={() => setDifficultyOpen(false)}

@@ -10,6 +10,8 @@ import {
   createBrushedRoughnessMap,
   createCapacitorTopTexture,
   createMonitorDiffuserTexture,
+  createMonitorOffScreenTexture,
+  createMonitorPoweredScreenTexture,
   createPcbRoughnessMap,
   createPcbTexture,
   createPhoneBackCoverTexture,
@@ -41,6 +43,8 @@ export interface BuiltDeviceAssembly {
   powerLedMaterials: THREE.MeshStandardMaterial[];
   poweredDisplayMaterials: THREE.MeshStandardMaterial[];
   isBackDisplayPhone?: boolean;
+  onPowerDisplay?: () => void;
+  onPowerButtonPress?: () => void;
   setGlueProgress?: (progress01: number, opacity?: number) => void;
   setTestCableState?: (connected: boolean, progress01: number) => void;
   setBrokenTraceState?: (opts: {
@@ -68,6 +72,8 @@ export function buildDeviceModel(
   const powerLedMaterials: THREE.MeshStandardMaterial[] = [];
   const poweredDisplayMaterials: THREE.MeshStandardMaterial[] = [];
   let isBackDisplayPhone = false;
+  let onPowerDisplay: (() => void) | undefined;
+  let onPowerButtonPress: (() => void) | undefined;
   let setGlueProgress: ((progress01: number, opacity?: number) => void) | undefined;
   let setTestCableState: ((connected: boolean, progress01: number) => void) | undefined;
   let setBrokenTraceState:
@@ -561,10 +567,10 @@ export function buildDeviceModel(
       }),
     );
     const frameBase = new THREE.Mesh(
-      trackGeo(createRoundedSlabGeo(1.76, 0.115, 3.3, 0.19, 0.016, curveSeg)),
+      trackGeo(createRoundedSlabGeo(1.76, 0.102, 3.3, 0.19, 0.015, curveSeg)),
       frameMat,
     );
-    frameBase.position.y = 0.058;
+    frameBase.position.y = 0.064;
     frameGroup.add(frameBase);
 
     // Front Display peeking underneath chassis rim (registered as sm_lcd interactive module)
@@ -582,7 +588,7 @@ export function buildDeviceModel(
         clearcoat: 1.0,
       }),
     );
-    const lcdScreenGeo = trackGeo(new THREE.PlaneGeometry(1.52, 3.04));
+    const lcdScreenGeo = trackGeo(new THREE.PlaneGeometry(1.58, 3.12));
     lcdScreenGeo.rotateX(Math.PI / 2);
     lcdScreenGeo.rotateY(Math.PI);
     const lcdPlaneMat = trackMat(
@@ -600,9 +606,9 @@ export function buildDeviceModel(
       trackGeo(createRoundedSlabGeo(1.66, 0.012, 3.18, 0.16, 0.002, curveSeg)),
       lcdMat,
     );
-    amoledUnder.position.y = 0.012;
+    amoledUnder.position.y = 0.007;
     const lcdScreenFace = new THREE.Mesh(lcdScreenGeo, lcdPlaneMat);
-    lcdScreenFace.position.y = 0.005;
+    lcdScreenFace.position.y = -0.001;
     // Internal display FPC ribbon curling up onto chassis rim so player can inspect/clean/solder it
     const lcdFlex = new THREE.Mesh(
       trackGeo(new THREE.BoxGeometry(0.18, 0.014, 0.34)),
@@ -632,7 +638,7 @@ export function buildDeviceModel(
         lcdPlaneMat.map = amoledPoweredTex;
         lcdPlaneMat.emissiveMap = amoledPoweredTex;
         lcdPlaneMat.emissive.setHex(0xffffff);
-        lcdPlaneMat.emissiveIntensity = 0.85;
+        lcdPlaneMat.emissiveIntensity = 1.25;
         lcdPlaneMat.needsUpdate = true;
       }
     });
@@ -731,6 +737,12 @@ export function buildDeviceModel(
         pwrOuterBtnMat.roughness = 0.32;
       }
     });
+    onPowerButtonPress = () => {
+      pwrOuterBtn.position.x = 0.865;
+      window.setTimeout(() => {
+        pwrOuterBtn.position.x = 0.89;
+      }, 170);
+    };
     const simTray = new THREE.Mesh(
       trackGeo(new THREE.BoxGeometry(0.028, 0.036, 0.34)),
       trackMat(matDarkMetal.clone()),
@@ -1242,10 +1254,10 @@ export function buildDeviceModel(
       }),
     );
     const frameBase = new THREE.Mesh(
-      trackGeo(createRoundedSlabGeo(1.76, 0.136, 3.36, 0.18, 0.015, curveSeg)),
+      trackGeo(createRoundedSlabGeo(1.76, 0.118, 3.36, 0.18, 0.014, curveSeg)),
       slatePlasticMat,
     );
-    frameBase.position.y = 0.064;
+    frameBase.position.y = 0.073;
     frameGroup.add(frameBase);
 
     // Front IPS LCD Display (registered as s4g_lcd interactive module)
@@ -1263,7 +1275,7 @@ export function buildDeviceModel(
         clearcoat: 0.9,
       }),
     );
-    const lcd4gScreenGeo = trackGeo(new THREE.PlaneGeometry(1.52, 3.06));
+    const lcd4gScreenGeo = trackGeo(new THREE.PlaneGeometry(1.58, 3.12));
     lcd4gScreenGeo.rotateX(Math.PI / 2);
     lcd4gScreenGeo.rotateY(Math.PI);
     const lcd4gPlaneMat = trackMat(
@@ -1281,9 +1293,9 @@ export function buildDeviceModel(
       trackGeo(createRoundedSlabGeo(1.66, 0.012, 3.22, 0.14, 0.002, curveSeg)),
       lcd4gMat,
     );
-    lcdUnder.position.y = 0.012;
+    lcdUnder.position.y = 0.008;
     const lcd4gScreenFace = new THREE.Mesh(lcd4gScreenGeo, lcd4gPlaneMat);
-    lcd4gScreenFace.position.y = 0.005;
+    lcd4gScreenFace.position.y = -0.001;
     const lcd4gFlex = new THREE.Mesh(
       trackGeo(new THREE.BoxGeometry(0.18, 0.014, 0.34)),
       trackMat(new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.36, metalness: 0.3 })),
@@ -1312,7 +1324,7 @@ export function buildDeviceModel(
         lcd4gPlaneMat.map = lcd4gPoweredTex;
         lcd4gPlaneMat.emissiveMap = lcd4gPoweredTex;
         lcd4gPlaneMat.emissive.setHex(0xffffff);
-        lcd4gPlaneMat.emissiveIntensity = 0.85;
+        lcd4gPlaneMat.emissiveIntensity = 1.25;
         lcd4gPlaneMat.needsUpdate = true;
       }
     });
@@ -1369,6 +1381,12 @@ export function buildDeviceModel(
         pwr4gOxide.visible = false;
       }
     });
+    onPowerButtonPress = () => {
+      pwr4gOuter.position.x = 0.865;
+      window.setTimeout(() => {
+        pwr4gOuter.position.x = 0.89;
+      }, 170);
+    };
     const hybridSimTray = new THREE.Mesh(
       trackGeo(new THREE.BoxGeometry(0.03, 0.038, 0.46)),
       trackMat(matDarkMetal.clone()),
@@ -1851,6 +1869,12 @@ export function buildDeviceModel(
         iosPwrOxide.visible = false;
       }
     });
+    onPowerButtonPress = () => {
+      sideBtn.position.x = 0.845;
+      window.setTimeout(() => {
+        sideBtn.position.x = 0.87;
+      }, 170);
+    };
 
     // Internal recessed cavity floor + Qi/MagSafe Copper Ring
     const innerTray = new THREE.Mesh(
@@ -2181,7 +2205,7 @@ export function buildDeviceModel(
     );
     displayCarrier.position.y = 0.244;
     const iosScreenFace = new THREE.Mesh(iosScreenGeo, iosPlaneMat);
-    iosScreenFace.position.y = 0.264;
+    iosScreenFace.position.y = 0.266;
     displayGroup.add(displayCarrier, iosScreenFace);
 
     const oledBackPlate = new THREE.Mesh(
@@ -2203,7 +2227,7 @@ export function buildDeviceModel(
         iosPlaneMat.map = iosPoweredTex;
         iosPlaneMat.emissiveMap = iosPoweredTex;
         iosPlaneMat.emissive.setHex(0xffffff);
-        iosPlaneMat.emissiveIntensity = 0.85;
+        iosPlaneMat.emissiveIntensity = 1.25;
         iosPlaneMat.needsUpdate = true;
       }
     });
@@ -3006,24 +3030,31 @@ export function buildDeviceModel(
     reflectorPan.position.y = 0.135;
     monFrameGroup.add(reflectorPan);
 
-    const monPoweredTex = trackTex(createPhonePoweredScreenTexture('android', maxAnisotropy));
-    const monOffTex = trackTex(createPhoneScreenTexture('android', maxAnisotropy, false));
+    const monPoweredTex = trackTex(createMonitorPoweredScreenTexture(maxAnisotropy));
+    const monOffTex = trackTex(createMonitorOffScreenTexture(maxAnisotropy));
     const monFrontScreenMat = trackMat(
       new THREE.MeshStandardMaterial({
         map: monOffTex,
-        emissiveMap: monPoweredTex,
         emissive: 0x000000,
         emissiveIntensity: 0,
         roughness: 0.16,
         metalness: 0.08,
       }),
     );
-    const monFrontScreen = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(3.52, 2.08)), monFrontScreenMat);
-    monFrontScreen.rotation.x = Math.PI / 2;
-    monFrontScreen.rotation.y = Math.PI;
-    monFrontScreen.position.set(0, -0.002, 0);
+    const monScreenGeo = trackGeo(new THREE.PlaneGeometry(3.56, 2.12));
+    monScreenGeo.rotateX(Math.PI / 2);
+    monScreenGeo.rotateY(Math.PI);
+    const monFrontScreen = new THREE.Mesh(monScreenGeo, monFrontScreenMat);
+    monFrontScreen.position.set(0, -0.004, 0);
     monFrameGroup.add(monFrontScreen);
     poweredDisplayMaterials.push(monFrontScreenMat);
+    onPowerDisplay = () => {
+      monFrontScreenMat.map = monPoweredTex;
+      monFrontScreenMat.emissiveMap = monPoweredTex;
+      monFrontScreenMat.emissive.setHex(0xffffff);
+      monFrontScreenMat.emissiveIntensity = 1.25;
+      monFrontScreenMat.needsUpdate = true;
+    };
 
     const lvdsFlex = new THREE.Mesh(
       trackGeo(new THREE.BoxGeometry(0.44, 0.008, 0.42)),
@@ -4264,6 +4295,8 @@ export function buildDeviceModel(
     powerLedMaterials,
     poweredDisplayMaterials,
     isBackDisplayPhone,
+    onPowerDisplay,
+    onPowerButtonPress,
     setGlueProgress,
     setTestCableState,
     setBrokenTraceState,

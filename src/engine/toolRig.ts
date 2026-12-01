@@ -497,23 +497,53 @@ export class WorkbenchToolRig {
     solderGroup.rotation.z = -0.44;
     solderGroup.add(ironTip, tipSleeve, heaterBarrel, flangeNut, corkCollar, ironGrip, powerTail, this.solderWirePivot);
 
-    // Pre-allocated pool of 8 molten-to-chrome solder fillet geometries (Wire ball, THT concave volcano, SMD gull-wing bridge)
-    this.wireBeadGeo = trackGeo(new THREE.SphereGeometry(0.024, 12, 12));
+    // Pre-allocated pool of 8 molten-to-chrome solder fillet geometries (Wire mountain, THT concave volcano mountain, SMD gull-wing mountain fillet)
+    this.wireBeadGeo = trackGeo(
+      new THREE.LatheGeometry(
+        [
+          new THREE.Vector2(0.048, 0.006),
+          new THREE.Vector2(0.047, 0.011),
+          new THREE.Vector2(0.038, 0.02),
+          new THREE.Vector2(0.025, 0.034),
+          new THREE.Vector2(0.015, 0.047),
+          new THREE.Vector2(0.009, 0.057),
+          new THREE.Vector2(0.0, 0.059),
+        ],
+        22,
+      ),
+    );
     this.thtVolcanoGeo = trackGeo(
       new THREE.LatheGeometry(
         [
-          new THREE.Vector2(0.044, 0.002),
-          new THREE.Vector2(0.031, 0.011),
-          new THREE.Vector2(0.021, 0.029),
-          new THREE.Vector2(0.015, 0.051),
-          new THREE.Vector2(0.008, 0.062),
-          new THREE.Vector2(0.0, 0.062),
+          new THREE.Vector2(0.048, 0.006),
+          new THREE.Vector2(0.047, 0.0115),
+          new THREE.Vector2(0.036, 0.021),
+          new THREE.Vector2(0.024, 0.035),
+          new THREE.Vector2(0.0165, 0.054),
+          new THREE.Vector2(0.011, 0.072),
+          new THREE.Vector2(0.0, 0.074),
         ],
-        18,
+        22,
       ),
     );
-    this.smdBridgeGeo = trackGeo(new THREE.CylinderGeometry(0.014, 0.023, 0.048, 12));
-    this.smdBridgeGeo.rotateZ(Math.PI / 2);
+    const smdFilletShape = new THREE.Shape();
+    smdFilletShape.moveTo(-0.026, 0.0055);
+    smdFilletShape.lineTo(0.05, 0.0055);
+    smdFilletShape.lineTo(0.05, 0.011);
+    smdFilletShape.quadraticCurveTo(0.024, 0.015, 0.002, 0.034);
+    smdFilletShape.quadraticCurveTo(-0.014, 0.037, -0.026, 0.024);
+    smdFilletShape.closePath();
+    this.smdBridgeGeo = trackGeo(
+      new THREE.ExtrudeGeometry(smdFilletShape, {
+        depth: 0.038,
+        bevelEnabled: true,
+        bevelThickness: 0.0025,
+        bevelSize: 0.002,
+        bevelSegments: 2,
+        curveSegments: 8,
+      }),
+    );
+    this.smdBridgeGeo.translate(0, 0, -0.019);
 
     this.worldFxGroup.add(this.completedJointsGroup);
 
@@ -1108,19 +1138,23 @@ export class WorkbenchToolRig {
       if (slot.mesh.geometry !== this.thtVolcanoGeo) {
         slot.mesh.geometry = this.thtVolcanoGeo;
       }
-      const s = 0.85 + scale * 0.25;
-      slot.mesh.scale.set(s, s, s);
+      const xz = 0.68 + scale * 0.38;
+      const sy = 0.48 + scale * 0.58;
+      slot.mesh.scale.set(xz, sy, xz);
     } else if (mountKind === 'smd') {
       if (slot.mesh.geometry !== this.smdBridgeGeo) {
         slot.mesh.geometry = this.smdBridgeGeo;
       }
-      slot.mesh.position.y = worldPos.y + 0.018;
-      slot.mesh.scale.set(scale * 0.95, scale * 0.82, scale * 0.92);
+      const xz = 0.65 + scale * 0.37;
+      const sy = 0.55 + scale * 0.47;
+      slot.mesh.scale.set(xz, sy, xz);
     } else {
       if (slot.mesh.geometry !== this.wireBeadGeo) {
         slot.mesh.geometry = this.wireBeadGeo;
       }
-      slot.mesh.scale.set(scale, scale * 0.72, scale);
+      const xz = 0.68 + scale * 0.38;
+      const sy = 0.5 + scale * 0.54;
+      slot.mesh.scale.set(xz, sy, xz);
     }
     slot.mat.emissive.setHex(0xff6600);
     slot.mat.emissiveIntensity = Math.max(0, moltenHeat) * 2.2;
@@ -1211,7 +1245,8 @@ export class WorkbenchToolRig {
         legMesh.position.set(-0.016, 0.02, 0);
 
         const bridgeMesh = new THREE.Mesh(this.smdBridgeGeo, solderMat);
-        bridgeMesh.position.set(0.004, 0.018, 0);
+        bridgeMesh.scale.set(1.02, 1.02, 1.02);
+        bridgeMesh.position.set(0, 0, 0);
         g.add(smdPadMesh, legMesh, bridgeMesh, haloMesh);
       } else {
         const padMesh = new THREE.Mesh(this.padGeo, padMat);
@@ -1219,10 +1254,10 @@ export class WorkbenchToolRig {
         padMesh.position.y = 0.008;
 
         const beadMesh = new THREE.Mesh(this.wireBeadGeo, solderMat);
-        beadMesh.scale.set(1.02, 0.72, 1.02);
+        beadMesh.scale.set(1.06, 1.04, 1.06);
 
-        legMesh.scale.set(0.8, 0.65, 0.8);
-        legMesh.position.set(0, 0.02, 0);
+        legMesh.scale.set(0.9, 1.25, 0.9);
+        legMesh.position.set(0, 0.042, 0);
         g.add(padMesh, beadMesh, legMesh, haloMesh);
       }
 
@@ -1273,8 +1308,8 @@ export class WorkbenchToolRig {
     const entry = entries?.[pinIndex];
     if (!entry) return false;
     // Cut the tall protruding wire lead down to a neat ~1.5 mm stub right above the volcano cone tip
-    entry.legMesh.scale.set(0.95, 0.28, 0.95);
-    entry.legMesh.position.set(0, 0.068, 0);
+    entry.legMesh.scale.set(0.95, 0.34, 0.95);
+    entry.legMesh.position.set(0, 0.08, 0);
     entry.haloMesh.visible = false;
     entry.trimmed = true;
     return true;
@@ -1350,8 +1385,8 @@ export class WorkbenchToolRig {
         m.padMesh.visible = true;
         m.smdPadMesh.visible = false;
         m.legMesh.rotation.set(0, 0, 0);
-        m.legMesh.scale.set(1, 1, 1);
-        m.legMesh.position.set(0, 0.032, 0);
+        m.legMesh.scale.set(0.9, 1.25, 0.9);
+        m.legMesh.position.set(0, 0.042, 0);
       }
 
       const temp = pinTempsC[i] ?? 26;

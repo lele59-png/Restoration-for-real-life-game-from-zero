@@ -114,11 +114,13 @@ export function DeviceSelectScreen({
     return !entry || entry.quantity === 0 || entry.quantity < entry.minThreshold;
   }).length;
   const diffColor =
-    difficulty === 'hard'
-      ? 'border-red-500/50 bg-red-500/15 text-red-200 hover:bg-red-500/25'
-      : difficulty === 'easy'
-        ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
-        : 'border-amber-500/45 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25';
+    difficulty === 'expert'
+      ? 'border-fuchsia-500/55 bg-fuchsia-500/15 text-fuchsia-200 hover:bg-fuchsia-500/25'
+      : difficulty === 'hard'
+        ? 'border-red-500/50 bg-red-500/15 text-red-200 hover:bg-red-500/25'
+        : difficulty === 'easy'
+          ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
+          : 'border-amber-500/45 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25';
 
   const phoneRecord = career.completedDevices[selectedPhoneId];
   const phoneSessionCount = journalSessions.filter((s) => s.deviceId === selectedPhoneId).length;
@@ -187,6 +189,17 @@ export function DeviceSelectScreen({
             <Shuffle className="h-3 w-3 shrink-0" />
             <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
             <span>{diffProfile.name.split(' ')[0]}</span>
+            {(career.hardExpertStreak > 0 || career.streakBonusActive) && (
+              <span
+                className={`ml-0.5 rounded px-1 py-0.2 font-mono-tabular text-[9px] font-bold ${
+                  career.streakBonusActive
+                    ? 'bg-emerald-500/25 text-emerald-200'
+                    : 'bg-amber-500/25 text-amber-200'
+                }`}
+              >
+                {career.streakBonusActive ? '+15%' : `${career.hardExpertStreak}/3`}
+              </span>
+            )}
           </button>
 
           <button

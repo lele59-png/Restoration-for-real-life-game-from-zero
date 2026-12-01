@@ -240,7 +240,7 @@ function pickRandom<T>(arr: readonly T[]): T {
 }
 
 export function pickRandomDifficulty(): RepairDifficulty {
-  const difficulties: RepairDifficulty[] = ['easy', 'normal', 'hard'];
+  const difficulties: RepairDifficulty[] = ['easy', 'normal', 'hard', 'expert'];
   return pickRandom(difficulties);
 }
 
@@ -254,7 +254,8 @@ export function generateRandomCustomerOrder(
 
   const difficulty = pickRandomDifficulty();
   const basePay = DEVICE_REPAIR_REWARDS[deviceId];
-  const diffMult = difficulty === 'hard' ? 1.35 : difficulty === 'easy' ? 0.85 : 1.0;
+  const diffMult =
+    difficulty === 'expert' ? 1.55 : difficulty === 'hard' ? 1.35 : difficulty === 'easy' ? 0.85 : 1.0;
   const marketJitter = Math.round((Math.random() * 16 - 4)); // -4 to +12 Z$
   const quotedReward = Math.max(85, Math.round(basePay * diffMult + marketJitter));
 

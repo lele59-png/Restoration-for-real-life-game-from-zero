@@ -86,7 +86,7 @@ export const DEFAULT_REPAIR_SETTINGS: RepairSettings = {
   showServiceTools: true,
 };
 
-export type RepairDifficulty = 'easy' | 'normal' | 'hard';
+export type RepairDifficulty = 'easy' | 'normal' | 'hard' | 'expert';
 
 export interface DifficultyProfile {
   id: RepairDifficulty;
@@ -137,6 +137,18 @@ export const DIFFICULTY_PROFILES: Record<RepairDifficulty, DifficultyProfile> = 
     strictSafetyMode: 'strict',
     faultSummary: 'Diagnosa multi-komponen (cek jalur primer & sekunder) + hotspot termal lebih tinggi.',
     safetySummary: 'Batas 3 kesalahan; tanpa sorotan target biru, wajib ESD, & larangan sentuh sebelum casing dibuka.',
+  },
+  expert: {
+    id: 'expert',
+    name: 'Pakar (Expert)',
+    badge: 'Master',
+    tagline: 'Mode bengkel master tanpa toleransi kesalahan K3, suhu tinggi, dan bayaran tertinggi.',
+    maxMistakes: 2,
+    showTargetHighlights: false,
+    multiFaultDiagnostics: true,
+    strictSafetyMode: 'strict',
+    faultSummary: 'Diagnosa kritis multi-rel dengan lonjakan suhu maksimum & tanpa sorotan target.',
+    safetySummary: 'Batas 2 kesalahan; prosedur ESD, putus baterai, dan discharge 400V wajib 100% disiplin.',
   },
 };
 
@@ -276,6 +288,8 @@ export interface DevicePowerState {
 export interface CareerProgress {
   completedDevices: Partial<Record<DeviceId, { completedAt: string; bestTimeSec: number; safetyMistakes: number }>>;
   totalRepairs: number;
+  hardExpertStreak: number;
+  streakBonusActive: boolean;
 }
 
 export type PartNoteStatus = 'rusak' | 'cek' | 'diperbaiki';
@@ -438,6 +452,8 @@ export interface ServicePayoutSummary {
   basePay: number;
   difficultyMultiplier: number;
   safetyBonus: number;
+  streakBonus?: number;
+  streakBonusApplied?: boolean;
   totalEarned: number;
   newBalance: number;
 }

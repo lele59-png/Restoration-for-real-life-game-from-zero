@@ -265,6 +265,18 @@ const DIFFICULTY_BY_LANG: Record<AppLanguage, Record<RepairDifficulty, Difficult
       faultSummary: 'Diagnosis berbilang komponen (semak laluan primer & sekunder) + hotspot termal lebih tinggi.',
       safetySummary: 'Had 3 kesilapan; tanpa sorotan biru, wajib ESD & larangan sentuh sebelum penutup dibuka.',
     },
+    expert: {
+      id: 'expert',
+      name: 'Pakar (Expert)',
+      badge: 'Master K3',
+      tagline: 'Mod bengkel pakar paling ketat dengan suhu ekstrem, 2 had kesilapan & ganjaran tertinggi.',
+      maxMistakes: 2,
+      showTargetHighlights: false,
+      multiFaultDiagnostics: true,
+      strictSafetyMode: 'strict',
+      faultSummary: 'Diagnosis kritikal berbilang rel dengan lonjakan haba maksimum & tanpa sorotan biru.',
+      safetySummary: 'Had 2 kesilapan; disiplin K3 penuh (ESD, putus bateri, nyahcas 400V) tanpa kompromi.',
+    },
   },
   id: {
     easy: {
@@ -303,6 +315,18 @@ const DIFFICULTY_BY_LANG: Record<AppLanguage, Record<RepairDifficulty, Difficult
       faultSummary: 'Diagnosa multi-komponen (cek jalur primer & sekunder) + hotspot termal lebih tinggi.',
       safetySummary: 'Batas 3 kesalahan; tanpa sorotan target biru, wajib ESD, & larangan sentuh sebelum casing dibuka.',
     },
+    expert: {
+      id: 'expert',
+      name: 'Pakar (Expert)',
+      badge: 'Master K3',
+      tagline: 'Mode bengkel pakar paling ketat dengan suhu ekstrem, batas 2 kesalahan & bayaran tertinggi.',
+      maxMistakes: 2,
+      showTargetHighlights: false,
+      multiFaultDiagnostics: true,
+      strictSafetyMode: 'strict',
+      faultSummary: 'Diagnosa kritis multi-jalur dengan lonjakan panas maksimum & tanpa sorotan biru.',
+      safetySummary: 'Batas 2 kesalahan; disiplin K3 penuh (ESD, putus baterai, discharge 400V) tanpa kompromi.',
+    },
   },
   en: {
     easy: {
@@ -340,6 +364,18 @@ const DIFFICULTY_BY_LANG: Record<AppLanguage, Record<RepairDifficulty, Difficult
       strictSafetyMode: 'strict',
       faultSummary: 'Multi-rail probing required alongside elevated PCB thermal hotspots.',
       safetySummary: '3 mistake limit; no target highlights, mandatory ESD, and strict enclosure rules.',
+    },
+    expert: {
+      id: 'expert',
+      name: 'Expert',
+      badge: 'Grandmaster',
+      tagline: 'Zero-compromise master bench with extreme thermals, 2-mistake cap, and top payouts.',
+      maxMistakes: 2,
+      showTargetHighlights: false,
+      multiFaultDiagnostics: true,
+      strictSafetyMode: 'strict',
+      faultSummary: 'Critical multi-rail fault hunting with maximum thermal stress & zero target glow.',
+      safetySummary: '2 mistake limit; strict ESD, battery isolation, and 400V discharge enforcement.',
     },
   },
 };

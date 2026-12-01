@@ -595,17 +595,28 @@ export function computeServicePayout(
   difficulty: RepairDifficulty,
   safetyMistakes: number,
   currentBalance: number,
+  streakBonusActive = false,
 ): ServicePayoutSummary {
   const basePay = DEVICE_REPAIR_REWARDS[deviceId];
-  const difficultyMultiplier = difficulty === 'hard' ? 1.35 : difficulty === 'easy' ? 0.85 : 1.0;
+  const difficultyMultiplier =
+    difficulty === 'expert'
+      ? 1.55
+      : difficulty === 'hard'
+        ? 1.35
+        : difficulty === 'easy'
+          ? 0.85
+          : 1.0;
   const scaledPay = Math.round(basePay * difficultyMultiplier);
+  const streakBonus = streakBonusActive ? Math.round(scaledPay * 0.15) : 0;
   const safetyBonus = safetyMistakes === 0 ? 35 : 0;
-  const totalEarned = scaledPay + safetyBonus;
+  const totalEarned = scaledPay + streakBonus + safetyBonus;
   return {
     deviceId,
     basePay: scaledPay,
     difficultyMultiplier,
     safetyBonus,
+    streakBonus,
+    streakBonusApplied: streakBonusActive,
     totalEarned,
     newBalance: currentBalance + totalEarned,
   };

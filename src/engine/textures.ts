@@ -611,97 +611,326 @@ export function createPhonePoweredScreenTexture(
   const ctx = canvas.getContext('2d')!;
   ctx.scale(0.75, 0.75);
 
-  const isIos = osOrModel === 'ios' || osOrModel === 'iphone_15_pro' || osOrModel === 'iphone_xr';
-  const grad = ctx.createLinearGradient(0, 0, 512, 1024);
-  if (isIos) {
-    grad.addColorStop(0, '#0f2544');
-    grad.addColorStop(0.5, '#1d4ed8');
-    grad.addColorStop(1, '#091428');
+  const resolvedModel: PhoneModelId =
+    osOrModel === 'android'
+      ? 'redmi_note_11'
+      : osOrModel === 'android_4g'
+        ? 'realme_c15'
+        : osOrModel === 'ios'
+          ? 'iphone_15_pro'
+          : osOrModel;
+
+  const isIos = resolvedModel === 'iphone_xr' || resolvedModel === 'iphone_15_pro';
+
+  // 1. Model-specific distinct wallpaper backgrounds
+  if (resolvedModel === 'redmi_note_11') {
+    // Xiaomi MIUI Twilight Blue + Coral Ribbon Aurora
+    const grad = ctx.createLinearGradient(0, 0, 512, 1024);
+    grad.addColorStop(0, '#071426');
+    grad.addColorStop(0.45, '#1d4ed8');
+    grad.addColorStop(1, '#0c2340');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 512, 1024);
+
+    // Sweeping MIUI fluid coral & cyan ribbon waves
+    ctx.fillStyle = 'rgba(251, 146, 60, 0.34)';
+    ctx.beginPath();
+    ctx.moveTo(0, 460);
+    ctx.bezierCurveTo(180, 290, 340, 620, 512, 340);
+    ctx.lineTo(512, 620);
+    ctx.bezierCurveTo(320, 760, 140, 520, 0, 680);
+    ctx.closePath();
+    ctx.fill();
+
+    const orb = ctx.createRadialGradient(360, 320, 10, 360, 320, 250);
+    orb.addColorStop(0, 'rgba(34, 211, 238, 0.55)');
+    orb.addColorStop(1, 'rgba(34, 211, 238, 0)');
+    ctx.fillStyle = orb;
+    ctx.fillRect(0, 0, 512, 1024);
+  } else if (resolvedModel === 'galaxy_a54') {
+    // Samsung One UI Awesome Violet Silk Waves
+    const grad = ctx.createLinearGradient(0, 0, 512, 1024);
+    grad.addColorStop(0, '#1e0b36');
+    grad.addColorStop(0.5, '#6d28d9');
+    grad.addColorStop(1, '#2e1065');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 512, 1024);
+
+    const bloomA = ctx.createRadialGradient(160, 380, 15, 160, 380, 290);
+    bloomA.addColorStop(0, 'rgba(232, 121, 249, 0.55)');
+    bloomA.addColorStop(0.55, 'rgba(168, 85, 247, 0.25)');
+    bloomA.addColorStop(1, 'rgba(168, 85, 247, 0)');
+    ctx.fillStyle = bloomA;
+    ctx.fillRect(0, 0, 512, 1024);
+
+    const bloomB = ctx.createRadialGradient(410, 650, 20, 410, 650, 260);
+    bloomB.addColorStop(0, 'rgba(192, 132, 252, 0.45)');
+    bloomB.addColorStop(1, 'rgba(192, 132, 252, 0)');
+    ctx.fillStyle = bloomB;
+    ctx.fillRect(0, 0, 512, 1024);
+  } else if (resolvedModel === 'oppo_a57') {
+    // OPPO ColorOS Sunset Glowing Gold Aquamorphic Horizon
+    const grad = ctx.createLinearGradient(0, 0, 512, 1024);
+    grad.addColorStop(0, '#361605');
+    grad.addColorStop(0.45, '#b45309');
+    grad.addColorStop(0.8, '#d97706');
+    grad.addColorStop(1, '#451a03');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 512, 1024);
+
+    const sunOrb = ctx.createRadialGradient(256, 420, 20, 256, 420, 280);
+    sunOrb.addColorStop(0, 'rgba(253, 224, 71, 0.65)');
+    sunOrb.addColorStop(0.45, 'rgba(251, 113, 133, 0.32)');
+    sunOrb.addColorStop(1, 'rgba(251, 113, 133, 0)');
+    ctx.fillStyle = sunOrb;
+    ctx.fillRect(0, 0, 512, 1024);
+  } else if (resolvedModel === 'realme_c15') {
+    // realme UI Geometric Marine Teal & Cyber Yellow Facets
+    const grad = ctx.createLinearGradient(0, 0, 512, 1024);
+    grad.addColorStop(0, '#042f2e');
+    grad.addColorStop(0.55, '#0f766e');
+    grad.addColorStop(1, '#022c22');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 512, 1024);
+
+    ctx.fillStyle = 'rgba(250, 204, 21, 0.34)';
+    ctx.beginPath();
+    ctx.moveTo(0, 240);
+    ctx.lineTo(512, 80);
+    ctx.lineTo(512, 340);
+    ctx.lineTo(0, 540);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = 'rgba(45, 212, 191, 0.28)';
+    ctx.beginPath();
+    ctx.moveTo(0, 560);
+    ctx.lineTo(512, 420);
+    ctx.lineTo(512, 820);
+    ctx.lineTo(0, 740);
+    ctx.closePath();
+    ctx.fill();
+  } else if (resolvedModel === 'iphone_xr') {
+    // iPhone XR Iconic Coral Red Luminous 3D Bubbles
+    const grad = ctx.createLinearGradient(0, 0, 512, 1024);
+    grad.addColorStop(0, '#450a0a');
+    grad.addColorStop(0.45, '#dc2626');
+    grad.addColorStop(1, '#7f1d1d');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 512, 1024);
+
+    const coralA = ctx.createRadialGradient(170, 330, 15, 170, 330, 210);
+    coralA.addColorStop(0, 'rgba(253, 186, 116, 0.85)');
+    coralA.addColorStop(0.6, 'rgba(251, 113, 133, 0.45)');
+    coralA.addColorStop(1, 'rgba(251, 113, 133, 0)');
+    ctx.fillStyle = coralA;
+    ctx.fillRect(0, 0, 512, 1024);
+
+    const coralB = ctx.createRadialGradient(340, 620, 15, 340, 620, 220);
+    coralB.addColorStop(0, 'rgba(244, 63, 94, 0.72)');
+    coralB.addColorStop(1, 'rgba(244, 63, 94, 0)');
+    ctx.fillStyle = coralB;
+    ctx.fillRect(0, 0, 512, 1024);
   } else {
-    grad.addColorStop(0, '#0a262c');
-    grad.addColorStop(0.5, '#0369a1');
-    grad.addColorStop(1, '#081b2e');
+    // iPhone 15 Pro Natural Titanium Sculpted Ribbon Wave
+    const grad = ctx.createLinearGradient(0, 0, 512, 1024);
+    grad.addColorStop(0, '#0c0a09');
+    grad.addColorStop(0.48, '#292524');
+    grad.addColorStop(1, '#1c1917');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 512, 1024);
+
+    const titWave = ctx.createRadialGradient(256, 460, 18, 256, 460, 290);
+    titWave.addColorStop(0, 'rgba(214, 211, 209, 0.55)');
+    titWave.addColorStop(0.42, 'rgba(56, 189, 248, 0.28)');
+    titWave.addColorStop(0.75, 'rgba(168, 162, 158, 0.14)');
+    titWave.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = titWave;
+    ctx.fillRect(0, 0, 512, 1024);
   }
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 512, 1024);
 
-  // Subtle wallpaper glow orb
-  const orb = ctx.createRadialGradient(256, 360, 20, 256, 360, 280);
-  orb.addColorStop(0, 'rgba(56, 189, 248, 0.42)');
-  orb.addColorStop(1, 'rgba(56, 189, 248, 0)');
-  ctx.fillStyle = orb;
-  ctx.fillRect(0, 0, 512, 1024);
-
-  // Status bar: Signal + 100% battery
+  // 2. Status bar: iOS vs Android brand look
   ctx.fillStyle = '#f8fafc';
   ctx.font = 'bold 20px sans-serif';
-  ctx.textAlign = 'left';
-  ctx.fillText(isIos ? '5G' : '4G LTE', 34, 48);
-  ctx.textAlign = 'right';
-  ctx.fillStyle = '#4ade80';
-  ctx.fillText('100% ⚡', 476, 48);
+  if (isIos) {
+    ctx.textAlign = 'left';
+    ctx.fillText('12:45', 38, 48);
+    ctx.textAlign = 'right';
+    ctx.fillText('5G  100%', 474, 48);
+  } else {
+    ctx.textAlign = 'left';
+    ctx.fillText(
+      resolvedModel === 'realme_c15' ? '4G LTE' : resolvedModel === 'oppo_a57' ? '4G+ VoLTE' : '5G Wi-Fi',
+      34,
+      46,
+    );
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#86efac';
+    ctx.fillText('100% ⚡', 476, 46);
+  }
 
-  // Lock screen digital clock
+  // 3. Brand Clock & OS Signature Header
+  const brandSublabel =
+    resolvedModel === 'redmi_note_11'
+      ? 'Xiaomi HyperOS · MIUI 14'
+      : resolvedModel === 'galaxy_a54'
+        ? 'Samsung One UI 6 · Android'
+        : resolvedModel === 'oppo_a57'
+          ? 'OPPO ColorOS 13 · Android'
+          : resolvedModel === 'realme_c15'
+            ? 'realme UI · Android'
+            : resolvedModel === 'iphone_xr'
+              ? 'iOS 17 · iPhone XR'
+              : 'iOS 17 · iPhone 15 Pro';
+
   ctx.textAlign = 'center';
   ctx.fillStyle = '#f8fafc';
-  ctx.font = 'bold 104px sans-serif';
-  ctx.fillText('12:45', 256, 255);
-  ctx.fillStyle = '#bae6fd';
-  ctx.font = '600 24px sans-serif';
-  ctx.fillText('zer0 OS · RECOVERY VERIFIED', 256, 304);
-
-  // Diagnostic pass card on lit display
-  ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
-  ctx.strokeStyle = 'rgba(52, 211, 153, 0.85)';
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.roundRect(52, 380, 408, 280, 28);
-  ctx.fill();
-  ctx.stroke();
-
-  ctx.fillStyle = '#34d399';
-  ctx.font = 'bold 28px sans-serif';
-  ctx.fillText('SYSTEM PASS · NORMAL', 256, 438);
-
-  ctx.textAlign = 'left';
-  ctx.fillStyle = '#e2e8f0';
+  if (resolvedModel === 'redmi_note_11') {
+    // MIUI stacked bold clock
+    ctx.font = 'bold 88px sans-serif';
+    ctx.fillText('12', 256, 178);
+    ctx.fillStyle = '#fde68a';
+    ctx.fillText('45', 256, 260);
+  } else if (isIos) {
+    ctx.font = 'bold 110px sans-serif';
+    ctx.fillText('12:45', 256, 224);
+    ctx.fillStyle = 'rgba(241, 245, 249, 0.85)';
+    ctx.font = '600 22px sans-serif';
+    ctx.fillText('Isnin, 1 Disember', 256, 134);
+  } else {
+    ctx.font = 'bold 104px sans-serif';
+    ctx.fillText('12:45', 256, 232);
+  }
+  ctx.fillStyle = '#e0f2fe';
   ctx.font = '600 22px sans-serif';
-  ctx.fillText('• Display & Touch       OK', 86, 496);
-  ctx.fillText('• Charging / VBUS     5.06V', 86, 540);
-  ctx.fillText('• Battery Health       100%', 86, 584);
-  ctx.fillText('• Thermal Load         34°C', 86, 628);
+  ctx.fillText(brandSublabel, 256, 304);
 
-  // Quick app dock
-  ctx.fillStyle = 'rgba(15, 23, 42, 0.7)';
-  ctx.beginPath();
-  ctx.roundRect(48, 860, 416, 98, 30);
-  ctx.fill();
-  const dockColors = ['#22c55e', '#0ea5e9', '#f59e0b', '#ec4899'];
-  dockColors.forEach((col, i) => {
-    ctx.fillStyle = col;
+  // 4. OS App Grid + Brand Widgets
+  if (isIos) {
+    // iOS glass widget + app icon grid + frosted dock
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.56)';
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.24)';
+    ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.roundRect(78 + i * 96, 879, 64, 60, 16);
+    ctx.roundRect(48, 344, 416, 152, 28);
     ctx.fill();
-  });
+    ctx.stroke();
+
+    ctx.fillStyle = '#34d399';
+    ctx.font = 'bold 24px sans-serif';
+    ctx.fillText('iOS DIAGNOSTIC PASS', 256, 392);
+    ctx.fillStyle = '#e2e8f0';
+    ctx.font = '600 20px sans-serif';
+    ctx.fillText('Battery 100%  •  TrueDepth OK  •  34°C', 256, 444);
+
+    // 4x2 iOS rounded-square icons
+    const iosIcons = ['#22c55e', '#38bdf8', '#f59e0b', '#ec4899', '#6366f1', '#14b8a6', '#f97316', '#64748b'];
+    iosIcons.forEach((col, i) => {
+      const r = Math.floor(i / 4);
+      const c = i % 4;
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      ctx.roundRect(66 + c * 98, 540 + r * 110, 74, 74, 18);
+      ctx.fill();
+    });
+
+    // Frosted iOS bottom dock + Home Indicator pill
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
+    ctx.beginPath();
+    ctx.roundRect(44, 850, 424, 102, 34);
+    ctx.fill();
+    ['#22c55e', '#0ea5e9', '#10b981', '#ef4444'].forEach((col, i) => {
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      ctx.roundRect(74 + i * 98, 868, 68, 66, 17);
+      ctx.fill();
+    });
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.roundRect(184, 976, 144, 8, 4);
+    ctx.fill();
+  } else {
+    // Android brand home card + Google search pill + squircle/circle icons
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.68)';
+    ctx.strokeStyle =
+      resolvedModel === 'galaxy_a54'
+        ? 'rgba(192, 132, 252, 0.72)'
+        : resolvedModel === 'oppo_a57'
+          ? 'rgba(251, 191, 36, 0.72)'
+          : resolvedModel === 'realme_c15'
+            ? 'rgba(250, 204, 21, 0.78)'
+            : 'rgba(56, 189, 248, 0.75)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.roundRect(48, 344, 416, 162, 26);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#34d399';
+    ctx.font = 'bold 24px sans-serif';
+    ctx.fillText('ANDROID SYSTEM PASS', 256, 396);
+    ctx.fillStyle = '#e2e8f0';
+    ctx.font = '600 20px sans-serif';
+    ctx.fillText('VBUS 5.06V  •  Touch OK  •  100%', 256, 448);
+
+    // Search bar pill
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
+    ctx.beginPath();
+    ctx.roundRect(52, 540, 408, 52, 26);
+    ctx.fill();
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#f1f5f9';
+    ctx.font = 'bold 20px sans-serif';
+    ctx.fillText('G   Cari aplikasi & web...', 78, 573);
+    ctx.textAlign = 'center';
+
+    // Brand icons
+    const iconRadius = resolvedModel === 'galaxy_a54' ? 24 : resolvedModel === 'realme_c15' ? 36 : 18;
+    const andIcons = ['#22c55e', '#3b82f6', '#f59e0b', '#ec4899', '#14b8a6', '#8b5cf6', '#f97316', '#64748b'];
+    andIcons.forEach((col, i) => {
+      const r = Math.floor(i / 4);
+      const c = i % 4;
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      ctx.roundRect(66 + c * 98, 628 + r * 102, 72, 72, iconRadius);
+      ctx.fill();
+    });
+
+    // Android bottom dock + gesture pill
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.65)';
+    ctx.beginPath();
+    ctx.roundRect(48, 858, 416, 94, 30);
+    ctx.fill();
+    ['#22c55e', '#0ea5e9', '#f59e0b', '#38bdf8'].forEach((col, i) => {
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      ctx.roundRect(78 + i * 96, 875, 62, 60, iconRadius > 30 ? 30 : 18);
+      ctx.fill();
+    });
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+    ctx.beginPath();
+    ctx.roundRect(192, 976, 128, 7, 3.5);
+    ctx.fill();
+  }
 
   // Ceramic bezel & camera cutout
   const isThickBezel =
-    osOrModel === 'android_4g' || osOrModel === 'realme_c15' || osOrModel === 'iphone_xr';
+    resolvedModel === 'realme_c15' || resolvedModel === 'iphone_xr';
   ctx.strokeStyle = '#0f172a';
   ctx.lineWidth = isThickBezel ? 18 : 10;
   ctx.strokeRect(10, 10, 492, 1004);
 
-  if (osOrModel === 'iphone_xr') {
+  if (resolvedModel === 'iphone_xr') {
     ctx.fillStyle = '#020408';
     ctx.beginPath();
     ctx.roundRect(126, 8, 260, 58, [0, 0, 26, 26]);
     ctx.fill();
-  } else if (osOrModel === 'ios' || osOrModel === 'iphone_15_pro') {
+  } else if (resolvedModel === 'iphone_15_pro') {
     ctx.fillStyle = '#020408';
     ctx.beginPath();
     ctx.roundRect(172, 38, 168, 42, 21);
     ctx.fill();
-  } else if (osOrModel === 'android_4g' || osOrModel === 'realme_c15' || osOrModel === 'oppo_a57') {
+  } else if (resolvedModel === 'realme_c15' || resolvedModel === 'oppo_a57') {
     ctx.fillStyle = '#020408';
     ctx.beginPath();
     ctx.moveTo(212, 10);
@@ -1133,6 +1362,106 @@ export function createCeramicResistorTexture(anisotropy: number): THREE.CanvasTe
   ctx.fillStyle = '#dc2626';
   ctx.font = 'bold 20px "JetBrains Mono", monospace';
   ctx.fillText('HV DISCHARGE', 44, 100);
+
+  return finalizeColorTexture(canvas, anisotropy);
+}
+
+export function createMonitorOffScreenTexture(anisotropy: number): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 768;
+  canvas.height = 432;
+  const ctx = canvas.getContext('2d')!;
+
+  const grad = ctx.createLinearGradient(0, 0, 768, 432);
+  grad.addColorStop(0, '#070b12');
+  grad.addColorStop(0.5, '#0c1320');
+  grad.addColorStop(1, '#04070d');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 768, 432);
+
+  // Subtle matte IPS anti-glare sheen
+  ctx.fillStyle = 'rgba(148, 163, 184, 0.04)';
+  ctx.beginPath();
+  ctx.moveTo(0, 120);
+  ctx.lineTo(420, 0);
+  ctx.lineTo(590, 0);
+  ctx.lineTo(0, 260);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.strokeStyle = '#1e293b';
+  ctx.lineWidth = 10;
+  ctx.strokeRect(5, 5, 758, 422);
+
+  return finalizeColorTexture(canvas, anisotropy);
+}
+
+export function createMonitorPoweredScreenTexture(anisotropy: number): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 768;
+  canvas.height = 432;
+  const ctx = canvas.getContext('2d')!;
+
+  // Vivid IPS diagnostic desktop gradient
+  const grad = ctx.createLinearGradient(0, 0, 768, 432);
+  grad.addColorStop(0, '#082f49');
+  grad.addColorStop(0.45, '#0284c7');
+  grad.addColorStop(1, '#0f172a');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 768, 432);
+
+  const glow = ctx.createRadialGradient(384, 210, 20, 384, 210, 320);
+  glow.addColorStop(0, 'rgba(125, 211, 252, 0.35)');
+  glow.addColorStop(1, 'rgba(125, 211, 252, 0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, 768, 432);
+
+  // Top bar
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.8)';
+  ctx.fillRect(14, 14, 740, 36);
+  ctx.fillStyle = '#38bdf8';
+  ctx.font = 'bold 16px "JetBrains Mono", monospace';
+  ctx.fillText('HDMI 1 · 1920×1080 @ 75Hz', 28, 38);
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#4ade80';
+  ctx.fillText('BACKLIGHT 100% · PASS', 740, 38);
+  ctx.textAlign = 'left';
+
+  // Color calibration bar strip
+  const swatchColors = ['#ef4444', '#f59e0b', '#22c55e', '#06b6d4', '#3b82f6', '#a855f7', '#ffffff'];
+  swatchColors.forEach((col, i) => {
+    ctx.fillStyle = col;
+    ctx.fillRect(42 + i * 98, 72, 90, 24);
+  });
+
+  // Main calibration & test card
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.84)';
+  ctx.strokeStyle = 'rgba(52, 211, 153, 0.9)';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.roundRect(42, 118, 684, 258, 18);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#34d399';
+  ctx.font = 'bold 34px "Chakra Petch", sans-serif';
+  ctx.fillText('MONITOR DISPLAY TEST · SYSTEM PASS', 384, 174);
+
+  ctx.fillStyle = '#e2e8f0';
+  ctx.font = '600 20px "JetBrains Mono", monospace';
+  ctx.fillText('LED BACKLIGHT RAIL: +42.0V DC   |   T-CON LVDS: LOCKED', 384, 224);
+  ctx.fillText('UNIFORMITY: 99.4%   |   DEAD PIXELS: 0   |   SCALER TEMP: 38°C', 384, 264);
+
+  ctx.fillStyle = '#bae6fd';
+  ctx.font = 'bold 18px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText('zer0 IPS CALIBRATION SUITE · READY FOR DELIVERY', 384, 326);
+  ctx.textAlign = 'left';
+
+  // Thin bezel frame
+  ctx.strokeStyle = '#0f172a';
+  ctx.lineWidth = 10;
+  ctx.strokeRect(5, 5, 758, 422);
 
   return finalizeColorTexture(canvas, anisotropy);
 }
