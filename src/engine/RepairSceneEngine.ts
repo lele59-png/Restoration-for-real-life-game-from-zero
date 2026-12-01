@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -158,9 +157,8 @@ export class RepairSceneEngine {
   private controls!: OrbitControls;
   private keyLight!: THREE.DirectionalLight;
   private rimLight!: THREE.DirectionalLight;
+  private fillLight!: THREE.DirectionalLight;
   private hemiLight!: THREE.HemisphereLight;
-  private softboxMain: THREE.RectAreaLight | null = null;
-  private softboxFill: THREE.RectAreaLight | null = null;
   private composer: EffectComposer | null = null;
   private bloomPass: UnrealBloomPass | null = null;
   private deskGroup!: THREE.Group;
@@ -215,6 +213,9 @@ export class RepairSceneEngine {
     lastTickAudioTs: number;
     lastParticleTs: number;
     lastUiEmitTs: number;
+    lastRaycastTs: number;
+    cachedOverPart: boolean;
+    cachedBrushPoint: THREE.Vector3 | null;
     sweepPhase: number;
     coords: PartProcessCoordinates;
   } | null = null;
@@ -271,7 +272,7 @@ export class RepairSceneEngine {
   // Camera transition state
   private camTransitionActive = false;
 
-  // Loop & FPS pacing
+  // Loop, caching & FPS anti-lag pacing
   private rafId = 0;
   private timeoutId = 0;
   private disposed = false;
@@ -280,6 +281,17 @@ export class RepairSceneEngine {
   private fpsWindowStart = 0;
   private fpsFrameCount = 0;
   private lastHoverRaycastTs = 0;
+  private lastDragRaycastTs = 0;
+  private cachedDeviceCase: DeviceCase | null = null;
+  private cachedCaseKey = '';
+  private lastHighlightSignature = '';
+  private isMobileViewport = false;
+  private adaptiveScaleFactor = 1.0;
+  private adaptiveBloomSuppressed = false;
+  private renderFrameIndex = 0;
+  private isSceneAnimating = false;
+  private slowWindowStreak = 0;
+  private fastWindowStreak = 0;
 
   // Pointer drag tracking
   private pointerDownX = 0;
@@ -313,7 +325,19 @@ export class RepairSceneEngine {
   }
 
   private getActiveDeviceCase(lang: RepairSettings['language'] = this.settings.language): DeviceCase {
-    return getLocalizedDeviceCase(this.deviceId, lang, this.phoneFault, this.phoneModelId);
+    const key = `${lang}|${this.deviceId}|${this.phoneModelId ?? ''}|${this.phoneFault ?? ''}`;
+    if (this.cachedDeviceCase && this.cachedCaseKey === key) {
+      return this.cachedDeviceCase;
+    }
+    const localized = getLocalizedDeviceCase(
+      this.deviceId,
+      lang,
+      this.phoneFault,
+      this.phoneModelId,
+    );
+    this.cachedDeviceCase = localized;
+    this.cachedCaseKey = key;
+    return localized;
   }
 
   private detectSoftwareGl(): void {
@@ -340,6 +364,9 @@ export class RepairSceneEngine {
   private initScene(): void {
     const width = this.container.clientWidth || window.innerWidth;
     const height = this.container.clientHeight || window.innerHeight;
+    this.isMobileViewport =
+      (typeof navigator !== 'undefined' && (navigator.maxTouchPoints ?? 0) > 0) ||
+      Math.min(width, height) < 640;
 
     this.renderer = new THREE.WebGLRenderer({
       antialias: !this.isSoftwareGl && this.settings.graphicsQuality !== 'low',
@@ -350,6 +377,8 @@ export class RepairSceneEngine {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.08;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.autoUpdate = false;
+    this.renderer.shadowMap.needsUpdate = true;
     this.container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
@@ -384,15 +413,15 @@ export class RepairSceneEngine {
     this.scene.environment = this.envRenderTarget.texture;
     pmrem.dispose();
 
-    // 3-Point Warm/Cool Workbench Lighting Rig
+    // 3-Point Warm/Cool Workbench Lighting Rig + Fast Overhead Soft Fill
     this.hemiLight = new THREE.HemisphereLight(0xc7dcff, 0x1e293b, 0.85);
     this.scene.add(this.hemiLight);
 
     this.keyLight = new THREE.DirectionalLight(0xfff1dc, 1.95);
     this.keyLight.position.set(3.2, 6.2, 3.6);
     this.keyLight.shadow.camera.near = 0.5;
-    this.keyLight.shadow.camera.far = 18;
-    const d = 4.2;
+    this.keyLight.shadow.camera.far = 16;
+    const d = 3.5;
     this.keyLight.shadow.camera.left = -d;
     this.keyLight.shadow.camera.right = d;
     this.keyLight.shadow.camera.top = d;
@@ -405,18 +434,9 @@ export class RepairSceneEngine {
     this.rimLight.position.set(-4.0, 3.4, -3.8);
     this.scene.add(this.rimLight);
 
-    if (!this.isSoftwareGl) {
-      RectAreaLightUniformsLib.init();
-      this.softboxMain = new THREE.RectAreaLight(0xfff5e8, 0, 5.2, 3.2);
-      this.softboxMain.position.set(1.2, 4.3, 0.8);
-      this.softboxMain.lookAt(0, 0, 0);
-      this.scene.add(this.softboxMain);
-
-      this.softboxFill = new THREE.RectAreaLight(0xdbeafe, 0, 4.4, 2.6);
-      this.softboxFill.position.set(-2.8, 3.3, -1.6);
-      this.softboxFill.lookAt(0, 0, 0);
-      this.scene.add(this.softboxFill);
-    }
+    this.fillLight = new THREE.DirectionalLight(0xfff5e8, 0.5);
+    this.fillLight.position.set(1.2, 4.8, 0.8);
+    this.scene.add(this.fillLight);
 
     // Workbench Desk + Silicone ESD Anti-Static Mat
     this.deskGroup = new THREE.Group();
@@ -530,9 +550,9 @@ export class RepairSceneEngine {
       this.composer = new EffectComposer(this.renderer);
       this.composer.addPass(new RenderPass(this.scene, this.camera));
       this.bloomPass = new UnrealBloomPass(
-        new THREE.Vector2(width, height),
-        0.16,
-        0.45,
+        new THREE.Vector2(Math.max(1, Math.floor(width * 0.5)), Math.max(1, Math.floor(height * 0.5))),
+        0.15,
+        0.42,
         0.92,
       );
       this.composer.addPass(this.bloomPass);
@@ -620,6 +640,10 @@ export class RepairSceneEngine {
     const ui = getUiText(lang);
     const deviceCase = this.getActiveDeviceCase(lang);
 
+    this.cachedDeviceCase = null;
+    this.cachedCaseKey = '';
+    this.lastHighlightSignature = '';
+
     const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
     this.assembly = buildDeviceModel(
       deviceId,
@@ -628,6 +652,14 @@ export class RepairSceneEngine {
       this.phoneModelId,
       this.phoneFault,
     );
+    const allowShadows =
+      !this.isSoftwareGl && this.settings.shadowsEnabled && this.settings.graphicsQuality !== 'low';
+    this.assembly.root.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) {
+        obj.castShadow = allowShadows;
+      }
+    });
+    this.renderer.shadowMap.needsUpdate = allowShadows;
     this.scene.add(this.assembly.root);
     this.refreshThermalSnapshot();
 
@@ -664,53 +696,69 @@ export class RepairSceneEngine {
     this.emitCabinetPrompt();
   }
 
+  private applyEffectivePixelRatio(): void {
+    const dprCap = this.isMobileViewport ? 1.5 : 2.0;
+    const dprBase = this.isSoftwareGl ? 1.0 : Math.min(window.devicePixelRatio || 1, dprCap);
+    const qualityCap =
+      this.settings.graphicsQuality === 'low'
+        ? 0.85
+        : this.settings.graphicsQuality === 'medium'
+          ? 1.2
+          : this.settings.graphicsQuality === 'high'
+            ? 1.6
+            : dprCap;
+    const rawRatio = Math.min(qualityCap, dprBase * this.settings.renderScale);
+    const effectiveRatio = Math.max(0.6, rawRatio * this.adaptiveScaleFactor);
+    if (Math.abs(this.renderer.getPixelRatio() - effectiveRatio) > 0.02) {
+      this.renderer.setPixelRatio(effectiveRatio);
+      this.composer?.setPixelRatio(effectiveRatio);
+    }
+  }
+
   public applySettings(next: RepairSettings): void {
     const langChanged = next.language !== this.settings.language;
     this.settings = { ...next };
+    this.adaptiveScaleFactor = 1.0;
+    this.adaptiveBloomSuppressed = false;
+    this.slowWindowStreak = 0;
+    this.fastWindowStreak = 0;
+    this.lastHighlightSignature = '';
+    if (langChanged) {
+      this.cachedDeviceCase = null;
+      this.cachedCaseKey = '';
+    }
     repairAudio.setEnabled(next.soundEnabled);
     this.particles.setEnabled(next.particlesEnabled && next.graphicsQuality !== 'low');
 
-    // Pixel ratio scaling (keeps software WebGL fast while letting GPU users tune crispness)
-    const dprBase = this.isSoftwareGl ? 1.0 : Math.min(window.devicePixelRatio || 1, 2);
-    const qualityCap =
-      next.graphicsQuality === 'low'
-        ? 0.85
-        : next.graphicsQuality === 'medium'
-          ? 1.25
-          : next.graphicsQuality === 'high'
-            ? 1.75
-            : 2.0;
-    const effectiveRatio = Math.max(0.65, Math.min(qualityCap, dprBase * next.renderScale));
-    this.renderer.setPixelRatio(effectiveRatio);
-    this.composer?.setPixelRatio(effectiveRatio);
+    this.applyEffectivePixelRatio();
 
-    // Shadow configuration (up to 4K on Ultra)
+    // Shadow configuration (2048 tight frustum on Ultra gives crisp edges at 1/4 the fillrate of 4K)
     const allowShadows = !this.isSoftwareGl && next.shadowsEnabled && next.graphicsQuality !== 'low';
     this.renderer.shadowMap.enabled = allowShadows;
     this.keyLight.castShadow = allowShadows;
 
-    const maxTex = this.renderer.capabilities.maxTextureSize || 4096;
+    const maxTex = this.renderer.capabilities.maxTextureSize || 2048;
     const targetMapSize =
       next.graphicsQuality === 'ultra'
-        ? Math.min(4096, maxTex)
+        ? Math.min(2048, maxTex)
         : next.graphicsQuality === 'high'
-          ? 2048
-          : 1024;
+          ? 1024
+          : 512;
     if (this.keyLight.shadow.mapSize.width !== targetMapSize) {
       this.keyLight.shadow.mapSize.set(targetMapSize, targetMapSize);
       this.keyLight.shadow.map?.dispose();
       this.keyLight.shadow.map = null;
     }
 
-    // Studio reflection, exposure, softbox & bloom per graphics tier
+    // Studio reflection, exposure, directional fill & bloom per graphics tier
     this.scene.environmentIntensity =
       next.graphicsQuality === 'low'
-        ? 0.48
+        ? 0.5
         : next.graphicsQuality === 'medium'
-          ? 0.85
+          ? 0.86
           : next.graphicsQuality === 'high'
-            ? 1.15
-            : 1.42;
+            ? 1.18
+            : 1.45;
     this.renderer.toneMappingExposure =
       next.graphicsQuality === 'low'
         ? 1.0
@@ -720,15 +768,18 @@ export class RepairSceneEngine {
             ? 1.1
             : 1.14;
 
-    if (this.softboxMain && this.softboxFill) {
-      this.softboxMain.intensity =
-        next.graphicsQuality === 'ultra' ? 2.4 : next.graphicsQuality === 'high' ? 1.65 : 0;
-      this.softboxFill.intensity =
-        next.graphicsQuality === 'ultra' ? 1.45 : next.graphicsQuality === 'high' ? 0.95 : 0;
-    }
+    this.fillLight.intensity =
+      next.graphicsQuality === 'low'
+        ? 0.25
+        : next.graphicsQuality === 'medium'
+          ? 0.42
+          : next.graphicsQuality === 'high'
+            ? 0.68
+            : 0.92;
 
     if (this.bloomPass) {
-      this.bloomPass.strength = next.graphicsQuality === 'ultra' ? 0.16 : 0;
+      this.bloomPass.strength = next.graphicsQuality === 'ultra' ? 0.15 : 0;
+      this.bloomPass.enabled = next.graphicsQuality === 'ultra';
     }
 
     if (this.assembly) {
@@ -738,6 +789,7 @@ export class RepairSceneEngine {
         }
       });
     }
+    this.renderer.shadowMap.needsUpdate = allowShadows;
 
     this.toolRack.setVisible(next.showServiceTools);
     this.toolRig.setToolsVisible(next.showServiceTools);
@@ -1356,6 +1408,10 @@ export class RepairSceneEngine {
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(width, height);
     this.composer?.setSize(width, height);
+    this.bloomPass?.setSize(
+      Math.max(1, Math.floor(width * 0.5)),
+      Math.max(1, Math.floor(height * 0.5)),
+    );
   };
 
   private updatePointerNdc(e: PointerEvent): void {
@@ -1420,6 +1476,17 @@ export class RepairSceneEngine {
     }
 
     return choice;
+  }
+
+  private pickAssemblyPart(e: PointerEvent): { partId: string; point: THREE.Vector3 } | null {
+    if (!this.assembly) return null;
+    this.updatePointerNdc(e);
+    _raycaster.setFromCamera(_pointer, this.camera);
+    const hits = _raycaster.intersectObjects(this.assembly.interactiveMeshes, false);
+    const best = hits[0];
+    if (!best) return null;
+    const partId = best.object.userData.partId as string | undefined;
+    return partId ? { partId, point: best.point } : null;
   }
 
   private checkSafetyAndStagingForPart(partId: string, hitPoint: THREE.Vector3): boolean {
@@ -1572,6 +1639,9 @@ export class RepairSceneEngine {
           lastTickAudioTs: 0,
           lastParticleTs: 0,
           lastUiEmitTs: performance.now(),
+          lastRaycastTs: performance.now(),
+          cachedOverPart: true,
+          cachedBrushPoint: hit.point.clone(),
           sweepPhase: 0,
           coords,
         };
@@ -1676,7 +1746,7 @@ export class RepairSceneEngine {
   private onPointerMove = (e: PointerEvent): void => {
     const now = performance.now();
 
-    // High-frequency path for motion-based scrubbing
+    // High-frequency path for motion-based scrubbing (throttled raycast, full-rate stroke tracking)
     if (this.interactiveScrub) {
       const scrub = this.interactiveScrub;
       const pt = this.mapClientPointToStage(e.clientX, e.clientY);
@@ -1684,13 +1754,24 @@ export class RepairSceneEngine {
       scrub.lastX = pt.x;
       scrub.lastY = pt.y;
 
-      const hit = this.pickTarget(e);
-      const overPart = hit?.kind === 'part' && hit.partId === scrub.partId;
-      const brushPos = overPart
-        ? hit.point
-        : scrub.coords.cleanPoints[
-            Math.floor(scrub.progress * Math.max(1, scrub.coords.cleanPoints.length - 1))
-          ] ?? scrub.coords.installTarget;
+      if (now - scrub.lastRaycastTs >= 28) {
+        scrub.lastRaycastTs = now;
+        const hit = this.pickAssemblyPart(e);
+        const isHit = Boolean(hit && hit.partId === scrub.partId);
+        scrub.cachedOverPart = isHit;
+        if (isHit && hit) {
+          if (!scrub.cachedBrushPoint) scrub.cachedBrushPoint = hit.point.clone();
+          else scrub.cachedBrushPoint.copy(hit.point);
+        }
+      }
+
+      const overPart = scrub.cachedOverPart;
+      const brushPos =
+        overPart && scrub.cachedBrushPoint
+          ? scrub.cachedBrushPoint
+          : (scrub.coords.cleanPoints[
+              Math.floor(scrub.progress * Math.max(1, scrub.coords.cleanPoints.length - 1))
+            ] ?? scrub.coords.installTarget);
 
       if (dist > 0.6) {
         const gain = (overPart ? dist : dist * 0.62) / 460;
@@ -1709,7 +1790,7 @@ export class RepairSceneEngine {
         }
       }
 
-      if (now - scrub.lastUiEmitTs > 50 || scrub.progress >= 1) {
+      if (now - scrub.lastUiEmitTs > 55 || scrub.progress >= 1) {
         scrub.lastUiEmitTs = now;
         this.callbacks.onScrubState?.({
           active: true,
@@ -1725,12 +1806,15 @@ export class RepairSceneEngine {
       return;
     }
 
-    // Free Hot Air Blower continuous nozzle hover & particle jet
+    // Free Hot Air Blower continuous nozzle hover & particle jet (throttled raycast)
     if (this.freeHotAirHold) {
-      const hit = this.pickTarget(e);
-      if (hit?.kind === 'part') {
-        this.freeHotAirHold.point.copy(hit.point);
-        this.freeHotAirHold.partId = hit.partId;
+      if (now - this.lastDragRaycastTs >= 28) {
+        this.lastDragRaycastTs = now;
+        const hit = this.pickAssemblyPart(e);
+        if (hit) {
+          this.freeHotAirHold.point.copy(hit.point);
+          this.freeHotAirHold.partId = hit.partId;
+        }
       }
       const heat01 = (this.hotAirSettings.tempC - 100) / 380;
       const air01 = this.hotAirSettings.airflow / 100;
@@ -1742,18 +1826,21 @@ export class RepairSceneEngine {
       return;
     }
 
-    // High-frequency pin switching if dragging soldering iron or hot air nozzle across pins
+    // Pin switching if dragging soldering iron or hot air nozzle across pins (throttled)
     if (this.solderSession?.isTouching) {
-      this.updatePointerNdc(e);
-      _raycaster.setFromCamera(_pointer, this.camera);
-      const nearIdx = this.findClosestPinToRay(
-        this.solderSession.pins,
-        this.solderSession.pinDone,
-      );
-      if (nearIdx !== -1 && nearIdx !== this.solderSession.activePinIndex) {
-        this.solderSession.activePinIndex = nearIdx;
-        this.solderSession.overheatWarned = false;
-        this.emitSolderThermalState(true);
+      if (now - this.lastDragRaycastTs >= 28) {
+        this.lastDragRaycastTs = now;
+        this.updatePointerNdc(e);
+        _raycaster.setFromCamera(_pointer, this.camera);
+        const nearIdx = this.findClosestPinToRay(
+          this.solderSession.pins,
+          this.solderSession.pinDone,
+        );
+        if (nearIdx !== -1 && nearIdx !== this.solderSession.activePinIndex) {
+          this.solderSession.activePinIndex = nearIdx;
+          this.solderSession.overheatWarned = false;
+          this.emitSolderThermalState(true);
+        }
       }
       return;
     }
@@ -3262,12 +3349,20 @@ export class RepairSceneEngine {
     const step = this.getActiveDeviceCase().steps[this.currentStepIndex];
     const showTargetGlow = DIFFICULTY_PROFILES[this.difficulty].showTargetHighlights;
     const effectiveTargets = step && showTargetGlow ? this.getEffectiveStepTargets(step) : [];
-    const pulse = 0.14 + Math.sin(elapsed * 4.2) * 0.08;
     const hintActive = Boolean(this.hintPulsePartId && performance.now() < this.hintPulseUntilTs);
     if (!hintActive && this.hintPulsePartId) {
       this.hintPulsePartId = null;
     }
-    const hintPulse = 0.18 + Math.sin(elapsed * 5.6) * 0.11;
+
+    const isLow = this.settings.graphicsQuality === 'low';
+    const sig = `${this.currentStepIndex}|${this.hoveredPartId ?? ''}|${this.selectedPartId ?? ''}|${hintActive ? this.hintPulsePartId : ''}|${this.poweredOn ? 1 : 0}|${this.completedSubTargets.size}`;
+    if (isLow && sig === this.lastHighlightSignature) {
+      return;
+    }
+    this.lastHighlightSignature = sig;
+
+    const pulse = isLow ? 0.16 : 0.14 + Math.sin(elapsed * 4.2) * 0.08;
+    const hintPulse = isLow ? 0.22 : 0.18 + Math.sin(elapsed * 5.6) * 0.11;
 
     this.assembly.parts.forEach((node, partId) => {
       const isHovered = partId === this.hoveredPartId;
@@ -3297,7 +3392,7 @@ export class RepairSceneEngine {
         } else if (isSelected) {
           mat.emissive.setHex(0x64748b);
           mat.emissiveIntensity = 0.12;
-        } else {
+        } else if (mat.emissiveIntensity !== 0) {
           mat.emissive.setHex(0x000000);
           mat.emissiveIntensity = 0;
         }
@@ -3306,6 +3401,14 @@ export class RepairSceneEngine {
   }
 
   private updateAnimations(delta: number, elapsed: number): void {
+    let anyAnimating =
+      this.camTransitionActive ||
+      this.activeSequence !== null ||
+      this.interactiveScrub !== null ||
+      this.freeHotAirHold !== null ||
+      Boolean(this.solderSession?.isTouching) ||
+      Math.abs(this.explodedCurrent - this.explodedTarget) > 0.002;
+
     this.explodedCurrent = THREE.MathUtils.damp(
       this.explodedCurrent,
       this.explodedTarget,
@@ -3315,6 +3418,9 @@ export class RepairSceneEngine {
 
     if (this.assembly) {
       this.assembly.parts.forEach((node) => {
+        if (Math.abs(node.currentRemoved - node.targetRemoved) > 0.002) {
+          anyAnimating = true;
+        }
         node.currentRemoved = THREE.MathUtils.damp(
           node.currentRemoved,
           node.targetRemoved,
@@ -3339,12 +3445,14 @@ export class RepairSceneEngine {
       });
 
       // Spin cooling fans smoothly when device is powered on!
-      if (this.poweredOn) {
+      if (this.poweredOn && this.assembly.animatedFans.length > 0) {
+        anyAnimating = true;
         this.assembly.animatedFans.forEach((fan) => {
           fan.rotation.y += delta * 18.0;
         });
       }
     }
+    this.isSceneAnimating = anyAnimating;
 
     if (this.camTransitionActive) {
       const alpha = 1 - Math.exp(-7.5 * delta);
@@ -4143,6 +4251,7 @@ export class RepairSceneEngine {
     if (
       this.composer &&
       !this.isSoftwareGl &&
+      !this.adaptiveBloomSuppressed &&
       this.settings.graphicsQuality === 'ultra' &&
       !this.thermalActive
     ) {
@@ -4187,7 +4296,7 @@ export class RepairSceneEngine {
 
       const ts = performance.now();
       const fpsLimit = this.settings.fpsLimit;
-      const minIntervalMs = fpsLimit > 0 ? 1000 / fpsLimit - 1.5 : 0;
+      const minIntervalMs = fpsLimit > 0 ? (1000 / fpsLimit) * 0.88 : 0;
 
       if (!this.isSoftwareGl && minIntervalMs > 0 && ts - this.lastRenderTs < minIntervalMs) {
         this.rafId = requestAnimationFrame(tick);
@@ -4200,14 +4309,62 @@ export class RepairSceneEngine {
 
       this.controls.update();
       this.updateAnimations(delta, ts / 1000);
-      this.renderScene();
 
-      // Update live FPS counter every 400ms
+      if (this.renderer.shadowMap.enabled) {
+        this.renderFrameIndex++;
+        const shadowCadence = this.isSceneAnimating ? 2 : 8;
+        if (this.renderFrameIndex % shadowCadence === 0) {
+          this.renderer.shadowMap.needsUpdate = true;
+        }
+      }
+
+      this.renderScene();
+      const drawCostMs = performance.now() - ts;
+
+      // Update live FPS counter every 400ms & adjust anti-lag scaling cleanly
       this.fpsFrameCount++;
       const winElapsed = ts - this.fpsWindowStart;
       if (winElapsed >= 400) {
         const fps = Math.round((this.fpsFrameCount * 1000) / winElapsed);
         const frameMs = Math.round((winElapsed / this.fpsFrameCount) * 10) / 10;
+
+        if (!this.isSoftwareGl) {
+          const budgetMs = fpsLimit === 120 ? 13 : fpsLimit === 30 ? 41 : 23;
+          if (frameMs > budgetMs || drawCostMs > 18) {
+            this.slowWindowStreak++;
+            this.fastWindowStreak = 0;
+            if (this.slowWindowStreak >= 2) {
+              this.slowWindowStreak = 0;
+              if (this.adaptiveScaleFactor > 0.68) {
+                this.adaptiveScaleFactor = Math.max(0.68, this.adaptiveScaleFactor - 0.1);
+                this.applyEffectivePixelRatio();
+              } else if (this.settings.graphicsQuality === 'ultra' && !this.adaptiveBloomSuppressed) {
+                this.adaptiveBloomSuppressed = true;
+                if (this.bloomPass) this.bloomPass.enabled = false;
+              }
+            }
+          } else if (frameMs < budgetMs * 0.78 && drawCostMs < 10) {
+            this.slowWindowStreak = 0;
+            this.fastWindowStreak++;
+            if (this.fastWindowStreak >= 7) {
+              this.fastWindowStreak = 0;
+              if (this.adaptiveScaleFactor < 1.0) {
+                this.adaptiveScaleFactor = Math.min(1.0, this.adaptiveScaleFactor + 0.05);
+                this.applyEffectivePixelRatio();
+              }
+              if (this.adaptiveBloomSuppressed && this.adaptiveScaleFactor >= 0.9) {
+                this.adaptiveBloomSuppressed = false;
+                if (this.bloomPass && this.settings.graphicsQuality === 'ultra') {
+                  this.bloomPass.enabled = true;
+                }
+              }
+            }
+          } else {
+            this.slowWindowStreak = 0;
+            this.fastWindowStreak = 0;
+          }
+        }
+
         this.callbacks.onTelemetry({
           fps,
           frameMs,
@@ -4261,8 +4418,6 @@ export class RepairSceneEngine {
     this.toolRig.dispose();
     this.bloomPass?.dispose();
     this.composer?.dispose();
-    this.softboxMain?.dispose();
-    this.softboxFill?.dispose();
     this.envRenderTarget?.dispose();
     this.controls.dispose();
 

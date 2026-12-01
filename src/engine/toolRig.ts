@@ -1183,9 +1183,11 @@ export class WorkbenchToolRig {
           this.redContactRing.scale.set(s, s, 1);
         }
 
-        this.actionLight.position
-          .copy(this.redProbeTargetWorld)
-          .add(new THREE.Vector3(0, 0.14, 0));
+        this.actionLight.position.set(
+          this.redProbeTargetWorld.x,
+          this.redProbeTargetWorld.y + 0.14,
+          this.redProbeTargetWorld.z,
+        );
       } else {
         this.blackContactRing.visible = false;
         this.redContactRing.visible = false;

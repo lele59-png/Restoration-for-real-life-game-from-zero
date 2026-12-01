@@ -291,6 +291,12 @@ export class WorkshopWalkthroughEngine {
   private lastInteractCheckTs = 0;
   private lastBubbleEmitTs = 0;
   private hadVisibleBubbles = false;
+  private isMobileViewport = false;
+  private adaptiveScaleFactor = 1.0;
+  private renderFrameIndex = 0;
+  private hasMovingCustomer = false;
+  private slowWindowStreak = 0;
+  private fastWindowStreak = 0;
 
   // Dispose tracking
   private geometries: THREE.BufferGeometry[] = [];
@@ -356,6 +362,9 @@ export class WorkshopWalkthroughEngine {
   private initScene(): void {
     const width = this.container.clientWidth || window.innerWidth;
     const height = this.container.clientHeight || window.innerHeight;
+    this.isMobileViewport =
+      (typeof navigator !== 'undefined' && (navigator.maxTouchPoints ?? 0) > 0) ||
+      Math.min(width, height) < 640;
 
     this.renderer = new THREE.WebGLRenderer({
       antialias: !this.isSoftwareGl && this.settings.graphicsQuality !== 'low',
@@ -366,6 +375,8 @@ export class WorkshopWalkthroughEngine {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.06;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.autoUpdate = false;
+    this.renderer.shadowMap.needsUpdate = true;
     this.container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
@@ -1201,24 +1212,37 @@ export class WorkshopWalkthroughEngine {
         node.goal.set(-1.35 + index * 0.85, 0, -2.85);
       }
     });
+    this.renderer.shadowMap.needsUpdate = true;
   }
 
   public setMoveInput(x: number, z: number): void {
     this.virtualMove.set(THREE.MathUtils.clamp(x, -1, 1), THREE.MathUtils.clamp(z, -1, 1));
   }
 
+  private applyEffectivePixelRatio(): void {
+    const dprCap = this.isMobileViewport ? 1.5 : 2.0;
+    const dprBase = this.isSoftwareGl ? 1.0 : Math.min(window.devicePixelRatio || 1, dprCap);
+    const qualityCap =
+      this.settings.graphicsQuality === 'low'
+        ? 0.85
+        : this.settings.graphicsQuality === 'medium'
+          ? 1.2
+          : this.settings.graphicsQuality === 'high'
+            ? 1.6
+            : dprCap;
+    const rawRatio = Math.min(qualityCap, dprBase * this.settings.renderScale);
+    const targetRatio = Math.max(0.6, rawRatio * this.adaptiveScaleFactor);
+    if (Math.abs(this.renderer.getPixelRatio() - targetRatio) > 0.02) {
+      this.renderer.setPixelRatio(targetRatio);
+    }
+  }
+
   public applySettings(next: RepairSettings): void {
     this.settings = { ...next };
-    const dprBase = this.isSoftwareGl ? 1.0 : Math.min(window.devicePixelRatio || 1, 2);
-    const qualityCap =
-      next.graphicsQuality === 'low'
-        ? 0.85
-        : next.graphicsQuality === 'medium'
-          ? 1.25
-          : next.graphicsQuality === 'high'
-            ? 1.75
-            : 2.0;
-    this.renderer.setPixelRatio(Math.max(0.65, Math.min(qualityCap, dprBase * next.renderScale)));
+    this.adaptiveScaleFactor = 1.0;
+    this.slowWindowStreak = 0;
+    this.fastWindowStreak = 0;
+    this.applyEffectivePixelRatio();
 
     this.scene.environmentIntensity =
       next.graphicsQuality === 'low'
@@ -1240,19 +1264,20 @@ export class WorkshopWalkthroughEngine {
     const allowShadows = !this.isSoftwareGl && next.shadowsEnabled && next.graphicsQuality !== 'low';
     this.renderer.shadowMap.enabled = allowShadows;
     this.cityMoon.castShadow = allowShadows;
-    this.shopLight.castShadow =
-      allowShadows && (next.graphicsQuality === 'high' || next.graphicsQuality === 'ultra');
+    // Never cast 6-face cubemap PointLight shadows in walkthrough (prevents GPU stall in High/Ultra)
+    this.shopLight.castShadow = false;
 
     const maxTex = this.renderer.capabilities.maxTextureSize || 2048;
     const targetShadowSize =
       next.graphicsQuality === 'ultra' || next.graphicsQuality === 'high'
-        ? Math.min(2048, maxTex)
-        : 1024;
+        ? Math.min(1024, maxTex)
+        : 512;
     if (this.cityMoon.shadow.mapSize.width !== targetShadowSize) {
       this.cityMoon.shadow.mapSize.set(targetShadowSize, targetShadowSize);
       this.cityMoon.shadow.map?.dispose();
       this.cityMoon.shadow.map = null;
     }
+    this.renderer.shadowMap.needsUpdate = allowShadows;
   }
 
   public triggerPrimaryInteract(): void {
@@ -1410,12 +1435,14 @@ export class WorkshopWalkthroughEngine {
     }
 
     // 2. Update customer avatars
+    let anyMoving = false;
     for (const [id, node] of this.customers.entries()) {
       const dx = node.goal.x - node.pos.x;
       const dz = node.goal.z - node.pos.z;
       const dist = Math.hypot(dx, dz);
 
       if (dist > 0.08) {
+        anyMoving = true;
         const step = Math.min(dist, 1.45 * delta);
         node.pos.x += (dx / dist) * step;
         node.pos.z += (dz / dist) * step;
@@ -1447,6 +1474,7 @@ export class WorkshopWalkthroughEngine {
         );
       }
     }
+    this.hasMovingCustomer = anyMoving;
 
     // 3. Beacon hover pulse
     const s = 1 + Math.sin(elapsed * 4.5) * 0.08;
@@ -1568,18 +1596,14 @@ export class WorkshopWalkthroughEngine {
 
       const ts = performance.now();
       const fpsLimit = this.settings.fpsLimit;
-      const minInterval = fpsLimit > 0 ? 1000 / fpsLimit : 0;
+      const minInterval = fpsLimit > 0 ? (1000 / fpsLimit) * 0.88 : 0;
 
-      if (minInterval > 0 && ts - this.lastRenderTs < minInterval * 0.92) {
-        if (this.isSoftwareGl) {
-          this.timeoutId = window.setTimeout(tick, 16);
-        } else {
-          this.rafId = requestAnimationFrame(tick);
-        }
+      if (!this.isSoftwareGl && minInterval > 0 && ts - this.lastRenderTs < minInterval) {
+        this.rafId = requestAnimationFrame(tick);
         return;
       }
 
-      const delta = Math.min(0.1, (ts - this.lastLoopTs) / 1000);
+      const delta = Math.min(0.08, Math.max(0.001, (ts - this.lastLoopTs) / 1000));
       this.lastLoopTs = ts;
       this.lastRenderTs = ts;
 
@@ -1587,8 +1611,17 @@ export class WorkshopWalkthroughEngine {
       this.updateCustomersAndTraffic(delta, ts / 1000);
       this.updateInteractTarget(ts);
 
+      if (this.renderer.shadowMap.enabled) {
+        this.renderFrameIndex++;
+        const shadowCadence = this.hasMovingCustomer ? 3 : 10;
+        if (this.renderFrameIndex % shadowCadence === 0) {
+          this.renderer.shadowMap.needsUpdate = true;
+        }
+      }
+
       this.renderer.render(this.scene, this.camera);
       this.updateCustomerBubbles(ts);
+      const drawCostMs = performance.now() - ts;
 
       this.fpsFrameCount++;
       const winElapsed = ts - this.fpsWindowStart;
@@ -1597,6 +1630,31 @@ export class WorkshopWalkthroughEngine {
         const frameMs = Math.round((winElapsed / Math.max(1, this.fpsFrameCount)) * 10) / 10;
         this.fpsFrameCount = 0;
         this.fpsWindowStart = ts;
+
+        if (!this.isSoftwareGl) {
+          const budgetMs = fpsLimit === 120 ? 13 : fpsLimit === 30 ? 41 : 23;
+          if (frameMs > budgetMs || drawCostMs > 18) {
+            this.slowWindowStreak++;
+            this.fastWindowStreak = 0;
+            if (this.slowWindowStreak >= 2 && this.adaptiveScaleFactor > 0.68) {
+              this.adaptiveScaleFactor = Math.max(0.68, this.adaptiveScaleFactor - 0.1);
+              this.applyEffectivePixelRatio();
+              this.slowWindowStreak = 0;
+            }
+          } else if (frameMs < budgetMs * 0.78 && drawCostMs < 10) {
+            this.slowWindowStreak = 0;
+            this.fastWindowStreak++;
+            if (this.fastWindowStreak >= 6 && this.adaptiveScaleFactor < 1.0) {
+              this.adaptiveScaleFactor = Math.min(1.0, this.adaptiveScaleFactor + 0.05);
+              this.applyEffectivePixelRatio();
+              this.fastWindowStreak = 0;
+            }
+          } else {
+            this.slowWindowStreak = 0;
+            this.fastWindowStreak = 0;
+          }
+        }
+
         this.callbacks.onTelemetry?.({
           fps,
           frameMs,

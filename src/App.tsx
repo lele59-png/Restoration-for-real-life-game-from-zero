@@ -316,7 +316,10 @@ function loadSettings(): RepairSettings {
           ? p.language
           : DEFAULT_REPAIR_SETTINGS.language,
       graphicsQuality:
-        p.graphicsQuality === 'low' || p.graphicsQuality === 'medium' || p.graphicsQuality === 'high'
+        p.graphicsQuality === 'low' ||
+        p.graphicsQuality === 'medium' ||
+        p.graphicsQuality === 'high' ||
+        p.graphicsQuality === 'ultra'
           ? p.graphicsQuality
           : DEFAULT_REPAIR_SETTINGS.graphicsQuality,
       fpsLimit:
@@ -332,7 +335,7 @@ function loadSettings(): RepairSettings {
           ? p.particlesEnabled
           : DEFAULT_REPAIR_SETTINGS.particlesEnabled,
       renderScale:
-        typeof p.renderScale === 'number' && p.renderScale >= 0.7 && p.renderScale <= 1.5
+        typeof p.renderScale === 'number' && p.renderScale >= 0.65 && p.renderScale <= 1.5
           ? p.renderScale
           : DEFAULT_REPAIR_SETTINGS.renderScale,
       showFpsCounter:
@@ -522,6 +525,8 @@ export default function App() {
   const toolMaintenanceRef = useRef<ToolMaintenanceState>(toolMaintenance);
   const hotAirSettingsRef = useRef<HotAirSettings>(hotAirSettings);
   const settingsRef = useRef<RepairSettings>(settings);
+  const settingsOpenRef = useRef<boolean>(settingsOpen);
+  const lastTelemetryEmitRef = useRef<number>(0);
   const actionProgressRef = useRef<ActionProgressState | null>(actionProgress);
   const activeCustomerOrderRef = useRef<CustomerOrder | null>(activeCustomerOrder);
 
@@ -533,8 +538,29 @@ export default function App() {
   toolMaintenanceRef.current = toolMaintenance;
   hotAirSettingsRef.current = hotAirSettings;
   settingsRef.current = settings;
+  settingsOpenRef.current = settingsOpen;
   actionProgressRef.current = actionProgress;
   activeCustomerOrderRef.current = activeCustomerOrder;
+
+  const handleTelemetry = useCallback((next: PerformanceTelemetry) => {
+    const now = performance.now();
+    const visible = settingsRef.current.showFpsCounter || settingsOpenRef.current;
+    if (!visible && now - lastTelemetryEmitRef.current < 2500) {
+      return;
+    }
+    setTelemetry((prev) => {
+      if (
+        prev.fps === next.fps &&
+        Math.abs(prev.frameMs - next.frameMs) < 0.6 &&
+        prev.isSoftwareGl === next.isSoftwareGl &&
+        prev.gpuName === next.gpuName
+      ) {
+        return prev;
+      }
+      lastTelemetryEmitRef.current = now;
+      return next;
+    });
+  }, []);
 
   // Keep document <html lang="..."> synced with selected language
   useEffect(() => {
@@ -790,7 +816,7 @@ export default function App() {
       settings,
       difficulty,
       {
-      onTelemetry: (t) => setTelemetry(t),
+      onTelemetry: (t) => handleTelemetry(t),
       onPartHover: (part) => setHoveredPart(part),
       onPartSelected: (part) => setSelectedPart(part),
       onMultimeterProbe: (probe) => setMultimeterProbe(probe),
@@ -1742,7 +1768,7 @@ export default function App() {
           onOpenSettings={() => setSettingsOpen(true)}
           onOpenGuide={() => setGuideOpen(true)}
           onEnterFullscreenLandscape={() => handleEnterFullscreenLandscape(false)}
-          onTelemetry={(t) => setTelemetry(t)}
+          onTelemetry={handleTelemetry}
         />
       )}
 
