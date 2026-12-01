@@ -122,72 +122,72 @@ export function getPhoneFaultComplaint(
   const templates: Record<PhoneFaultType, Record<AppLanguage, string[]>> = {
     swollen_battery: {
       ms: [
-        `Tolong cik, bateri ${modelName} saya dah kembung sampai penutup belakang terangkat dan cepat terpadam!`,
-        `Bateri ${modelName} ini menggelembung dan panas, peratus terus jatuh dari 60% ke 0%.`,
+        `Tolong cik, belakang ${modelName} saya tiba-tiba terangkat dan telefon cepat terpadam sendiri!`,
+        `${modelName} ini rasa panas dan peratus bateri terus jatuh mendadak bila cabut pengecas.`,
       ],
       id: [
-        `Tolong mas, baterai ${modelName} saya sudah kembung sampai casing belakang terangkat dan cepat mati!`,
-        `Baterai ${modelName} ini menggelembung dan panas, persentase langsung drop ke 0%.`,
+        `Tolong mas, bagian belakang ${modelName} saya agak terangkat dan HP cepat mati sendiri!`,
+        `${modelName} ini terasa hangat dan baterainya langsung drop habis saat kabel dilepas.`,
       ],
       en: [
-        `Please help, my ${modelName} battery swelled up and pushed the back cover open!`,
-        `The battery in this ${modelName} is puffy, runs hot, and shuts down right after unplugging.`,
+        `Please help, the back of my ${modelName} started lifting up and it shuts off quickly!`,
+        `My ${modelName} gets warm and drops straight to zero right after unplugging.`,
       ],
     },
     charging_port: {
       ms: [
-        `Lubang cas ${modelName} saya rosak dan longgar, cucuk kabel charger langsung tiada arus masuk!`,
-        `Charging port ${modelName} ini terbakar sedikit semalam sebab kabel rosak, terus tak boleh cas.`,
+        `Bila cucuk kabel cas ke ${modelName} saya langsung tak masuk, rasa longgar saja lubang bawahnya.`,
+        `${modelName} ini sempat berbau hangit sikit masa cas semalam, lepas tu terus tak boleh cas.`,
       ],
       id: [
-        `Port cas ${modelName} saya rusak dan longgar, dicolok charger tidak ada arus masuk sama sekali!`,
-        `Lubang charger ${modelName} sempat bau gosong semalam, sekarang tidak bisa mengecas.`,
+        `Waktu dicolok kabel cas ke ${modelName} saya tidak masuk sama sekali, terasa longgar.`,
+        `${modelName} ini sempat bau gosong sedikit semalam waktu dicas, sekarang tidak mau mengisi.`,
       ],
       en: [
-        `The charging port on my ${modelName} is burnt and loose — plugging in a cable gives zero charge.`,
-        `My ${modelName} charging socket sparked slightly yesterday and now refuses to charge.`,
+        `My ${modelName} won’t charge when I plug in the cable — the bottom port feels loose.`,
+        `There was a slight burnt smell while charging my ${modelName} last night, and now it won’t charge.`,
       ],
     },
     lcd_broken: {
       ms: [
-        `Telefon ${modelName} saya terjatuh tadi, skrin LCD terus retak pecah dan paparan hitam bergaris!`,
-        `Skrin ${modelName} pecah teruk tidak nampak gambar langsung walaupun telefon masih bergetar.`,
+        `Telefon ${modelName} saya terjatuh tadi, skrin terus retak dan nampak hitam bergaris!`,
+        `Skrin ${modelName} pecah tak nampak apa-apa walaupun bunyi notifikasi masih keluar.`,
       ],
       id: [
-        `HP ${modelName} saya jatuh tadi, layar LCD langsung retak pecah dan bergaris hitam!`,
-        `Layar ${modelName} pecah gelap total tidak bisa disentuh padahal mesin masih bunyi notifikasi.`,
+        `HP ${modelName} saya jatuh tadi, layarnya langsung retak dan gelap bergaris!`,
+        `Layar ${modelName} pecah tidak kelihatan gambar padahal masih bunyi kalau ada pesan masuk.`,
       ],
       en: [
-        `I dropped my ${modelName} — the LCD screen cracked badly and stays black with lines.`,
-        `The display glass on this ${modelName} shattered; touch and backlight are completely dead.`,
+        `I dropped my ${modelName} earlier — the screen cracked and only shows black lines now.`,
+        `The display on this ${modelName} is dark and shattered, though I can still hear notifications.`,
       ],
     },
     power_button: {
       ms: [
-        `Butang On/Off ${modelName} saya rosak dan sangkut, tekan macam mana pun telefon tak mahu hidup!`,
-        `Suis power ${modelName} tenggelam teroksida — kadang hidup sendiri lepas tu terus restart bootloop.`,
+        `Butang tepi ${modelName} saya sangkut keras, tekan macam mana pun telefon tak mahu hidup!`,
+        `${modelName} ni tiba-tiba asyik hidup-padam sendiri berulang kali macam butangnya tersekat.`,
       ],
       id: [
-        `Tombol On/Off ${modelName} saya rusak dan macet, ditekan berkali-kali tidak mau menyala!`,
-        `Switch power ${modelName} ini teroksidasi dan nyangkut — HP sering restart sendiri terus-terusan.`,
+        `Tombol samping ${modelName} saya macet keras, ditekan berkali-kali HP tidak mau nyala!`,
+        `${modelName} ini sering nyala-mati sendiri terus-terusan seperti tombolnya kepencet.`,
       ],
       en: [
-        `The On/Off power button on my ${modelName} is stuck and won’t wake the phone!`,
-        `My ${modelName} side power switch is corroded and shorted — it keeps boot-looping on its own.`,
+        `The side button on my ${modelName} is stuck and pressing it won’t wake the phone!`,
+        `My ${modelName} keeps turning off and restarting on its own as if the button is jammed.`,
       ],
     },
     mainboard_short: {
       ms: [
-        `${modelName} saya tiba-tiba mati total dan papan induk bahagian atas rasa panas membakar bila masuk cas!`,
-        `Kedai sebelum ini kata motherboard ${modelName} saya ada litar pintas (short) pada cip kuasa PMIC.`,
+        `${modelName} saya tiba-tiba mati terus masa guna, lepas tu terasa panas sangat bila dicucuk cas!`,
+        `Telefon ${modelName} ni langsung senyap tak hidup, tapi bahagian atasnya cepat jadi panas bila dicas.`,
       ],
       id: [
-        `${modelName} saya mati total mendadak dan bagian atas mesin terasa sangat panas saat dicolok!`,
-        `Mainboard ${modelName} ini sepertinya konslet di area IC power PMIC sehingga langsung mati.`,
+        `${modelName} saya mati total mendadak waktu dipakai, dan bagian atasnya panas sekali saat dicolok!`,
+        `${modelName} ini tidak mau menyala sama sekali, tapi bodi atasnya langsung panas kalau dicas.`,
       ],
       en: [
-        `My ${modelName} died abruptly and the upper mainboard gets scorching hot when plugged in!`,
-        `Suspecting a VCC_MAIN / PMIC short circuit on this ${modelName} logic board.`,
+        `My ${modelName} suddenly died while I was using it, and the top gets very hot when plugged in!`,
+        `This ${modelName} won’t turn on at all, and the upper half warms up fast on a charger.`,
       ],
     },
   };
@@ -466,16 +466,35 @@ export function applyPhoneFaultCaseOverlay(
         realLifeTip: T(lang, 'Kunci pelat EMI agar soket tidak tercabut bila terjatuh.', 'Pelat EMI menjaga soket tetap rapat saat benturan.', 'Prevents connectors from popping loose if dropped.'),
       },
       {
+        id: 'pf_step_apply_glue',
+        title: T(lang, 'Sapu Gam Pengedap Skrin Kalis Air', 'Pasang Lem Segel Layar Tahan Air', 'Apply Waterproof Display Glue'),
+        actionKind: 'apply_glue',
+        requiredTool: 'thermal',
+        targetPartIds: [pIds.coverId, pIds.mainboardId],
+        instruction: T(
+          lang,
+          'Pilih Alat Cecair/Gam (6) dan klik bingkai atau Modul Skrin untuk menyapu gam pengedap keliling sebelum menutup skrin.',
+          'Pilih Alat Cairan/Lem (6) dan klik rangka atau Modul Layar untuk mengoles lem segel keliling sebelum menutup layar.',
+          'Select Liquid / Glue Tool (6) and click the frame or Display Module to apply perimeter waterproof adhesive before sealing.',
+        ),
+        realLifeTip: T(
+          lang,
+          'Pastikan jalur gam kemas di bibir rangka tanpa terkena kamera hadapan atau Face ID.',
+          'Pastikan jalur lem rapi di bibir rangka agar tidak mengenai sensor Face ID.',
+          'Keep the adhesive bead neatly along the outer frame lip clear of Face ID optics.',
+        ),
+      },
+      {
         id: 'pf_step_reinstall_cover',
-        title: T(lang, 'Tutup Modul Skrin Depan', 'Tutup Modul Layar Depan', 'Close Front Display'),
+        title: T(lang, 'Tutup & Rapatkan Modul Skrin Depan', 'Tutup & Rapatkan Modul Layar Depan', 'Close & Seal Front Display'),
         actionKind: 'reinstall_cover',
         requiredTool: 'inspect',
         targetPartIds: [pIds.coverId],
         instruction: T(
           lang,
-          'Pilih Inspeksi (1) dan klik Modul Skrin untuk merapatkan skrin ke rangka.',
-          'Pilih Inspeksi (1) dan klik Modul Layar untuk menutup bodi iPhone.',
-          'Select Inspect (1) and click the Display Module to seal it back into the frame.',
+          'Pilih Inspeksi (1) dan klik Modul Skrin untuk menekan & merapatkan skrin ke rangka bergam.',
+          'Pilih Inspeksi (1) dan klik Modul Layar untuk menekan rata layar ke rangka berlem.',
+          'Select Inspect (1) and click the Display Module to press and seal it flush onto the glued frame.',
         ),
         realLifeTip: T(lang, 'Pastikan klip atas masuk dahulu tanpa menjepit fleksibel.', 'Masukkan klip atas dulu secara perlahan.', 'Seat the top clips first without pinching flex cables.'),
       },
@@ -511,18 +530,37 @@ export function applyPhoneFaultCaseOverlay(
         realLifeTip: T(lang, 'Periksa kabel antena tidak tersepit sebelum mengetatkan skru.', 'Cek kabel koaksial agar tidak terjepit.', 'Verify antenna cables sit in their channels before tightening.'),
       },
       {
+        id: 'pf_step_apply_glue',
+        title: T(lang, 'Pasang Gam Bingkai (B-7000) Keliling', 'Pasang Lem Bingkai (B-7000) Keliling', 'Apply Perimeter Frame Glue (B-7000)'),
+        actionKind: 'apply_glue',
+        requiredTool: 'thermal',
+        targetPartIds: [pIds.coverId, pIds.mainboardId],
+        instruction: T(
+          lang,
+          'Pilih Alat Cecair/Gam (6) dan klik casis atau penutup belakang untuk menyapu jalur gam B-7000 di sekeliling bibir bingkai sebelum memasang penutup.',
+          'Pilih Alat Cairan/Lem (6) dan klik sasis atau penutup belakang untuk mengoles jalur lem B-7000 di bibir frame sebelum memasang casing.',
+          'Select Liquid / Glue Tool (6) and click the chassis or rear cover to apply a clean B-7000 bead along the frame lip before closing.',
+        ),
+        realLifeTip: T(
+          lang,
+          'Sapu gam B-7000 secara rata di sekeliling bibir luar bingkai supaya penutup melekat kukuh tanpa masuk ke bahagian kamera.',
+          'Oleskan lem B-7000 tipis merata di bibir frame agar casing menempel rapat dan tidak meluber ke modul kamera.',
+          'Run a neat B-7000 bead along the outer midframe lip so the cover bonds flush without spilling onto camera lenses.',
+        ),
+      },
+      {
         id: 'pf_step_reinstall_cover',
-        title: T(lang, `Pasang Semula ${pIds.coverLabel.ms}`, `Pasang Kembali ${pIds.coverLabel.id}`, `Reinstall ${pIds.coverLabel.en}`),
+        title: T(lang, `Pasang & Rapatkan ${pIds.coverLabel.ms}`, `Pasang & Rapatkan ${pIds.coverLabel.id}`, `Seat & Seal ${pIds.coverLabel.en}`),
         actionKind: 'reinstall_cover',
         requiredTool: 'inspect',
         targetPartIds: [pIds.coverId],
         instruction: T(
           lang,
-          `Pilih Inspeksi (1) dan klik ${pIds.coverLabel.ms} untuk menutup bodi telefon.`,
-          `Pilih Inspeksi (1) dan klik ${pIds.coverLabel.id} untuk menutup bodi HP.`,
-          `Select Inspect (1) and click the ${pIds.coverLabel.en} to close the housing.`,
+          `Pilih Inspeksi (1) dan klik ${pIds.coverLabel.ms} untuk menekan rata & merapatkan bodi telefon di atas gam bingkai.`,
+          `Pilih Inspeksi (1) dan klik ${pIds.coverLabel.id} untuk menekan rata & merapatkan bodi HP di atas lem frame.`,
+          `Select Inspect (1) and click the ${pIds.coverLabel.en} to press and seal the housing flush over the adhesive.`,
         ),
-        realLifeTip: T(lang, 'Uji nyala telefon sebelum menutup lem kekal pada kes sebenar.', 'Selalu tes nyala sebelum menempel lem permanen.', 'Always test before applying permanent adhesive.'),
+        realLifeTip: T(lang, 'Tekan perlahan keempat-empat bucu supaya gam melekat rata tanpa celah.', 'Tekan merata keempat sudut agar lem B-7000 menempel rapat.', 'Press all four corners evenly so the frame adhesive seals flush.'),
       },
     );
   }

@@ -798,6 +798,7 @@ export interface UiTextDictionary {
     reinstalledCover: (partName: string) => string;
     cleanedPart: (partName: string) => string;
     appliedPaste: (partName: string) => string;
+    appliedGlue: (partName: string) => string;
     needCleanBeforePaste: string;
     replacedPart: (partName: string) => string;
     reflowedPart: (partName: string) => string;
@@ -814,6 +815,8 @@ export interface UiTextDictionary {
       hvPsuSource: string;
       hvMonitorSource: string;
       hvAmpSource: string;
+      hvInvSource: string;
+      hvAdpSource: string;
       batDisconnectedStatus: string;
       batReplacedStatus: string;
       batDropStatus: string;
@@ -823,6 +826,7 @@ export interface UiTextDictionary {
       phone4gSource: string;
       iosSource: string;
       laptopSource: string;
+      pbSource: string;
     };
     journalMilestone: {
       safety_secured: (title: string) => string;
@@ -859,6 +863,15 @@ export interface UiTextDictionary {
       processDischargeDetail: string;
       processSpudger: string;
       processSpudgerDetail: string;
+      processHeatCover: string;
+      processHeatCoverDetail: string;
+      processPryCover: string;
+      processPryCoverDetail: string;
+      processLiftCover: string;
+      processApplyGlue: string;
+      processApplyGlueDetail: string;
+      processPressCover: string;
+      processPressCoverDetail: string;
     };
   };
 }
@@ -1173,6 +1186,7 @@ export const UI_TEXT: Record<AppLanguage, UiTextDictionary> = {
       reinstalledCover: (p) => `${p} dipasang semula dengan kemas.`,
       cleanedPart: (p) => `${p} dibersihkan dengan IPA 99% sehingga bebas habuk/kakisan.`,
       appliedPaste: (p) => `Pes termal baharu disapu rata pada ${p}.`,
+      appliedGlue: (p) => `Gam bingkai B-7000 disapu rata di sekeliling bingkai untuk ${p}.`,
       needCleanBeforePaste: 'Bersihkan sisa pes lama / habuk pada die dahulu sebelum menyapu pes baharu!',
       replacedPart: (p) => `${p} diganti baharu dengan pateri berkilat & kukuh!`,
       reflowedPart: (p) => `Pateri semula (reflow) kaki ${p} selesai — sambungan kukuh & berkilat!`,
@@ -1190,6 +1204,8 @@ export const UI_TEXT: Record<AppLanguage, UiTextDictionary> = {
         hvPsuSource: 'Elco Primer 400V SMPS',
         hvMonitorSource: 'Elco Primer Board LIPS',
         hvAmpSource: 'Elco Bekalan ±25V',
+        hvInvSource: 'Kapasitor Bas DC 400V Inverter',
+        hvAdpSource: 'Elco Primer 400V Adapter',
         batDisconnectedStatus: 'FPC Terputus (Selamat)',
         batReplacedStatus: 'Sel Baharu Dipasang',
         batDropStatus: 'Voltan Drop / Service',
@@ -1199,6 +1215,7 @@ export const UI_TEXT: Record<AppLanguage, UiTextDictionary> = {
         phone4gSource: 'Bateri Li-Ion 4G 4000mAh',
         iosSource: 'Bateri L-Shape iPhone 4422mAh',
         laptopSource: 'Bateri 3-Cell 11.4V',
+        pbSource: 'Pek Li-Po Powerbank 20,000mAh',
       },
       journalMilestone: {
         safety_secured: (t) => `Prosedur keselamatan K3 diselesaikan: ${t}.`,
@@ -1235,6 +1252,15 @@ export const UI_TEXT: Record<AppLanguage, UiTextDictionary> = {
         processDischargeDetail: 'Merapatkan probe perintang 2.2kΩ merentasi terminal + dan -...',
         processSpudger: 'Mengumpil / Memasang Penyambung',
         processSpudgerDetail: 'Menggunakan spudger nilon ESD dengan berhati-hati...',
+        processHeatCover: 'Fasa 1/3 · Memanas Gam Tepi Penutup',
+        processHeatCoverDetail: 'Melembutkan pelekat keliling penutup (70°C)...',
+        processPryCover: 'Fasa 2/3 · Membuka Klip & Pelekat Keliling',
+        processPryCoverDetail: 'Meluncurkan pick plastik mengelilingi keempat-empat sisi bingkai...',
+        processLiftCover: 'Fasa 3/3 · Mengangkat Penutup ke Tepi',
+        processApplyGlue: 'Menyapu Gam Bingkai B-7000 Keliling',
+        processApplyGlueDetail: 'Menarik garisan gam halus tepat di atas bibir bingkai casis...',
+        processPressCover: 'Menekan & Merapatkan Penutup Telefon',
+        processPressCoverDetail: 'Menekap kesemua bucu & klip bingkai hingga rapat rata...',
       },
     },
   },
@@ -1548,6 +1574,7 @@ export const UI_TEXT: Record<AppLanguage, UiTextDictionary> = {
       reinstalledCover: (p) => `${p} dipasang kembali dengan rapat.`,
       cleanedPart: (p) => `${p} dibersihkan dengan IPA 99% hingga bebas debu/korosi.`,
       appliedPaste: (p) => `Pasta termal baru dioleskan merata pada ${p}.`,
+      appliedGlue: (p) => `Lem B-7000 dioleskan melingkar di tepi frame untuk ${p}.`,
       needCleanBeforePaste: 'Bersihkan kerak pasta lama / debu pada die dulu sebelum mengoles pasta baru!',
       replacedPart: (p) => `${p} diganti baru dengan solderan mengilap & kokoh!`,
       reflowedPart: (p) => `Solder ulang (reflow) kaki ${p} selesai — sambungan solid & mengilap!`,
@@ -1565,6 +1592,8 @@ export const UI_TEXT: Record<AppLanguage, UiTextDictionary> = {
         hvPsuSource: 'Elco Primer 400V SMPS',
         hvMonitorSource: 'Elco Primer Board LIPS',
         hvAmpSource: 'Elco Suplai ±25V',
+        hvInvSource: 'Kapasitor Bus DC 400V Inverter',
+        hvAdpSource: 'Elco Primer 400V Adapter',
         batDisconnectedStatus: 'FPC Terputus (Aman)',
         batReplacedStatus: 'Sel Baru Terpasang',
         batDropStatus: 'Tegangan Drop / Service',
@@ -1574,6 +1603,7 @@ export const UI_TEXT: Record<AppLanguage, UiTextDictionary> = {
         phone4gSource: 'Baterai Li-Ion 4G 4000mAh',
         iosSource: 'Baterai L-Shape iPhone 4422mAh',
         laptopSource: 'Baterai 3-Cell 11.4V',
+        pbSource: 'Pek Li-Po Powerbank 20,000mAh',
       },
       journalMilestone: {
         safety_secured: (t) => `Prosedur keselamatan K3 selesai: ${t}.`,
@@ -1610,6 +1640,15 @@ export const UI_TEXT: Record<AppLanguage, UiTextDictionary> = {
         processDischargeDetail: 'Menghubungkan probe resistor 2.2kΩ di antara kaki + dan -...',
         processSpudger: 'Membuka / Memasang Konektor',
         processSpudgerDetail: 'Menggunakan spudger nilon ESD secara hati-hati...',
+        processHeatCover: 'Fase 1/3 · Memanaskan Lem Tepi Penutup',
+        processHeatCoverDetail: 'Melunakkan perekat keliling penutup belakang/layar (70°C)...',
+        processPryCover: 'Fase 2/3 · Membuka Klip & Segel Keliling',
+        processPryCoverDetail: 'Menggeser pick pembuka plastik mengelilingi 4 sisi frame...',
+        processLiftCover: 'Fase 3/3 · Mengangkat Penutup ke Samping',
+        processApplyGlue: 'Memasang Lem Bingkai B-7000 Melingkar',
+        processApplyGlueDetail: 'Mengalirkan jalur lem B-7000 tipis di atas bibir frame sasis...',
+        processPressCover: 'Menekan & Merapatkan Penutup HP',
+        processPressCoverDetail: 'Menekan sudut dan sisi casing hingga menempel rata & rapat...',
       },
     },
   },
@@ -1923,6 +1962,7 @@ export const UI_TEXT: Record<AppLanguage, UiTextDictionary> = {
       reinstalledCover: (p) => `${p} reinstalled and seated flush.`,
       cleanedPart: (p) => `${p} cleaned with 99% IPA — dust and corrosion removed.`,
       appliedPaste: (p) => `Fresh thermal paste applied evenly to ${p}.`,
+      appliedGlue: (p) => `B-7000 frame adhesive bead applied smoothly around bezel for ${p}.`,
       needCleanBeforePaste: 'Clean old crusty paste / dust off the die first before applying fresh paste!',
       replacedPart: (p) => `${p} replaced with clean, shiny solder joints!`,
       reflowedPart: (p) => `Reflowed ${p} pins — solid shiny fillets restored!`,
@@ -1940,6 +1980,8 @@ export const UI_TEXT: Record<AppLanguage, UiTextDictionary> = {
         hvPsuSource: '400V Primary Bulk Cap',
         hvMonitorSource: 'LIPS Primary Bulk Cap',
         hvAmpSource: '±25V Supply Filter Caps',
+        hvInvSource: 'Inverter 400V DC Bus Cap',
+        hvAdpSource: 'Adapter 400V Primary Cap',
         batDisconnectedStatus: 'FPC Unplugged (Safe)',
         batReplacedStatus: 'New Cell Installed',
         batDropStatus: 'Voltage Drop / Service',
@@ -1949,6 +1991,7 @@ export const UI_TEXT: Record<AppLanguage, UiTextDictionary> = {
         phone4gSource: '4G Li-Ion 4000mAh',
         iosSource: 'iPhone L-Shape 4422mAh',
         laptopSource: '3-Cell 11.4V Battery',
+        pbSource: 'Powerbank 20,000mAh Li-Po Pack',
       },
       journalMilestone: {
         safety_secured: (t) => `Safety procedure complete: ${t}.`,
@@ -1985,6 +2028,15 @@ export const UI_TEXT: Record<AppLanguage, UiTextDictionary> = {
         processDischargeDetail: 'Bridging 2.2kΩ bleeder probe across + and - terminals...',
         processSpudger: 'Prying / Latching Connector',
         processSpudgerDetail: 'Using ESD nylon spudger smoothly along seam...',
+        processHeatCover: 'Phase 1/3 · Softening Perimeter Adhesive',
+        processHeatCoverDetail: 'Warming bezel gasket evenly around the perimeter (70°C)...',
+        processPryCover: 'Phase 2/3 · Slicing Seam & Release Clips',
+        processPryCoverDetail: 'Gliding plastic opening pick smoothly along all 4 housing seams...',
+        processLiftCover: 'Phase 3/3 · Lifting Cover Clear of Chassis',
+        processApplyGlue: 'Applying Perimeter B-7000 Frame Glue',
+        processApplyGlueDetail: 'Running a clean adhesive bead along the chassis lip before closing...',
+        processPressCover: 'Seating & Pressing Cover Flush',
+        processPressCoverDetail: 'Pressing corners & perimeter clips until sealed flush...',
       },
     },
   },

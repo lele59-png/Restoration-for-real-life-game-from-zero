@@ -601,6 +601,123 @@ export function createPhoneScreenTexture(
   return finalizeColorTexture(canvas, anisotropy);
 }
 
+export function createPhonePoweredScreenTexture(
+  osOrModel: 'android' | 'android_4g' | 'ios' | PhoneModelId,
+  anisotropy: number,
+): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 384;
+  canvas.height = 768;
+  const ctx = canvas.getContext('2d')!;
+  ctx.scale(0.75, 0.75);
+
+  const isIos = osOrModel === 'ios' || osOrModel === 'iphone_15_pro' || osOrModel === 'iphone_xr';
+  const grad = ctx.createLinearGradient(0, 0, 512, 1024);
+  if (isIos) {
+    grad.addColorStop(0, '#0f2544');
+    grad.addColorStop(0.5, '#1d4ed8');
+    grad.addColorStop(1, '#091428');
+  } else {
+    grad.addColorStop(0, '#0a262c');
+    grad.addColorStop(0.5, '#0369a1');
+    grad.addColorStop(1, '#081b2e');
+  }
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 512, 1024);
+
+  // Subtle wallpaper glow orb
+  const orb = ctx.createRadialGradient(256, 360, 20, 256, 360, 280);
+  orb.addColorStop(0, 'rgba(56, 189, 248, 0.42)');
+  orb.addColorStop(1, 'rgba(56, 189, 248, 0)');
+  ctx.fillStyle = orb;
+  ctx.fillRect(0, 0, 512, 1024);
+
+  // Status bar: Signal + 100% battery
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = 'bold 20px sans-serif';
+  ctx.textAlign = 'left';
+  ctx.fillText(isIos ? '5G' : '4G LTE', 34, 48);
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#4ade80';
+  ctx.fillText('100% ⚡', 476, 48);
+
+  // Lock screen digital clock
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = 'bold 104px sans-serif';
+  ctx.fillText('12:45', 256, 255);
+  ctx.fillStyle = '#bae6fd';
+  ctx.font = '600 24px sans-serif';
+  ctx.fillText('zer0 OS · RECOVERY VERIFIED', 256, 304);
+
+  // Diagnostic pass card on lit display
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
+  ctx.strokeStyle = 'rgba(52, 211, 153, 0.85)';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.roundRect(52, 380, 408, 280, 28);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = '#34d399';
+  ctx.font = 'bold 28px sans-serif';
+  ctx.fillText('SYSTEM PASS · NORMAL', 256, 438);
+
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#e2e8f0';
+  ctx.font = '600 22px sans-serif';
+  ctx.fillText('• Display & Touch       OK', 86, 496);
+  ctx.fillText('• Charging / VBUS     5.06V', 86, 540);
+  ctx.fillText('• Battery Health       100%', 86, 584);
+  ctx.fillText('• Thermal Load         34°C', 86, 628);
+
+  // Quick app dock
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.7)';
+  ctx.beginPath();
+  ctx.roundRect(48, 860, 416, 98, 30);
+  ctx.fill();
+  const dockColors = ['#22c55e', '#0ea5e9', '#f59e0b', '#ec4899'];
+  dockColors.forEach((col, i) => {
+    ctx.fillStyle = col;
+    ctx.beginPath();
+    ctx.roundRect(78 + i * 96, 879, 64, 60, 16);
+    ctx.fill();
+  });
+
+  // Ceramic bezel & camera cutout
+  const isThickBezel =
+    osOrModel === 'android_4g' || osOrModel === 'realme_c15' || osOrModel === 'iphone_xr';
+  ctx.strokeStyle = '#0f172a';
+  ctx.lineWidth = isThickBezel ? 18 : 10;
+  ctx.strokeRect(10, 10, 492, 1004);
+
+  if (osOrModel === 'iphone_xr') {
+    ctx.fillStyle = '#020408';
+    ctx.beginPath();
+    ctx.roundRect(126, 8, 260, 58, [0, 0, 26, 26]);
+    ctx.fill();
+  } else if (osOrModel === 'ios' || osOrModel === 'iphone_15_pro') {
+    ctx.fillStyle = '#020408';
+    ctx.beginPath();
+    ctx.roundRect(172, 38, 168, 42, 21);
+    ctx.fill();
+  } else if (osOrModel === 'android_4g' || osOrModel === 'realme_c15' || osOrModel === 'oppo_a57') {
+    ctx.fillStyle = '#020408';
+    ctx.beginPath();
+    ctx.moveTo(212, 10);
+    ctx.quadraticCurveTo(256, 84, 300, 10);
+    ctx.closePath();
+    ctx.fill();
+  } else {
+    ctx.fillStyle = '#020408';
+    ctx.beginPath();
+    ctx.arc(256, 46, 15, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  return finalizeColorTexture(canvas, anisotropy);
+}
+
 export function createPhoneBackCoverTexture(
   phoneModelId: PhoneModelId,
   anisotropy: number,

@@ -73,13 +73,14 @@ export class WorkbenchToolRig {
     haloMat: THREE.MeshBasicMaterial;
   }> = [];
 
-  // Thermal IPA brush & paste syringe sub-parts
+  // Thermal IPA brush, paste syringe, and B-7000 frame glue tube sub-parts
   private thermalBrushSubGroup: THREE.Group;
   private thermalSyringeSubGroup: THREE.Group;
+  private thermalGlueSubGroup: THREE.Group;
   private syringePlungerRod!: THREE.Mesh;
   private syringeThumbPad!: THREE.Mesh;
   private syringePasteCore!: THREE.Mesh;
-  private thermalSubMode: 'clean' | 'paste' = 'clean';
+  private thermalSubMode: 'clean' | 'paste' | 'glue' = 'clean';
 
   // Hot Air Blower sub-parts
   private hotAirCoilMat!: THREE.MeshStandardMaterial;
@@ -589,9 +590,38 @@ export class WorkbenchToolRig {
     );
     this.thermalSyringeSubGroup.visible = false;
 
+    this.thermalGlueSubGroup = new THREE.Group();
+    const glueNeedleTip = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.009, 0.015, 0.17, 10)),
+      matChrome,
+    );
+    glueNeedleTip.position.y = 0.085;
+    const glueCollar = new THREE.Mesh(
+      trackGeo(new THREE.ConeGeometry(0.05, 0.14, 14)),
+      matDarkGrip,
+    );
+    glueCollar.position.y = 0.22;
+    const glueTubeBody = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.085, 0.068, 0.56, 16)),
+      trackMat(new THREE.MeshStandardMaterial({ color: 0x0ea5e9, metalness: 0.45, roughness: 0.34 })),
+    );
+    glueTubeBody.position.y = 0.56;
+    const glueLabelBand = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.082, 0.073, 0.28, 16)),
+      trackMat(new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.55 })),
+    );
+    glueLabelBand.position.y = 0.54;
+    const glueCrimpTail = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.19, 0.06, 0.025)),
+      matChrome,
+    );
+    glueCrimpTail.position.y = 0.87;
+    this.thermalGlueSubGroup.add(glueNeedleTip, glueCollar, glueTubeBody, glueLabelBand, glueCrimpTail);
+    this.thermalGlueSubGroup.visible = false;
+
     thermalGroup.rotation.x = 0.22;
     thermalGroup.rotation.z = -0.18;
-    thermalGroup.add(this.thermalBrushSubGroup, this.thermalSyringeSubGroup);
+    thermalGroup.add(this.thermalBrushSubGroup, this.thermalSyringeSubGroup, this.thermalGlueSubGroup);
 
     // 7. THERMAL CAMERA
     const camGroup = new THREE.Group();
@@ -761,11 +791,12 @@ export class WorkbenchToolRig {
     }
   }
 
-  public setThermalSubMode(mode: 'clean' | 'paste'): void {
+  public setThermalSubMode(mode: 'clean' | 'paste' | 'glue'): void {
     if (this.thermalSubMode === mode) return;
     this.thermalSubMode = mode;
     this.thermalBrushSubGroup.visible = mode === 'clean';
     this.thermalSyringeSubGroup.visible = mode === 'paste';
+    this.thermalGlueSubGroup.visible = mode === 'glue';
   }
 
   public setTool(tool: ToolId): void {
@@ -1219,6 +1250,8 @@ export class WorkbenchToolRig {
             this.syringeThumbPad.position.y = 1.15 - p * 0.24;
             this.syringePasteCore.scale.y = Math.max(0.28, 1 - p * 0.6);
             this.syringePasteCore.position.y = 0.24 + 0.18 * this.syringePasteCore.scale.y;
+          } else if (this.thermalSubMode === 'glue') {
+            this.toolGroups.thermal.position.set(0, 0, 0);
           } else {
             this.toolGroups.thermal.position.set(this.scriptedBrushSweep * 0.12, 0, 0);
           }

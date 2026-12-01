@@ -58,6 +58,8 @@ export const CABINET_DRAWERS: DrawerDefinition[] = [
       'part_charging_port',
       'part_power_flex',
       'part_pmic_ic',
+      'part_power_mosfet',
+      'part_schottky_diode',
       'part_solder_flux',
       'part_solder_wick',
       'part_resistor_smd',
@@ -737,6 +739,21 @@ export class ComponentCabinetRig {
       const cap = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.05, 0.02, 0.03)), copperMat);
       cap.position.set(0.12, 0.016, 0);
       g.add(pkg, dot, cap);
+    } else if (partId === 'part_power_mosfet' || partId === 'part_schottky_diode') {
+      const count = partId === 'part_power_mosfet' ? 2 : 1;
+      for (let i = 0; i < count; i++) {
+        const xOff = count === 2 ? (i === 0 ? -0.095 : 0.095) : 0;
+        const tab = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.11, 0.016, 0.075)), silverMat);
+        tab.position.set(xOff, 0.012, -0.05);
+        const body = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.11, 0.036, 0.095)), darkMat);
+        body.position.set(xOff, 0.022, 0.02);
+        g.add(tab, body);
+        for (let l = -1; l <= 1; l++) {
+          const lead = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.014, 0.01, 0.07)), silverMat);
+          lead.position.set(xOff + l * 0.032, 0.014, 0.1);
+          g.add(lead);
+        }
+      }
     } else {
       const block = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.24, 0.08, 0.09)), whiteMat);
       block.position.y = 0.04;

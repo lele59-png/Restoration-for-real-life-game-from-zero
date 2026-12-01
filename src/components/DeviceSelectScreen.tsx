@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import {
+  BatteryCharging,
   BookOpen,
+  Cable,
   CheckCircle2,
   Cpu,
   Globe,
@@ -10,6 +12,7 @@ import {
   MonitorCog,
   Package,
   Play,
+  PlugZap,
   ShieldAlert,
   Smartphone,
   Speaker,
@@ -65,6 +68,9 @@ const DEVICE_ICONS: Record<DeviceId, typeof Smartphone> = {
   psu: Zap,
   monitor: Monitor,
   amplifier: Speaker,
+  powerbank: BatteryCharging,
+  inverter: PlugZap,
+  adapter: Cable,
 };
 
 export function DeviceSelectScreen({
@@ -240,8 +246,8 @@ export function DeviceSelectScreen({
           </div>
         </div>
 
-        {/* 3x2 Landscape Grid (responsive fallback on narrow screens) */}
-        <div className="grid grid-cols-1 @[520px]:grid-cols-2 @[820px]:grid-cols-3 @[820px]:grid-rows-2 gap-1.5 @[640px]:gap-2 @[900px]:gap-3 flex-1 min-h-0">
+        {/* Responsive Landscape Grid */}
+        <div className="grid grid-cols-1 @[520px]:grid-cols-2 @[820px]:grid-cols-3 auto-rows-fr gap-1.5 @[640px]:gap-2 @[900px]:gap-3">
           {/* Card 1: Dual Smartphone Selector (Android 5G & iPhone iOS) */}
           <div className="flex flex-col justify-between rounded-xl border border-slate-700/90 bg-[#111824] p-2 @[768px]:p-3 hover:border-slate-500 transition-colors min-h-0 overflow-hidden">
             <div className="space-y-1 @[768px]:space-y-1.5 min-h-0">

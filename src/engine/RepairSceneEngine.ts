@@ -22,6 +22,7 @@ import {
   PerformanceTelemetry,
   PhoneFaultType,
   PhoneModelId,
+  PowerTestProgressState,
   RepairDifficulty,
   RepairHint,
   RepairJournalMilestoneEvent,
@@ -88,7 +89,10 @@ interface ActiveActionSequence {
     | 'unscrew'
     | 'fasten_screws'
     | 'safety_discharge'
-    | 'spudger_toggle';
+    | 'spudger_toggle'
+    | 'open_phone_cover'
+    | 'apply_glue'
+    | 'close_phone_cover';
   stepId: string;
   actionKind: StepActionKind;
   partId: string;
@@ -104,11 +108,16 @@ interface ActiveActionSequence {
     meterReadEmitted?: boolean;
     installTriggered?: boolean;
     pasteApplied?: boolean;
+    heated?: boolean;
+    coverLifted?: boolean;
+    pressedCorners?: boolean;
+    lastCornerIdx?: number;
     lastPinIndex?: number;
     lastScrewIndex?: number;
     lastSmokeTs?: number;
     lastSparkTs?: number;
     lastBrushTs?: number;
+    lastGlueParticleTs?: number;
   };
   onComplete: () => void;
 }
@@ -146,6 +155,7 @@ export interface EngineCallbacks {
   onScrubState?: (state: ScrubCleanState | null) => void;
   onToolWear?: (toolId: ToolId, drainAmount: number) => void;
   onToolUnavailable?: (toolId: ToolId, reason: 'battery_empty' | 'broken') => void;
+  onPowerTestProgress?: (state: PowerTestProgressState | null) => void;
   onContextLost: (lost: boolean) => void;
   onReady?: () => void;
 }
@@ -203,6 +213,21 @@ export class RepairSceneEngine {
   private inventoryStock: Partial<Record<SparePartId, SparePartStockEntry>> = {};
   private activeSequence: ActiveActionSequence | null = null;
   private lastActionProgressEmit = 0;
+  private glueApplied = false;
+  private displayFlipCurrent = 0;
+  private displayFlipTarget = 0;
+  private powerTestState: {
+    active: boolean;
+    phase: PowerTestProgressState['phase'];
+    cableConnected: boolean;
+    cableProgress: number;
+    powerPressed: boolean;
+    bootProgress: number;
+    railChecked: boolean;
+    functionChecked: boolean;
+    thermalChecked: boolean;
+  } | null = null;
+  private lastPowerTestEmitTs = 0;
 
   // Interactive motion-based scrub cleaning state
   private scrubProgressByPart = new Map<string, number>();
@@ -388,7 +413,7 @@ export class RepairSceneEngine {
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = !this.isSoftwareGl;
     this.controls.dampingFactor = 0.065;
-    this.controls.minDistance = 1.8;
+    this.controls.minDistance = 0.65;
     this.controls.maxDistance = 9.5;
     this.controls.maxPolarAngle = Math.PI * 0.46;
     this.controls.minPolarAngle = 0.12;
@@ -602,6 +627,10 @@ export class RepairSceneEngine {
     this.cleanedParts.clear();
     this.repairedParts.clear();
     this.poweredOn = false;
+    this.glueApplied = false;
+    this.displayFlipCurrent = 0;
+    this.displayFlipTarget = 0;
+    this.powerTestState = null;
     this.safetyMistakes = 0;
     this.mistakeCount = 0;
     this.repairFailed = false;
@@ -664,6 +693,8 @@ export class RepairSceneEngine {
     });
     this.renderer.shadowMap.needsUpdate = allowShadows;
     this.scene.add(this.assembly.root);
+    this.assembly.setGlueProgress?.(0, 0);
+    this.assembly.setTestCableState?.(false, 0);
     this.refreshThermalSnapshot();
 
     this.setCameraPreset('overview');
@@ -674,6 +705,7 @@ export class RepairSceneEngine {
     this.callbacks.onActionProgress?.(null);
     this.callbacks.onSolderThermalState?.(null);
     this.callbacks.onScrubState?.(null);
+    this.callbacks.onPowerTestProgress?.(null);
     this.emitCabinetPrompt();
     this.emitPowerState();
     this.syncSolderSessionForStep();
@@ -828,6 +860,9 @@ export class RepairSceneEngine {
       this.toolRig.setInteractiveHotAirHold(null, 0, 0, false);
     }
     this.emitSolderThermalState(true);
+    if ((tool === 'solder' || tool === 'hot_air') && this.solderSession) {
+      this.focusSolderPins(this.solderSession.activePinIndex);
+    }
     repairAudio.unlock();
     if (changed) {
       repairAudio.playToolSelect(tool);
@@ -907,7 +942,13 @@ export class RepairSceneEngine {
 
   private syncToolRigSubMode(): void {
     const step = this.getActiveDeviceCase()?.steps[this.currentStepIndex];
-    this.toolRig.setThermalSubMode(step?.actionKind === 'apply_thermal' ? 'paste' : 'clean');
+    this.toolRig.setThermalSubMode(
+      step?.actionKind === 'apply_thermal'
+        ? 'paste'
+        : step?.actionKind === 'apply_glue'
+          ? 'glue'
+          : 'clean',
+    );
   }
 
   public setThermalPalette(palette: ThermalPalette): void {
@@ -1162,6 +1203,101 @@ export class RepairSceneEngine {
     };
   }
 
+  public focusSolderPins(pinIndex?: number): void {
+    const s = this.solderSession;
+    if (!s || s.pins.length === 0) return;
+
+    const width = this.container.clientWidth || window.innerWidth;
+    const height = this.container.clientHeight || window.innerHeight;
+    const isShortLandscape = height < 460 || width / Math.max(1, height) > 1.9;
+    const zoomScale = isShortLandscape ? 1.16 : 1.0;
+
+    if (typeof pinIndex === 'number' && pinIndex >= 0 && pinIndex < s.pins.length) {
+      const p = s.pins[pinIndex];
+      _camGoalTarget.set(p.x, p.y + 0.02, p.z);
+      _camGoalPos.set(
+        p.x + 0.14 * zoomScale,
+        p.y + 0.88 * zoomScale,
+        p.z + 0.62 * zoomScale,
+      );
+    } else {
+      let sx = 0;
+      let sy = 0;
+      let sz = 0;
+      for (let i = 0; i < s.pins.length; i++) {
+        sx += s.pins[i].x;
+        sy += s.pins[i].y;
+        sz += s.pins[i].z;
+      }
+      const inv = 1 / s.pins.length;
+      _camGoalTarget.set(sx * inv, sy * inv + 0.02, sz * inv);
+      _camGoalPos.set(
+        _camGoalTarget.x + 0.2 * zoomScale,
+        _camGoalTarget.y + 1.06 * zoomScale,
+        _camGoalTarget.z + 0.78 * zoomScale,
+      );
+    }
+    this.camTransitionActive = true;
+  }
+
+  private emitPowerTestProgress(force = false): void {
+    if (!this.callbacks.onPowerTestProgress) return;
+    const st = this.powerTestState;
+    if (!st) {
+      this.callbacks.onPowerTestProgress(null);
+      return;
+    }
+    const now = performance.now();
+    if (!force && now - this.lastPowerTestEmitTs < 55) return;
+    this.lastPowerTestEmitTs = now;
+
+    const ps = this.computePowerState();
+    const isPhone = isSmartphoneDevice(this.deviceId);
+    const currentText = !st.cableConnected
+      ? '0.00 A'
+      : st.powerPressed
+        ? isPhone
+          ? this.phoneFault === 'charging_port'
+            ? '2.40 A (PD)'
+            : '1.85 A'
+          : this.deviceId === 'laptop'
+            ? '3.10 A'
+            : this.deviceId === 'inverter'
+              ? '14.5 A'
+              : this.deviceId === 'powerbank'
+                ? '2.40 A (PD)'
+                : this.deviceId === 'adapter'
+                  ? '3.20 A'
+                  : '1.42 A'
+        : isPhone || this.deviceId === 'powerbank'
+          ? '0.45 A'
+          : '0.08 A';
+
+    const tempText = st.powerPressed
+      ? this.deviceId === 'laptop'
+        ? '46.2°C'
+        : this.deviceId === 'psu' || this.deviceId === 'inverter'
+          ? '38.4°C'
+          : '34.8°C'
+      : '26.5°C';
+
+    this.callbacks.onPowerTestProgress({
+      active: st.active,
+      phase: st.phase,
+      cableConnected: st.cableConnected,
+      powerPressed: st.powerPressed,
+      bootProgress: st.bootProgress,
+      loadChecked: {
+        railVoltage: st.railChecked,
+        primaryFunction: st.functionChecked,
+        thermalLoad: st.thermalChecked,
+      },
+      voltageText: st.cableConnected ? ps.voltageDisplay : '0.00 V (Idle)',
+      currentText,
+      tempText,
+    });
+  }
+
   public runPowerTest(): void {
     if (this.repairFailed) return;
     const lang = this.settings.language;
@@ -1176,27 +1312,111 @@ export class RepairSceneEngine {
 
     if (!this.assembly) return;
 
-    this.poweredOn = true;
-    this.assembly.powerLedMaterials.forEach((m) => {
-      m.emissiveIntensity = 2.4;
-    });
-    this.assembly.parts.forEach((p) => {
-      p.onVisualRepair?.('powered');
-    });
+    if (this.powerTestState?.active) {
+      this.advancePowerTestStep();
+      return;
+    }
 
-    repairAudio.playPowerOnChime();
-    repairAudio.setPoweredFanActive(true, this.deviceId);
+    this.powerTestState = {
+      active: true,
+      phase: 'connect_power',
+      cableConnected: false,
+      cableProgress: 0,
+      powerPressed: false,
+      bootProgress: 0,
+      railChecked: false,
+      functionChecked: false,
+      thermalChecked: false,
+    };
+
+    const width = this.container.clientWidth || window.innerWidth;
+    const height = this.container.clientHeight || window.innerHeight;
+    const distScale = height < 460 || width / Math.max(1, height) > 1.9 ? 1.15 : 1.0;
+    _camGoalTarget.set(0, 0.18, 0.2);
+    _camGoalPos.set(0.32 * distScale, 3.05 * distScale, 3.35 * distScale);
+    this.camTransitionActive = true;
+
+    repairAudio.unlock();
+    repairAudio.playHintChime();
+    this.emitPowerTestProgress(true);
+  }
+
+  public advancePowerTestStep(): void {
+    const st = this.powerTestState;
+    if (!st || !st.active || !this.assembly) return;
+
+    if (st.phase === 'connect_power') {
+      st.cableConnected = true;
+      st.cableProgress = 0.02;
+      st.phase = 'press_power';
+      repairAudio.playCoverSnap(this.deviceId, 'connector');
+      this.assembly.setTestCableState?.(true, 0.02);
+      this.emitPowerTestProgress(true);
+      return;
+    }
+
+    if (st.phase === 'press_power') {
+      st.powerPressed = true;
+      st.bootProgress = 0.02;
+      st.phase = 'verify_load';
+      this.poweredOn = true;
+
+      if (this.assembly.isBackDisplayPhone || this.deviceId === 'monitor') {
+        this.displayFlipTarget = 1;
+      }
+
+      this.assembly.powerLedMaterials.forEach((m) => {
+        m.emissiveIntensity = 2.4;
+      });
+      this.assembly.parts.forEach((p) => {
+        p.onVisualRepair?.('powered');
+      });
+
+      const width = this.container.clientWidth || window.innerWidth;
+      const height = this.container.clientHeight || window.innerHeight;
+      const distScale = height < 460 || width / Math.max(1, height) > 1.9 ? 1.14 : 1.0;
+      _camGoalTarget.set(0, 0.25, 0);
+      _camGoalPos.set(0.12, 3.35 * distScale, 2.15 * distScale);
+      this.camTransitionActive = true;
+
+      repairAudio.playPowerOnChime();
+      repairAudio.setPoweredFanActive(true, this.deviceId);
+      this.refreshThermalSnapshot();
+      this.emitPowerState();
+      this.emitPowerTestProgress(true);
+      return;
+    }
+
+    if (st.phase === 'passed') {
+      this.confirmPowerTestCompletion();
+    }
+  }
+
+  public confirmPowerTestCompletion(): void {
+    const st = this.powerTestState;
+    if (!st || !st.active || st.phase !== 'passed') return;
+
+    const lang = this.settings.language;
+    const ui = getUiText(lang);
+    const deviceCase = this.getActiveDeviceCase(lang);
+    const currentStep = deviceCase.steps[this.currentStepIndex];
+
+    this.powerTestState = null;
+    this.callbacks.onPowerTestProgress?.(null);
+
     const completedStepIndex = this.currentStepIndex;
-    this.currentStepIndex++;
+    if (currentStep && currentStep.actionKind === 'power_test') {
+      this.currentStepIndex++;
+      this.callbacks.onStepCompleted(this.currentStepIndex);
+    }
     this.refreshThermalSnapshot();
     this.emitPowerState();
-    this.callbacks.onStepCompleted(this.currentStepIndex);
     this.callbacks.onPowerTestComplete();
 
     this.scheduleJournalMilestone(
       'power_test_pass',
       completedStepIndex,
-      currentStep.title,
+      currentStep?.title ?? ui.hud.powerTestBtn,
       deviceCase.powerTestResult.summary,
       ui.hud.powerTestBtn,
       260,
@@ -1499,11 +1719,13 @@ export class RepairSceneEngine {
       partId !== 's4g_battery' &&
       partId !== 'ios_battery' &&
       partId !== 'lp_battery' &&
+      partId !== 'pb_battery' &&
       !this.batteryDisconnected &&
       (this.deviceId === 'smartphone_android' ||
         this.deviceId === 'smartphone_4g' ||
         this.deviceId === 'smartphone_ios' ||
-        this.deviceId === 'laptop') &&
+        this.deviceId === 'laptop' ||
+        this.deviceId === 'powerbank') &&
       step.actionKind !== 'unscrew' &&
       step.actionKind !== 'remove_cover' &&
       step.actionKind !== 'safety_esd'
@@ -1991,6 +2213,11 @@ export class RepairSceneEngine {
       return;
     }
 
+    if (this.powerTestState?.active && hit.kind === 'part') {
+      this.advancePowerTestStep();
+      return;
+    }
+
     this.handlePartInteraction(hit.partId, hit.point);
   };
 
@@ -2251,11 +2478,13 @@ export class RepairSceneEngine {
       partId !== 's4g_battery' &&
       partId !== 'ios_battery' &&
       partId !== 'lp_battery' &&
+      partId !== 'pb_battery' &&
       !this.batteryDisconnected &&
       (this.deviceId === 'smartphone_android' ||
         this.deviceId === 'smartphone_4g' ||
         this.deviceId === 'smartphone_ios' ||
-        this.deviceId === 'laptop') &&
+        this.deviceId === 'laptop' ||
+        this.deviceId === 'powerbank') &&
       step.actionKind !== 'unscrew' &&
       step.actionKind !== 'remove_cover' &&
       step.actionKind !== 'safety_esd'
@@ -2449,27 +2678,48 @@ export class RepairSceneEngine {
       }
 
       case 'remove_cover':
-        this.startSequence({
-          kind: 'spudger_toggle',
-          stepId: step.id,
-          actionKind: step.actionKind,
-          partId,
-          partName: partSpec.name,
-          tool: 'inspect',
-          elapsed: 0,
-          duration: 0.75,
-          coords,
-          screwPositions: [],
-          stageFlags: {},
-          onComplete: () => {
-            partNode.targetRemoved = 1;
-            repairAudio.playCoverSnap(
-              this.deviceId,
-              partId === 'lp_heatsink' ? 'heatsink' : 'cover',
-            );
-            this.markSubTargetOrAdvance(partId, ui.engine.removedCover(partSpec.name));
-          },
-        });
+        if (partId === 'sm_backcover' || partId === 's4g_backcover' || partId === 'ios_display') {
+          this.startSequence({
+            kind: 'open_phone_cover',
+            stepId: step.id,
+            actionKind: step.actionKind,
+            partId,
+            partName: partSpec.name,
+            tool: 'inspect',
+            elapsed: 0,
+            duration: 2.35,
+            coords,
+            screwPositions: [],
+            stageFlags: {},
+            onComplete: () => {
+              partNode.targetRemoved = 1;
+              repairAudio.playCoverSnap(this.deviceId, 'cover');
+              this.markSubTargetOrAdvance(partId, ui.engine.removedCover(partSpec.name));
+            },
+          });
+        } else {
+          this.startSequence({
+            kind: 'spudger_toggle',
+            stepId: step.id,
+            actionKind: step.actionKind,
+            partId,
+            partName: partSpec.name,
+            tool: 'inspect',
+            elapsed: 0,
+            duration: 0.75,
+            coords,
+            screwPositions: [],
+            stageFlags: {},
+            onComplete: () => {
+              partNode.targetRemoved = 1;
+              repairAudio.playCoverSnap(
+                this.deviceId,
+                partId === 'lp_heatsink' ? 'heatsink' : 'cover',
+              );
+              this.markSubTargetOrAdvance(partId, ui.engine.removedCover(partSpec.name));
+            },
+          });
+        }
         break;
 
       case 'clean_thermal': {
@@ -2561,28 +2811,76 @@ export class RepairSceneEngine {
         });
         break;
 
-      case 'reinstall_cover':
+      case 'apply_glue': {
+        this.cabinet.consumeStaged();
+        this.syncToolRigSubMode();
         this.startSequence({
-          kind: 'spudger_toggle',
+          kind: 'apply_glue',
           stepId: step.id,
           actionKind: step.actionKind,
           partId,
           partName: partSpec.name,
-          tool: 'inspect',
+          tool: 'thermal',
           elapsed: 0,
-          duration: 0.75,
+          duration: 2.1,
           coords,
           screwPositions: [],
           stageFlags: {},
           onComplete: () => {
-            partNode.targetRemoved = 0;
-            repairAudio.playCoverSnap(
-              this.deviceId,
-              partId === 'lp_heatsink' ? 'heatsink' : 'cover',
-            );
-            this.markSubTargetOrAdvance(partId, ui.engine.reinstalledCover(partSpec.name));
+            this.glueApplied = true;
+            this.assembly?.setGlueProgress?.(1, 0.92);
+            repairAudio.playThermalPasteApply();
+            this.advanceStep(ui.engine.appliedGlue(partSpec.name));
           },
         });
+        break;
+      }
+
+      case 'reinstall_cover':
+        if (partId === 'sm_backcover' || partId === 's4g_backcover' || partId === 'ios_display') {
+          this.startSequence({
+            kind: 'close_phone_cover',
+            stepId: step.id,
+            actionKind: step.actionKind,
+            partId,
+            partName: partSpec.name,
+            tool: 'inspect',
+            elapsed: 0,
+            duration: 1.4,
+            coords,
+            screwPositions: [],
+            stageFlags: {},
+            onComplete: () => {
+              partNode.targetRemoved = 0;
+              partNode.onVisualRepair?.('repaired');
+              this.assembly?.setGlueProgress?.(1, 0.16);
+              repairAudio.playCoverSnap(this.deviceId, 'cover');
+              this.markSubTargetOrAdvance(partId, ui.engine.reinstalledCover(partSpec.name));
+            },
+          });
+        } else {
+          this.startSequence({
+            kind: 'spudger_toggle',
+            stepId: step.id,
+            actionKind: step.actionKind,
+            partId,
+            partName: partSpec.name,
+            tool: 'inspect',
+            elapsed: 0,
+            duration: 0.75,
+            coords,
+            screwPositions: [],
+            stageFlags: {},
+            onComplete: () => {
+              partNode.targetRemoved = 0;
+              repairAudio.playCoverSnap(
+                this.deviceId,
+                partId === 'lp_heatsink' ? 'heatsink' : 'cover',
+              );
+              this.markSubTargetOrAdvance(partId, ui.engine.reinstalledCover(partSpec.name));
+            },
+          });
+        }
         break;
 
       case 'fasten_screws': {
@@ -2622,6 +2920,9 @@ export class RepairSceneEngine {
       if (step.id === 'psu_step_4') return ['psu_fuse', 'psu_pcb'];
       if (step.id === 'mon_step_4') return ['mon_led_strip', 'mon_tcon'];
       if (step.id === 'amp_step_4') return ['amp_ic_solder', 'amp_filter_caps'];
+      if (step.id === 'pb_step_4') return ['pb_battery', 'pb_usbc_port'];
+      if (step.id === 'inv_step_4') return ['inv_fuse', 'inv_trafo'];
+      if (step.id === 'adp_step_4') return ['adp_out_caps', 'adp_pcb'];
     }
     return step.targetPartIds;
   }
@@ -3107,6 +3408,144 @@ export class RepairSceneEngine {
       };
     }
 
+    if (this.deviceId === 'powerbank') {
+      const battReplaced = this.repairedParts.has('pb_battery');
+      const vDisplay = this.batteryDisconnected
+        ? '0.00 V'
+        : battReplaced
+          ? this.poweredOn
+            ? '5.12V / 9V'
+            : '3.94 V'
+          : '2.08 V';
+
+      if (this.batteryDisconnected) {
+        return {
+          deviceId: 'powerbank',
+          chargePercent: 0,
+          voltageDisplay: vDisplay,
+          sourceLabel: ps.pbSource,
+          powerRole: 'battery',
+          isConnected: false,
+          isCritical: false,
+          severity: 'isolated',
+          statusLabel: ps.batDisconnectedStatus,
+          warningMessage: null,
+        };
+      }
+      if (battReplaced) {
+        return {
+          deviceId: 'powerbank',
+          chargePercent: this.poweredOn ? 94 : 78,
+          voltageDisplay: vDisplay,
+          sourceLabel: ps.pbSource,
+          powerRole: 'battery',
+          isConnected: true,
+          isCritical: false,
+          severity: 'healthy',
+          statusLabel: this.poweredOn ? 'PD 9V ACTIVE' : '3.94V CELL OK',
+          warningMessage: null,
+        };
+      }
+      return {
+        deviceId: 'powerbank',
+        chargePercent: 100,
+        voltageDisplay: vDisplay,
+        sourceLabel: ps.pbSource,
+        powerRole: 'battery',
+        isConnected: true,
+        isCritical: true,
+        severity: 'critical',
+        statusLabel: ps.batDropStatus,
+        warningMessage: ps.batWarningPhone,
+      };
+    }
+
+    if (this.deviceId === 'inverter') {
+      if (this.poweredOn) {
+        return {
+          deviceId: 'inverter',
+          chargePercent: 100,
+          voltageDisplay: '221 V AC',
+          sourceLabel: ps.hvInvSource,
+          powerRole: 'capacitor_hv',
+          isConnected: true,
+          isCritical: false,
+          severity: 'healthy',
+          statusLabel: '220V AC ACTIVE',
+          warningMessage: null,
+        };
+      }
+      if (this.hvDischarged) {
+        return {
+          deviceId: 'inverter',
+          chargePercent: 0,
+          voltageDisplay: '0.2 V',
+          sourceLabel: ps.hvInvSource,
+          powerRole: 'capacitor_hv',
+          isConnected: false,
+          isCritical: false,
+          severity: 'isolated',
+          statusLabel: ps.hvDischargedStatus,
+          warningMessage: null,
+        };
+      }
+      return {
+        deviceId: 'inverter',
+        chargePercent: 10,
+        voltageDisplay: '308 V DC',
+        sourceLabel: ps.hvInvSource,
+        powerRole: 'capacitor_hv',
+        isConnected: true,
+        isCritical: true,
+        severity: 'critical',
+        statusLabel: ps.hvChargedStatus,
+        warningMessage: ps.hvWarning,
+      };
+    }
+
+    if (this.deviceId === 'adapter') {
+      if (this.poweredOn) {
+        return {
+          deviceId: 'adapter',
+          chargePercent: 100,
+          voltageDisplay: '12.0V / 5.0V',
+          sourceLabel: ps.hvAdpSource,
+          powerRole: 'capacitor_hv',
+          isConnected: true,
+          isCritical: false,
+          severity: 'healthy',
+          statusLabel: '12V & 5V OK',
+          warningMessage: null,
+        };
+      }
+      if (this.hvDischarged) {
+        return {
+          deviceId: 'adapter',
+          chargePercent: 0,
+          voltageDisplay: '0.2 V',
+          sourceLabel: ps.hvAdpSource,
+          powerRole: 'capacitor_hv',
+          isConnected: false,
+          isCritical: false,
+          severity: 'isolated',
+          statusLabel: ps.hvDischargedStatus,
+          warningMessage: null,
+        };
+      }
+      return {
+        deviceId: 'adapter',
+        chargePercent: 10,
+        voltageDisplay: '302 V DC',
+        sourceLabel: ps.hvAdpSource,
+        powerRole: 'capacitor_hv',
+        isConnected: true,
+        isCritical: true,
+        severity: 'critical',
+        statusLabel: ps.hvChargedStatus,
+        warningMessage: ps.hvWarning,
+      };
+    }
+
     // amplifier
     if (this.poweredOn) {
       return {
@@ -3304,7 +3743,13 @@ export class RepairSceneEngine {
   }
 
   private checkIsPartCurrentlyFaulty(partId: string): boolean {
-    if (partId === 'psu_hv_cap' || partId === 'mon_driver_board' || partId === 'amp_filter_caps') {
+    if (
+      partId === 'psu_hv_cap' ||
+      partId === 'mon_driver_board' ||
+      partId === 'amp_filter_caps' ||
+      partId === 'inv_hv_cap' ||
+      partId === 'adp_hv_cap'
+    ) {
       return !this.hvDischarged;
     }
     if (
@@ -3314,7 +3759,8 @@ export class RepairSceneEngine {
       partId === 'sm_power_btn' ||
       partId === 's4g_power_btn' ||
       partId === 'ios_power_btn' ||
-      partId === 'amp_pot'
+      partId === 'amp_pot' ||
+      partId === 'pb_usbc_port'
     ) {
       return !this.cleanedParts.has(partId) && !this.repairedParts.has(partId);
     }
@@ -3353,7 +3799,9 @@ export class RepairSceneEngine {
       node.materials.forEach((mat) => {
         if (
           this.poweredOn &&
-          (this.assembly?.powerLedMaterials.includes(mat) || partId === 'mon_led_strip')
+          (this.assembly?.powerLedMaterials.includes(mat) ||
+            this.assembly?.poweredDisplayMaterials.includes(mat) ||
+            partId === 'mon_led_strip')
         ) {
           return;
         }
@@ -3385,7 +3833,20 @@ export class RepairSceneEngine {
       delta,
     );
 
+    this.displayFlipCurrent = THREE.MathUtils.damp(
+      this.displayFlipCurrent,
+      this.displayFlipTarget,
+      5.8,
+      delta,
+    );
+
     if (this.assembly) {
+      if (this.assembly.isBackDisplayPhone || this.deviceId === 'monitor') {
+        this.assembly.root.rotation.z = this.displayFlipCurrent * Math.PI;
+        this.assembly.root.position.y =
+          this.displayFlipCurrent * (this.deviceId === 'monitor' ? 0.44 : 0.27);
+      }
+
       this.assembly.parts.forEach((node) => {
         node.currentRemoved = THREE.MathUtils.damp(
           node.currentRemoved,
@@ -3415,6 +3876,30 @@ export class RepairSceneEngine {
         this.assembly.animatedFans.forEach((fan) => {
           fan.rotation.y += delta * 18.0;
         });
+      }
+
+      // Interactive Power-On & Boot Test progression
+      if (this.powerTestState?.active) {
+        const st = this.powerTestState;
+        if (st.cableConnected && st.cableProgress < 1) {
+          st.cableProgress = Math.min(1, st.cableProgress + delta * 1.9);
+          this.assembly.setTestCableState?.(true, st.cableProgress);
+          this.emitPowerTestProgress(st.cableProgress >= 1);
+        }
+        if (st.powerPressed && st.bootProgress < 1) {
+          st.bootProgress = Math.min(1, st.bootProgress + delta * 0.55);
+          this.assembly.poweredDisplayMaterials.forEach((mat) => {
+            mat.emissive.setHex(0xffffff);
+            mat.emissiveIntensity = 0.22 + st.bootProgress * 0.92;
+          });
+          if (st.bootProgress >= 0.38) st.railChecked = true;
+          if (st.bootProgress >= 0.72) st.functionChecked = true;
+          if (st.bootProgress >= 0.98) {
+            st.thermalChecked = true;
+            st.phase = 'passed';
+          }
+          this.emitPowerTestProgress(st.bootProgress >= 1);
+        }
       }
     }
 
@@ -3534,6 +4019,7 @@ export class RepairSceneEngine {
       0,
     );
     this.emitSolderThermalState(true);
+    this.focusSolderPins(0);
   }
 
   private emitSolderThermalState(force = false): void {
@@ -3723,7 +4209,8 @@ export class RepairSceneEngine {
                 if (
                   s.partId === 'sm_battery' ||
                   s.partId === 's4g_battery' ||
-                  s.partId === 'ios_battery'
+                  s.partId === 'ios_battery' ||
+                  s.partId === 'pb_battery'
                 ) {
                   partNode.onVisualRepair?.('clean');
                 }
@@ -3738,6 +4225,7 @@ export class RepairSceneEngine {
                   : `${s.partName} baharu terpasang! Sekarang pateri semua ${n} kaki komponen.`;
             this.callbacks.onFeedbackToast('info', mountMsg);
             this.emitSolderThermalState(true);
+            this.focusSolderPins(0);
           } else {
             // Finished soldering / reflowing all pins!
             const completedPartId = s.partId;
@@ -3755,7 +4243,8 @@ export class RepairSceneEngine {
             if (
               completedPartId === 'sm_battery' ||
               completedPartId === 's4g_battery' ||
-              completedPartId === 'ios_battery'
+              completedPartId === 'ios_battery' ||
+              completedPartId === 'pb_battery'
             ) {
               partNode?.onVisualRepair?.('clean');
             }
@@ -4223,12 +4712,112 @@ export class RepairSceneEngine {
       _seqPosA.set(target.x, target.y + (1 - prySwing) * 0.12, target.z);
       this.toolRig.setScriptedTool(_seqPosA, { tiltZ: -prySwing * 0.36 });
       this.emitActionProgress(seq, cabText.processSpudger, cabText.processSpudgerDetail, p);
+    } else if (seq.kind === 'open_phone_cover') {
+      const hw = 0.81;
+      const hd = 1.55;
+      const surfaceY = this.deviceId === 'smartphone_ios' ? 0.27 : 0.28;
+      if (p < 0.32) {
+        const sub = p / 0.32;
+        const ang = sub * Math.PI * 2;
+        _seqPosA.set(Math.cos(ang) * hw * 0.92, surfaceY + 0.08, Math.sin(ang) * hd * 0.92);
+        this.toolRig.setTool('hot_air');
+        this.toolRig.setInteractiveHotAirHold(_seqPosA, 0.25 + sub * 0.3, 0.38, true);
+        if (seq.elapsed - (seq.stageFlags.lastSmokeTs ?? -1) > 0.14) {
+          seq.stageFlags.lastSmokeTs = seq.elapsed;
+          this.particles.emit(_seqPosA, 'hotair', 2, 0.55);
+        }
+        this.emitActionProgress(seq, cabText.processHeatCover, cabText.processHeatCoverDetail, p);
+      } else if (p < 0.78) {
+        if (!seq.stageFlags.heated) {
+          seq.stageFlags.heated = true;
+          this.toolRig.setInteractiveHotAirHold(null, 0, 0, false);
+          this.toolRig.setTool('inspect');
+          this.toolRig.beginScriptedMode();
+        }
+        const sub = (p - 0.32) / 0.46;
+        const corner = Math.min(3, Math.floor(sub * 4));
+        const segT = sub * 4 - corner;
+        if (corner === 0) _seqPosA.set(THREE.MathUtils.lerp(-hw, hw, segT), surfaceY, -hd);
+        else if (corner === 1) _seqPosA.set(hw, surfaceY, THREE.MathUtils.lerp(-hd, hd, segT));
+        else if (corner === 2) _seqPosA.set(THREE.MathUtils.lerp(hw, -hw, segT), surfaceY, hd);
+        else _seqPosA.set(-hw, surfaceY, THREE.MathUtils.lerp(hd, -hd, segT));
+
+        if (corner !== seq.stageFlags.lastCornerIdx) {
+          seq.stageFlags.lastCornerIdx = corner;
+          repairAudio.playCoverSnap(this.deviceId, 'cover');
+        }
+        this.toolRig.setScriptedTool(_seqPosA, { tiltZ: -0.32 - Math.sin(segT * Math.PI) * 0.14 });
+        this.emitActionProgress(seq, cabText.processPryCover, cabText.processPryCoverDetail, p);
+      } else {
+        if (!seq.stageFlags.coverLifted) {
+          seq.stageFlags.coverLifted = true;
+          if (partNode) partNode.targetRemoved = 1;
+          repairAudio.playCoverSnap(this.deviceId, 'cover');
+        }
+        const sub = (p - 0.78) / 0.22;
+        _seqPosA.set(0, surfaceY + sub * 0.28, 0);
+        this.toolRig.setScriptedTool(_seqPosA, { tiltZ: -0.18 });
+        this.emitActionProgress(seq, cabText.processLiftCover, seq.partName, p);
+      }
+    } else if (seq.kind === 'apply_glue') {
+      const hw = 0.81;
+      const hd = 1.55;
+      const surfaceY = this.deviceId === 'smartphone_ios' ? 0.24 : 0.23;
+      const segIdx = Math.min(3, Math.floor(p * 4));
+      const segT = p * 4 - segIdx;
+      if (segIdx === 0) _seqPosA.set(THREE.MathUtils.lerp(-hw, hw, segT), surfaceY, -hd);
+      else if (segIdx === 1) _seqPosA.set(hw, surfaceY, THREE.MathUtils.lerp(-hd, hd, segT));
+      else if (segIdx === 2) _seqPosA.set(THREE.MathUtils.lerp(hw, -hw, segT), surfaceY, hd);
+      else _seqPosA.set(-hw, surfaceY, THREE.MathUtils.lerp(hd, -hd, segT));
+
+      this.toolRig.setThermalSubMode('glue');
+      this.toolRig.setScriptedTool(_seqPosA, { plunger: p });
+      this.assembly?.setGlueProgress?.(p, 0.92);
+
+      if (seq.elapsed - (seq.stageFlags.lastGlueParticleTs ?? -1) > 0.12) {
+        seq.stageFlags.lastGlueParticleTs = seq.elapsed;
+        this.particles.emit(_seqPosA, 'smoke', 1);
+      }
+      if (segIdx !== seq.stageFlags.lastCornerIdx) {
+        seq.stageFlags.lastCornerIdx = segIdx;
+        repairAudio.playScrubTick();
+      }
+      this.emitActionProgress(seq, cabText.processApplyGlue, cabText.processApplyGlueDetail, p);
+    } else if (seq.kind === 'close_phone_cover') {
+      const hw = 0.72;
+      const hd = 1.38;
+      const surfaceY = 0.29;
+      if (p < 0.42) {
+        if (!seq.stageFlags.coverLifted) {
+          seq.stageFlags.coverLifted = true;
+          if (partNode) partNode.targetRemoved = 0;
+          partNode?.onVisualRepair?.('repaired');
+        }
+        const sub = p / 0.42;
+        _seqPosA.set(0, surfaceY + (1 - sub) * 0.26, 0);
+        this.toolRig.setScriptedTool(_seqPosA, { tiltZ: -0.15 });
+      } else {
+        const sub = (p - 0.42) / 0.58;
+        const corner = Math.min(3, Math.floor(sub * 4));
+        const cx = corner === 0 || corner === 3 ? -hw : hw;
+        const cz = corner < 2 ? -hd : hd;
+        const press = Math.sin((sub * 4 - corner) * Math.PI);
+        _seqPosA.set(cx, surfaceY - press * 0.03, cz);
+        this.toolRig.setScriptedTool(_seqPosA, { tiltZ: -0.28 });
+        this.assembly?.setGlueProgress?.(1, THREE.MathUtils.lerp(0.85, 0.16, sub));
+        if (corner !== seq.stageFlags.lastCornerIdx) {
+          seq.stageFlags.lastCornerIdx = corner;
+          repairAudio.playCoverSnap(this.deviceId, 'cover');
+        }
+      }
+      this.emitActionProgress(seq, cabText.processPressCover, cabText.processPressCoverDetail, p);
     }
 
     if (p >= 1) {
       const finish = seq.onComplete;
       this.activeSequence = null;
       this.toolRig.endScriptedMode();
+      this.syncToolRigSubMode();
       this.callbacks.onActionProgress?.(null);
       finish();
     }

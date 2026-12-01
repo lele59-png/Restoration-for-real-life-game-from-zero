@@ -55,7 +55,9 @@ import {
   MultimeterProbeState,
   PartSpec,
   PerformanceTelemetry,
+  PhoneFaultType,
   PhoneModelId,
+  PowerTestProgressState,
   RepairDifficulty,
   RepairHint,
   RepairSettings,
@@ -73,6 +75,7 @@ import {
 import { BatteryHealthWidget } from './BatteryHealthWidget';
 import { HotAirWidget } from './HotAirWidget';
 import { MultimeterWidget } from './MultimeterWidget';
+import { PowerTestOverlay } from './PowerTestOverlay';
 import { SolderThermalWidget } from './SolderThermalWidget';
 import { ThermalCameraWidget } from './ThermalCameraWidget';
 import { TechnicianNotesPanel } from './TechnicianNotesPanel';
@@ -113,6 +116,8 @@ interface WorkbenchHudProps {
   actionProgress: ActionProgressState | null;
   solderThermalState?: SolderThermalState | null;
   scrubState?: ScrubCleanState | null;
+  phoneFault?: PhoneFaultType;
+  powerTestProgress?: PowerTestProgressState | null;
   activeCustomerOrder?: CustomerOrder | null;
   hotAirSettings: HotAirSettings;
   toolMaintenance: ToolMaintenanceState;
@@ -130,6 +135,9 @@ interface WorkbenchHudProps {
   onExplodedChange: (val: number) => void;
   onCameraPreset: (preset: CameraPreset) => void;
   onRunPowerTest: () => void;
+  onAdvancePowerTest?: () => void;
+  onConfirmPowerTest?: () => void;
+  onFocusSolderPin?: (pinIndex?: number) => void;
   onToggleCabinet: () => void;
   onToggleDock: () => void;
   onToggleNotes: () => void;
@@ -255,6 +263,8 @@ export function WorkbenchHud({
   actionProgress,
   solderThermalState = null,
   scrubState = null,
+  phoneFault,
+  powerTestProgress = null,
   activeCustomerOrder = null,
   hotAirSettings,
   toolMaintenance,
@@ -272,6 +282,9 @@ export function WorkbenchHud({
   onExplodedChange,
   onCameraPreset,
   onRunPowerTest,
+  onAdvancePowerTest,
+  onConfirmPowerTest,
+  onFocusSolderPin,
   onToggleCabinet,
   onToggleDock,
   onToggleNotes,
@@ -832,43 +845,60 @@ export function WorkbenchHud({
           </div>
         </div>
 
-        {/* Digital Multimeter, Thermal Camera IR, Hot Air 858D, or Live Soldering Pin Thermal Panel */}
+        {/* Interactive 3D Power-On Test, Digital Multimeter, Thermal Camera IR, Hot Air 858D, or Live Soldering Pin Thermal Panel */}
         <div
           className={`phone-widget-scroll no-scrollbar ml-auto flex flex-col items-end gap-1.5 transition-transform ${
             notesOpen ? '@[768px]:mr-[388px]' : ''
           }`}
         >
-          {currentTool === 'multimeter' && (
-            <MultimeterWidget
-              mode={multimeterMode}
-              probe={multimeterProbe}
-              batteryLevel={toolMaintenance.tools.multimeter?.level ?? 100}
-              onModeChange={onMultimeterModeChange}
-              onOpenMaintenance={() => onOpenMaintenance('multimeter')}
+          {powerTestProgress?.active ? (
+            <PowerTestOverlay
+              state={powerTestProgress}
+              deviceId={deviceCase.id}
+              phoneFault={phoneFault}
               language={lang}
+              onAdvanceStep={() => onAdvancePowerTest?.()}
+              onConfirmPass={() => onConfirmPowerTest?.()}
             />
+          ) : (
+            <>
+              {currentTool === 'multimeter' && (
+                <MultimeterWidget
+                  mode={multimeterMode}
+                  probe={multimeterProbe}
+                  batteryLevel={toolMaintenance.tools.multimeter?.level ?? 100}
+                  onModeChange={onMultimeterModeChange}
+                  onOpenMaintenance={() => onOpenMaintenance('multimeter')}
+                  language={lang}
+                />
+              )}
+              {currentTool === 'thermal_cam' && (
+                <ThermalCameraWidget
+                  probe={thermalProbe}
+                  onPaletteChange={onThermalPaletteChange}
+                  language={lang}
+                />
+              )}
+              {currentTool === 'hot_air' && (
+                <HotAirWidget
+                  settings={hotAirSettings}
+                  maintenance={toolMaintenance.tools.hot_air}
+                  onChange={onHotAirSettingsChange}
+                  onOpenMaintenance={() => onOpenMaintenance('hot_air')}
+                  language={lang}
+                />
+              )}
+              {solderThermalState?.active &&
+                currentTool !== 'multimeter' &&
+                currentTool !== 'thermal_cam' && (
+                  <SolderThermalWidget
+                    state={solderThermalState}
+                    onFocusPin={onFocusSolderPin}
+                    language={lang}
+                  />
+                )}
+            </>
           )}
-          {currentTool === 'thermal_cam' && (
-            <ThermalCameraWidget
-              probe={thermalProbe}
-              onPaletteChange={onThermalPaletteChange}
-              language={lang}
-            />
-          )}
-          {currentTool === 'hot_air' && (
-            <HotAirWidget
-              settings={hotAirSettings}
-              maintenance={toolMaintenance.tools.hot_air}
-              onChange={onHotAirSettingsChange}
-              onOpenMaintenance={() => onOpenMaintenance('hot_air')}
-              language={lang}
-            />
-          )}
-          {solderThermalState?.active &&
-            currentTool !== 'multimeter' &&
-            currentTool !== 'thermal_cam' && (
-              <SolderThermalWidget state={solderThermalState} language={lang} />
-            )}
         </div>
       </div>
 
@@ -1122,10 +1152,10 @@ export function WorkbenchHud({
               >
                 {activeCustomerOrder
                   ? lang === 'en'
-                    ? 'Proceed to Customer Payment'
+                    ? 'Hand Over to Customer & Collect Payment'
                     : lang === 'id'
-                      ? 'Lanjut Bayar Pelanggan'
-                      : 'Teruskan Bayaran Pelanggan'
+                      ? 'Serahkan ke Pelanggan & Terima Bayaran'
+                      : 'Serahkan ke Pelanggan & Kutip Bayaran'
                   : hud.powerResultModal.menuBtn}
               </button>
             </div>

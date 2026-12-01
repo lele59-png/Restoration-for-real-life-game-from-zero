@@ -5,7 +5,10 @@ export type DeviceId =
   | 'laptop'
   | 'psu'
   | 'monitor'
-  | 'amplifier';
+  | 'amplifier'
+  | 'powerbank'
+  | 'inverter'
+  | 'adapter';
 
 export type AppLanguage = 'ms' | 'id' | 'en';
 
@@ -179,6 +182,7 @@ export type StepActionKind =
   | 'measure_multimeter'
   | 'clean_thermal'
   | 'apply_thermal'
+  | 'apply_glue'
   | 'desolder_replace'
   | 'reflow_solder'
   | 'reinstall_cover'
@@ -375,7 +379,9 @@ export type SparePartId =
   | 'part_ipa_cleaner'
   | 'part_solder_flux'
   | 'part_solder_wick'
-  | 'part_esd_brush_swab';
+  | 'part_esd_brush_swab'
+  | 'part_power_mosfet'
+  | 'part_schottky_diode';
 
 export interface SparePartCatalogItem {
   id: SparePartId;

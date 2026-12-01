@@ -142,8 +142,8 @@ const DEVICE_OVERLAYS_MS: Record<DeviceId, DeviceCaseOverlay> = {
       },
       sm_step_2: {
         title: 'Buka Panel Kaca Belakang',
-        instruction: 'Gunakan alat Inspeksi (1) lalu klik Panel Belakang untuk mengangkat penutup kaca.',
-        realLifeTip: 'Gunakan pick plastik nipis supaya tidak mencalarkan kaca atau memutuskan reben pengimbas cap jari.',
+        instruction: 'Gunakan alat Inspeksi (1) lalu klik Panel Belakang untuk memanaskan tepi gam, menyisir sekeliling bingkai dengan pick, dan mengangkat kaca belakang.',
+        realLifeTip: 'Panaskan tepi penutup ~70°C dan luncurkan pick plastik nipis di sekeliling bingkai supaya kaca tidak retak atau memutuskan reben.',
       },
       sm_step_3: {
         title: 'Buka 6 Skru Midframe',
@@ -181,10 +181,15 @@ const DEVICE_OVERLAYS_MS: Record<DeviceId, DeviceCaseOverlay> = {
         instruction: 'Pilih Pemutar Skru (2) lalu klik kawasan skru midframe untuk mengunci semula 6 skru plat pelindung EMI.',
         realLifeTip: 'Pastikan semua skru panjang dan pendek dikembalikan ke lubang asal sebelum menutup panel belakang.',
       },
+      sm_step_glue: {
+        title: 'Pasang Gam Bingkai (B-7000) Keliling Casis',
+        instruction: 'Pilih Alat Cecair/Gam (6) lalu klik casis atau Panel Belakang untuk menyapu jalur gam B-7000 di bibir bingkai sebelum menutup panel belakang.',
+        realLifeTip: 'Sapu garisan gam B-7000 yang nipis dan sekata di sekeliling tepi bingkai sahaja agar tidak terkena modul kamera atau soket.',
+      },
       sm_step_10: {
-        title: 'Pasang Semula Panel Kaca Belakang',
-        instruction: 'Pilih Inspeksi (1) lalu klik Panel Kaca Belakang untuk menutup semula badan Android.',
-        realLifeTip: 'Uji nyala, pengecasan pantas, dan skrin sentuh dahulu sebelum melekat gam kekal B7000.',
+        title: 'Pasang & Tekan Semula Panel Kaca Belakang',
+        instruction: 'Pilih Inspeksi (1) lalu klik Panel Kaca Belakang untuk merapatkan dan menekan penutup kaca ke atas bingkai bergam.',
+        realLifeTip: 'Tekan setiap bucu secara sekata supaya gam B-7000 melekat rapat tanpa celah.',
       },
       sm_step_11: {
         title: 'Uji Nyala & Pengecasan Pantas USB-C',
@@ -313,9 +318,14 @@ const DEVICE_OVERLAYS_MS: Record<DeviceId, DeviceCaseOverlay> = {
         instruction: 'Pilih Pemutar Skru (2) lalu klik kawasan skru midframe untuk mengunci semula 8 skru rangka pelindung.',
         realLifeTip: 'Pastikan perumah pembesar suara bawah tidak menyepit kabel antena putih sebelum mengetatkan skru.',
       },
+      s4g_step_glue: {
+        title: 'Sapu Gam Pengedap Nipis di Tepi Bingkai',
+        instruction: 'Pilih Alat Cecair/Gam (6) lalu klik casis atau Penutup Belakang untuk menyapu pengedap nipis di bibir bingkai sebelum memasang penutup.',
+        realLifeTip: 'Lapisan gam nipis pada bingkai membantu mengunci penutup polikarbonat dengan kemas serta menahan habuk.',
+      },
       s4g_step_10: {
-        title: 'Pasang Semula Penutup Belakang Polikarbonat',
-        instruction: 'Pilih Inspeksi (1) lalu klik Penutup Belakang Polikarbonat untuk mengunci klip bodi Telefon 4G.',
+        title: 'Pasang & Tekan Semula Penutup Belakang Polikarbonat',
+        instruction: 'Pilih Inspeksi (1) lalu klik Penutup Belakang Polikarbonat untuk menekan klip dan merapatkan bodi Telefon 4G.',
         realLifeTip: 'Tekan klip di bahagian kamera dahulu, kemaskan keliling bingkai, dan masukkan semula dulang SIM.',
       },
       s4g_step_11: {
@@ -415,8 +425,8 @@ const DEVICE_OVERLAYS_MS: Record<DeviceId, DeviceCaseOverlay> = {
       },
       ios_step_3: {
         title: 'Buka Modul Skrin OLED Hadapan',
-        instruction: 'Pilih Spudger / Inspeksi (1) lalu klik Modul Skrin OLED untuk mengangkat skrin hadapan ke tepi dengan berhati-hati.',
-        realLifeTip: 'Angkat perlahan ke sisi seperti membuka buku supaya kabel fleksibel skrin & sensor atas tidak terkoyak.',
+        instruction: 'Pilih Spudger / Inspeksi (1) lalu klik Modul Skrin OLED untuk memanaskan pengedap tepi, memotong gam keliling, lalu mengangkat skrin ke tepi.',
+        realLifeTip: 'Panaskan bezel ±70°C dan iris sekeliling perlahan supaya kabel fleksibel skrin & sensor Face ID tidak terkoyak.',
       },
       ios_step_4: {
         title: 'Tanggalkan Plat Pelindung EMI Penyambung',
@@ -454,9 +464,14 @@ const DEVICE_OVERLAYS_MS: Record<DeviceId, DeviceCaseOverlay> = {
         instruction: 'Pilih Inspeksi (1) lalu klik Plat Pelindung EMI untuk menutup semula penyambung papan logik iPhone.',
         realLifeTip: 'Plat EMI wajib dipasang semula supaya soket bateri dan OLED tidak longgar apabila peranti terjatuh.',
       },
+      ios_step_glue: {
+        title: 'Pasang Gam Pengedap Skrin Kalis Air Keliling',
+        instruction: 'Pilih Alat Cecair/Gam (6) lalu klik bingkai atau Modul Skrin untuk menyapu pengedap kalis air di sekeliling rangka titanium sebelum menutup skrin.',
+        realLifeTip: 'Pastikan garisan pengedap sekata di sepanjang bibir rangka tanpa menyentuh sensor Face ID atau kamera depan.',
+      },
       ios_step_11: {
-        title: 'Tutup Modul Skrin OLED Hadapan',
-        instruction: 'Pilih Inspeksi (1) dan klik Modul Skrin OLED untuk menutup semula skrin hadapan ke bingkai titanium iPhone.',
+        title: 'Tutup & Rapatkan Modul Skrin OLED Hadapan',
+        instruction: 'Pilih Inspeksi (1) dan klik Modul Skrin OLED untuk menekan & merapatkan semula skrin hadapan ke bingkai bergam.',
         realLifeTip: 'Masukkan klip bahagian atas skrin dahulu tanpa menjepit reben fleksibel paparan.',
       },
       ios_step_12: {
@@ -900,6 +915,303 @@ const DEVICE_OVERLAYS_MS: Record<DeviceId, DeviceCaseOverlay> = {
       summary: 'Pateri kaki IC TDA2030 kembali kukuh dan tombol volum berfungsi lancar tanpa bunyi kresek.',
     },
   },
+
+  powerbank: {
+    name: 'Powerbank Fast-Charge 20,000mAh',
+    subtitle: 'Tidak Mengecas & Bateri Kembung',
+    difficulty: 'Pemula',
+    estimatedMinutes: '4–6 Minit',
+    realLifeSymptom:
+      'Powerbank gagal mengecas telefon mahupun diisi semula, LED penunjuk padam terus, dan badan plastik kelihatan kembung di tengah.',
+    rootCause:
+      'Sel bateri pouch Li-Po 3.7V mengalami deep-discharge & kembung (< 2.15V) bersama kerak pengoksidaan pada port USB-C PD.',
+    safetyBrief:
+      'Jangan sesekali mencucuk atau mengumpil sel Li-Po yang kembung menggunakan pemutar skru tajam! Putus sambungan sel sebelum menyentuh papan BMS.',
+    toolsSummary: ['Pemutar Skru', 'Safety K3', 'Multimeter (V & 🔊)', 'Berus IPA 99%', 'Solder & Fluks'],
+    parts: {
+      pb_screws: { name: '4 Skru Penutup Powerbank' },
+      pb_cover: { name: 'Penutup Casing Atas Powerbank' },
+      pb_battery: { name: 'Pek Sel Bateri Li-Po 20,000mAh' },
+      pb_usbc_port: { name: 'Port USB-C PD & Papan Dual USB-A' },
+      pb_bms_pcb: { name: 'Modul BMS & Penukar Boost PD' },
+    },
+    steps: {
+      pb_step_1: {
+        title: 'Buka 4 Skru Casing Powerbank',
+        instruction: 'Pilih Pemutar Skru (2) lalu klik skru badan powerbank untuk membuka penguncinya.',
+        realLifeTip: 'Jangan menekan pemutar skru terlalu kuat di atas kawasan sel Li-Po.',
+      },
+      pb_step_2: {
+        title: 'Angkat Penutup Casing Powerbank',
+        instruction: 'Pilih Inspeksi & Lepas (1) lalu klik Penutup Casing untuk mendedahkan pek bateri dan papan BMS.',
+        realLifeTip: 'Selit pembuka plastik di tepi casing sahaja supaya sel pouch tidak terkoyak.',
+      },
+      pb_step_3: {
+        title: 'Putuskan Penyambung Bateri Li-Po (Safety)',
+        instruction: 'Pilih Safety K3 (3) dan klik Pek Bateri Li-Po untuk memutuskan sambungan sel sebelum servis papan.',
+        realLifeTip: 'Memutuskan laluan sel bateri mengelakkan percikan api semasa memateri modul BMS.',
+      },
+      pb_step_4: {
+        title: 'Ukur Voltan Sel Bateri (DC Volts)',
+        instruction: 'Pilih Multimeter (4), set ke DC Volts (V⎓), dan sentuh Bateri Li-Po untuk memeriksa voltannya.',
+        realLifeTip: 'Sel 3.7V yang membaca di bawah 2.5V serta kembung tidak lagi selamat diisi dan perlu diganti.',
+      },
+      pb_step_5: {
+        title: 'Semak Kebocoran Pin Port USB-C (Continuity)',
+        instruction: 'Tukar mode Multimeter ke Continuity (🔊) lalu ukur Port USB-C untuk mengesan kebocoran laluan VBUS.',
+        realLifeTip: 'Bacaan rintangan rendah antara pin USB-C lazimnya berpunca daripada kerak lembapan atau pengoksidaan.',
+      },
+      pb_step_6: {
+        title: 'Bersihkan Kerak Port USB-C dengan IPA 99%',
+        instruction: 'Pilih Berus IPA (6) dan gosok Port USB-C bagi menanggalkan pengoksidaan hijau pada pin kuprum.',
+        realLifeTip: 'Berus perlahan sehala pin USB-C menggunakan IPA 99% dan biarkan kering sebelum ujian kuasa.',
+      },
+      pb_step_7: {
+        title: 'Ganti Sel Bateri Li-Po Baharu & Pateri Tab',
+        instruction: 'Pilih Solder & Fluks (5) lalu klik Pek Bateri Li-Po untuk menanggalkan sel kembung dan memateri pek sel baharu.',
+        realLifeTip: 'Pateri tab B+ dan B- secara pantas (~2 saat) supaya haba tidak merebak ke badan sel Li-Po.',
+      },
+      pb_step_8: {
+        title: 'Sambungkan Semula Proteksi Bateri BMS',
+        instruction: 'Pilih Inspeksi (1) dan klik Pek Bateri Li-Po untuk mengunci sambungan BMS & mengaktifkan perlindungan kuasa.',
+        realLifeTip: 'Sesetengah IC BMS memerlukan cas 5V seketika selepas tukar sel bagi menetapkan semula perlindungan under-voltage.',
+      },
+      pb_step_9: {
+        title: 'Pasang Semula Penutup Casing',
+        instruction: 'Pilih Inspeksi (1) lalu klik Penutup Casing untuk menutup badan powerbank dengan kemas.',
+        realLifeTip: 'Pastikan kabel sensor suhu (NTC) dan span pelindung sel tidak tersepit.',
+      },
+      pb_step_10: {
+        title: 'Ketatkan 4 Skru Powerbank',
+        instruction: 'Pilih Pemutar Skru (2) lalu klik skru badan untuk mengunci rapat casing powerbank.',
+        realLifeTip: 'Skru yang sekadar ketat mengekalkan casing rapat tanpa menekan sel bateri.',
+      },
+      pb_step_11: {
+        title: 'Uji Nyala Output USB 5V/9V & LED',
+        instruction: 'Tekan butang "Uji Nyala" untuk menyemak lampu penunjuk bateri dan kestabilan output pengecasan.',
+        realLifeTip: 'Uji output dengan USB tester bagi memastikan voltan 5.1V / 9.0V PD stabil tanpa jatuh.',
+      },
+    },
+    realLifeGuide: [
+      {
+        title: '1. Pengendalian Selamat Bateri Li-Po Kembung',
+        summary: 'Powerbank menyimpan tenaga padat; sel yang kembung perlu dikendalikan dengan cermat.',
+        bullets: [
+          'Jangan mencucuk sel pouch dengan pemutar skru atau pisau kerana boleh mencetuskan api litium.',
+          'Ukur voltan sel dengan DC Volts sebelum mengganti pek bateri atau modul BMS.',
+        ],
+      },
+      {
+        title: '2. Membersihkan Port USB-C Teroksida',
+        summary: 'Kelembapan di dalam beg atau poket kerap mencetuskan kakisan pada pin VBUS/CC USB-C.',
+        bullets: [
+          'Cuci kerak hijau dengan berus ESD dan IPA 99% supaya arus 2.4A/PD kembali lancar.',
+        ],
+      },
+    ],
+    powerTestResult: {
+      title: 'Powerbank Menyala & Output Fast-Charge Stabil!',
+      metrics: [
+        { label: 'Voltan Sel Li-Po', before: '2.08 V (Jatuh/Kembung)', after: '3.94 V (Sihat)' },
+        { label: 'Output Port USB-C / A', before: '0.45 V (Mati)', after: '5.12 V / 9V PD (Stabil)' },
+        { label: 'Penunjuk LED Kapasiti', before: 'Mati Total', after: '4/4 LED Aktif Normal' },
+      ],
+      summary: 'Pek sel baharu terpasang selamat dan port USB-C bersih menyalurkan kuasa dengan stabil.',
+    },
+  },
+
+  inverter: {
+    name: 'Inverter DC 12V ke AC 220V',
+    subtitle: 'Fius 30A Putus & MOSFET Kuasa Pintas',
+    difficulty: 'Lanjutan',
+    estimatedMinutes: '6–9 Minit',
+    realLifeSymptom:
+      'Inverter mati total apabila disambung ke bateri 12V selepas klip tersalah pasang terbalik atau beban lampau; fius putus dan tiada output AC.',
+    rootCause:
+      'Fius input 30A putus dan bank MOSFET kuasa primer IRFZ44N rosak pintas (Drain-Source), manakala kapasitor bas 400V DC mungkin masih menyimpan cas.',
+    safetyBrief:
+      'Tanggalkan klip bateri 12V serta beban AC 220V! Wajib nyahcas kapasitor bas 400V DC dengan alat Safety Discharge sebelum memateri MOSFET.',
+    toolsSummary: ['Pemutar Skru', 'Nyahcas K3', 'Multimeter (🔊 & Ω)', 'Solder & Fluks'],
+    parts: {
+      inv_screws: { name: '6 Skru Plat Aluminium Inverter' },
+      inv_cover: { name: 'Casing Heatsink Aluminium Atas' },
+      inv_hv_cap: { name: 'Kapasitor Bas 400V DC Inverter' },
+      inv_fuse: { name: 'Fius Perlindungan Input 12V (30A)' },
+      inv_mosfet: { name: 'Bank MOSFET Kuasa IRFZ44N (Primer)' },
+      inv_trafo: { name: 'Pengubah Ferit Step-Up & Soket AC 220V' },
+    },
+    steps: {
+      inv_step_1: {
+        title: 'Buka 6 Skru Plat Inverter',
+        instruction: 'Pilih Pemutar Skru (2) lalu klik skru badan aluminium inverter.',
+        realLifeTip: 'Pastikan klip bateri 12V dan palam beban 220V dicabut sebelum membuka casing.',
+      },
+      inv_step_2: {
+        title: 'Angkat Casing Heatsink Aluminium',
+        instruction: 'Pilih Inspeksi & Lepas (1) lalu klik Casing Aluminium untuk mendedahkan PCB inverter.',
+        realLifeTip: 'Periksa kesan hangus di sekitar fius input dan deretan MOSFET pada heatsink.',
+      },
+      inv_step_3: {
+        title: 'Nyahcas Kapasitor Bas 400V DC',
+        instruction: 'Pilih Safety K3 & Nyahcas (3) dan klik Kapasitor Bas 400V untuk membuang sisa voltan tinggi 308V DC.',
+        realLifeTip: 'Jangan abaikan kapasitor bas sekunder inverter; voltannya setanding bekalan elektrik rumah!',
+      },
+      inv_step_4: {
+        title: 'Semak Fius Input 30A (Continuity)',
+        instruction: 'Pilih Multimeter (4), set ke Continuity (🔊), lalu ukur Fius Input 30A untuk mengesahkan ia putus (OL).',
+        realLifeTip: 'Jangan terus mengganti fius tanpa memeriksa MOSFET dahulu!',
+      },
+      inv_step_5: {
+        title: 'Ukur MOSFET IRFZ44N (Resistance)',
+        instruction: 'Tukar Multimeter ke mode Rintangan (Ω) dan ukur Bank MOSFET untuk mengesan pintasan Drain-Source.',
+        realLifeTip: 'Bacaan < 1 Ω antara kaki Drain dan Source membuktikan MOSFET primer rosak.',
+      },
+      inv_step_6: {
+        title: 'Tanggalkan & Ganti Fius Input 30A',
+        instruction: 'Pilih Solder & Fluks (5) lalu klik Fius Input untuk menggantikannya dengan fius perlindungan baharu.',
+        realLifeTip: 'Pastikan pemegang fius bersih dan ketat supaya tidak panas ketika menarik arus tinggi.',
+      },
+      inv_step_7: {
+        title: 'Ganti Bank MOSFET Kuasa IRFZ44N',
+        instruction: 'Pilih Solder & Fluks (5) lalu klik Bank MOSFET untuk membuang MOSFET pintas dan memateri IRFZ44N baharu.',
+        realLifeTip: 'Pastikan pelapik penebat mika atau pad silikon antara belakang MOSFET dan aluminium dipasang semula.',
+      },
+      inv_step_8: {
+        title: 'Pasang Semula Casing Aluminium',
+        instruction: 'Pilih Inspeksi (1) dan klik Casing Aluminium untuk menutup semula badan inverter.',
+        realLifeTip: 'Pastikan tiada wayar kipas atau kaki komponen menyentuh penutup atas.',
+      },
+      inv_step_9: {
+        title: 'Ketatkan 6 Skru Inverter',
+        instruction: 'Pilih Pemutar Skru (2) lalu klik skru badan untuk mengunci rapat heatsink dan penutup.',
+        realLifeTip: 'Pengetatan casis yang baik membantu pelepasan haba MOSFET secara sekata.',
+      },
+      inv_step_10: {
+        title: 'Uji Nyala Inverter 12V -> 220V AC & Kipas',
+        instruction: 'Tekan butang "Uji Nyala" untuk menyemak putaran kipas penyejuk, LED hijau, dan output 220V AC.',
+        realLifeTip: 'Uji inverter buat kali pertama menggunakan bateri 12V dengan fius ujian sebelum beban berat.',
+      },
+    },
+    realLifeGuide: [
+      {
+        title: '1. Mengapa Fius Inverter Terus Putus Semula',
+        summary: 'Ramai pengguna mengganti fius tanpa menyemak MOSFET pemacu pengubah.',
+        bullets: [
+          'Jika MOSFET IRFZ44N pintas (0 Ω), bateri 12V terus terpintas sebaik sahaja disambung.',
+          'Sentiasa ukur Drain–Source setiap MOSFET sebelum memasang fius baharu.',
+        ],
+      },
+      {
+        title: '2. Bahaya Kapasitor Bas 400V Sekunder',
+        summary: 'Walaupun menggunakan bateri 12V, bahagian output inverter beroperasi pada 310V DC.',
+        bullets: [
+          'Wajib nyahcas kapasitor bas 400V sebelum memateri papan inverter.',
+        ],
+      },
+    ],
+    powerTestResult: {
+      title: 'Inverter 12V–220V Aktif & Output Stabil!',
+      metrics: [
+        { label: 'Input 12V & Fius 30A', before: 'Putus (OL)', after: '12.6 V / Fius Normal' },
+        { label: 'MOSFET Primer IRFZ44N', before: 'Pintas (0.3 Ω)', after: 'Pensuisan Normal (46 kΩ)' },
+        { label: 'Output Soket AC & Kipas', before: '0 V (Mati Total)', after: '221 V AC / Kipas Aktif' },
+      ],
+      summary: 'MOSFET dan fius baharu beroperasi seimbang menghasilkan output AC 220V tanpa lampau panas.',
+    },
+  },
+
+  adapter: {
+    name: 'Penyesuai Dual Output 12V & 5V',
+    subtitle: 'Voltan Jatuh & Output 5V Tidak Stabil',
+    difficulty: 'Menengah',
+    estimatedMinutes: '5–7 Minit',
+    realLifeSymptom:
+      'Penyesuai kuasa dwi-rel (12V & 5V) lampu penunjuknya berkelip malap dan peralatan terus padam atau restart sebaik disambung.',
+    rootCause:
+      'Dua kapasitor elco output sekunder kembung (ESR tinggi) dan diod penerus berkembar Schottky (SBD) pada rel 5V mengalami kebocoran/pintas.',
+    safetyBrief:
+      'Cabut palam elektrik AC 240V! Wajib nyahcas kapasitor primer 400V sebelum menyentuh PCB penyesuai bagi mengelakkan renjatan 310V DC.',
+    toolsSummary: ['Pemutar Skru', 'Nyahcas K3', 'Multimeter (µF & 🔊)', 'Solder & Fluks'],
+    parts: {
+      adp_screws: { name: '4 Skru Badan Penyesuai' },
+      adp_cover: { name: 'Casing Plastik Tahan Panas Penyesuai' },
+      adp_hv_cap: { name: 'Kapasitor Primer 400V 100µF' },
+      adp_out_caps: { name: 'Elco Output Rel 12V & 5V (2200µF 16V)' },
+      adp_rectifier: { name: 'Diod Penerus Berkembar Schottky (Rel 5V/12V)' },
+      adp_pcb: { name: 'PCB Pensuisan Dwi-Rel 12V & 5V' },
+    },
+    steps: {
+      adp_step_1: {
+        title: 'Buka 4 Skru Badan Penyesuai',
+        instruction: 'Pilih Pemutar Skru (2) lalu klik skru badan penyesuai.',
+        realLifeTip: 'Pastikan kabel AC telah dicabut dari soket dinding.',
+      },
+      adp_step_2: {
+        title: 'Angkat Casing Atas Penyesuai',
+        instruction: 'Pilih Inspeksi & Lepas (1) lalu klik Casing Penyesuai untuk membuka papan dwi-rel 12V & 5V.',
+        realLifeTip: 'Perhatikan pemisah penebat antara bahagian primer AC dan sekunder DC.',
+      },
+      adp_step_3: {
+        title: 'Nyahcas Kapasitor Primer 400V',
+        instruction: 'Pilih Safety K3 & Nyahcas (3) dan klik Kapasitor Primer 400V untuk membuang sisa voltan 302V DC.',
+        realLifeTip: 'Walaupun rosak di bahagian sekunder, kapasitor primer lazimnya masih menyimpan >300V DC!',
+      },
+      adp_step_4: {
+        title: 'Ukur Kapasitor Elco Output (Capacitance)',
+        instruction: 'Pilih Multimeter (4), set ke Capacitance (µF), dan ukur Elco Output 12V & 5V bagi mengesan nilai jatuh.',
+        realLifeTip: 'Elco yang kembung hampir pasti merosot kapasitansinya.',
+      },
+      adp_step_5: {
+        title: 'Semak Diod Penerus Schottky (Continuity)',
+        instruction: 'Alih Multimeter ke Continuity (🔊) dan ukur Diod Penerus Berkembar untuk mengesan pintasan.',
+        realLifeTip: 'Diod penerus yang pintas membuatkan penyesuai berbunyi "tik-tik" perlindungan.',
+      },
+      adp_step_6: {
+        title: 'Ganti Elco Output 2200µF 16V',
+        instruction: 'Pilih Solder & Fluks (5) lalu klik Elco Output untuk membuang elco kembung dan memateri elco Low-ESR baharu.',
+        realLifeTip: 'Perhatikan jalur putih (-) pada badan elco supaya kekutuban tidak terbalik.',
+      },
+      adp_step_7: {
+        title: 'Ganti Diod Penerus Schottky Baharu',
+        instruction: 'Pilih Solder & Fluks (5) lalu klik Diod Penerus Berkembar untuk menggantikannya dengan komponen baharu.',
+        realLifeTip: 'Sapukan sedikit pes termal pada belakang diod jika dipasang pada heatsink aluminium.',
+      },
+      adp_step_8: {
+        title: 'Pasang Semula Casing Penyesuai',
+        instruction: 'Pilih Inspeksi (1) dan klik Casing Penyesuai untuk menutup badan dengan kemas.',
+        realLifeTip: 'Pastikan penebat mika antara komponen primer dan casing terpasang semula.',
+      },
+      adp_step_9: {
+        title: 'Ketatkan 4 Skru Penyesuai',
+        instruction: 'Pilih Pemutar Skru (2) lalu klik skru badan untuk mengunci penutup penyesuai.',
+        realLifeTip: 'Pastikan tiada celah terbuka demi keselamatan voltan AC.',
+      },
+      adp_step_10: {
+        title: 'Uji Nyala Output 12V & 5V Dual Rail',
+        instruction: 'Tekan butang "Uji Nyala" untuk menyemak kestabilan voltan 12.0V dan 5.0V serta LED hijau.',
+        realLifeTip: 'Periksa kedua-dua laluan output (12V & 5V) ketika berbeban supaya kekal stabil.',
+      },
+    },
+    realLifeGuide: [
+      {
+        title: '1. Tanda Penyesuai Dual 12V & 5V Rosak di Sekunder',
+        summary: 'Penyesuai yang berkelip atau berbunyi perlahan "tik-tik-tik" biasanya berpunca daripada perlindungan pintas atau elco kering.',
+        bullets: [
+          'Uji diod Schottky penerus rel 5V & 12V menggunakan mode Continuity.',
+          'Gunakan elco Low-ESR 105°C supaya tahan haba di dalam casing tertutup.',
+        ],
+      },
+    ],
+    powerTestResult: {
+      title: 'Penyesuai Dual Rail 12V & 5V Stabil!',
+      metrics: [
+        { label: 'Rel Output 12V', before: 'Berkelip 4.2V (Jatuh)', after: '12.04 V DC (Stabil)' },
+        { label: 'Rel Output 5V', before: '0.00 V (Pintas Proteksi)', after: '5.02 V DC (Stabil)' },
+        { label: 'Elco Penapis Sekunder', before: '160 µF (Kembung)', after: '2190 µF (Low-ESR)' },
+      ],
+      summary: 'Kedua-dua laluan voltan 12V & 5V kembali stabil dan lampu penunjuk menyala penuh.',
+    },
+  },
 };
 
 const DEVICE_OVERLAYS_EN: Record<DeviceId, DeviceCaseOverlay> = {
@@ -1125,9 +1437,14 @@ const DEVICE_OVERLAYS_EN: Record<DeviceId, DeviceCaseOverlay> = {
         instruction: 'Select Precision Driver (2) and click the midframe screws to secure the plastic protective frame.',
         realLifeTip: 'Ensure the loudspeaker chamber sits flush and does not pinch the white coax cable before tightening screws.',
       },
+      s4g_step_glue: {
+        title: 'Apply Thin Perimeter Frame Adhesive',
+        instruction: 'Select Liquid / Adhesive Tool (6) and click the chassis or Back Cover to lay a thin perimeter bead along the midframe lip before snapping the cover shut.',
+        realLifeTip: 'A thin bead around the midframe lip keeps dust out and prevents rear shell flex creaks after servicing.',
+      },
       s4g_step_10: {
-        title: 'Reinstall Polycarbonate Back Cover',
-        instruction: 'Select Inspect (1) and click the Polycarbonate Back Cover to snap the 4G chassis shut.',
+        title: 'Seat & Snap Polycarbonate Back Cover',
+        instruction: 'Select Inspect (1) and click the Polycarbonate Back Cover to press corners flush and snap the 4G chassis shut.',
         realLifeTip: 'Snap the camera end first, press around the perimeter clips, and re-insert the SIM/microSD tray.',
       },
       s4g_step_11: {
@@ -1226,9 +1543,9 @@ const DEVICE_OVERLAYS_EN: Record<DeviceId, DeviceCaseOverlay> = {
         realLifeTip: 'iPhones use proprietary 5-point 0.8mm Pentalobe screws—never force a Phillips bit!',
       },
       ios_step_3: {
-        title: 'Lift Front OLED Display Assembly',
-        instruction: 'Select Spudger / Inspect (1) and click the OLED Display to hinge the front screen open safely.',
-        realLifeTip: 'Warm the adhesive gasket to 65–75°C and open smoothly to the side so delicate display & sensor ribbons stay intact.',
+        title: 'Heat & Lift Front OLED Display Assembly',
+        instruction: 'Select Spudger / Inspect (1) and click the OLED Display to soften the bezel seal, slice perimeter seams, and hinge the screen open safely.',
+        realLifeTip: 'Warm the adhesive gasket to 65–75°C and glide a pick gently around all edges so display & sensor ribbons stay intact.',
       },
       ios_step_4: {
         title: 'Remove EMI Connector Shield Plate',
@@ -1266,9 +1583,14 @@ const DEVICE_OVERLAYS_EN: Record<DeviceId, DeviceCaseOverlay> = {
         instruction: 'Select Inspect (1) and click the EMI Shield Plate to secure all logic board connectors.',
         realLifeTip: 'The cowling shield prevents battery and OLED connectors from popping loose on drops.',
       },
+      ios_step_glue: {
+        title: 'Apply Waterproof Display Perimeter Adhesive',
+        instruction: 'Select Liquid / Adhesive Tool (6) and click the frame or OLED Display to lay a clean waterproof seal along the titanium lip before closing the screen.',
+        realLifeTip: 'Apply a clean, continuous perimeter bead along the outer bezel lip and keep adhesive away from Face ID optics.',
+      },
       ios_step_11: {
-        title: 'Close Front OLED Display Assembly',
-        instruction: 'Select Inspect (1) and click the OLED Display to seat the front screen back into the titanium frame.',
+        title: 'Close & Press Front OLED Display Flush',
+        instruction: 'Select Inspect (1) and click the OLED Display to seat and press the front screen into the glued titanium frame.',
         realLifeTip: 'Hook the top edge clips in first while ensuring display ribbons fold naturally without pinching.',
       },
       ios_step_12: {
@@ -1712,6 +2034,303 @@ const DEVICE_OVERLAYS_EN: Record<DeviceId, DeviceCaseOverlay> = {
       summary: 'Reflowed TDA2030 joints are solid and the volume pot sweeps silently without crackle.',
     },
   },
+
+  powerbank: {
+    name: 'Fast-Charge Powerbank 20,000mAh',
+    subtitle: 'Not Charging & Swollen Battery Pack',
+    difficulty: 'Pemula',
+    estimatedMinutes: '4–6 Min',
+    realLifeSymptom:
+      'Powerbank fails to charge phones or recharge itself, indicator LEDs are dead, and the center plastic shell is visibly bulging.',
+    rootCause:
+      'Over-discharged & swollen 3.7V Li-Po pouch pack (< 2.15V) paired with green oxidation crust inside the USB-C PD port.',
+    safetyBrief:
+      'Never puncture or pry a swollen Li-Po pouch cell with sharp metal tools! Disconnect the cell lead before servicing the BMS board.',
+    toolsSummary: ['Precision Driver', 'ESD Safety', 'Multimeter (V & 🔊)', '99% IPA Brush', 'Solder & Flux'],
+    parts: {
+      pb_screws: { name: '4 Powerbank Housing Screws' },
+      pb_cover: { name: 'Top Powerbank Enclosure Shell' },
+      pb_battery: { name: '20,000mAh Li-Po Pouch Battery Pack' },
+      pb_usbc_port: { name: 'USB-C PD & Dual USB-A Port Board' },
+      pb_bms_pcb: { name: 'BMS Protection & PD Boost Converter PCB' },
+    },
+    steps: {
+      pb_step_1: {
+        title: 'Remove 4 Powerbank Housing Screws',
+        instruction: 'Select Precision Driver (2) and click the enclosure screws.',
+        realLifeTip: 'Avoid pressing downward over the soft Li-Po cell area.',
+      },
+      pb_step_2: {
+        title: 'Lift Top Powerbank Shell',
+        instruction: 'Select Inspect (1) and click the Top Shell to expose the Li-Po pack and BMS module.',
+        realLifeTip: 'Slide a plastic spudger gently along the outer seam so the pouch cell stays intact.',
+      },
+      pb_step_3: {
+        title: 'Disconnect Li-Po Battery Lead (Safety)',
+        instruction: 'Select Safety K3 (3) and click the Li-Po Battery Pack to isolate cell power before board work.',
+        realLifeTip: 'Isolating the cell prevents sparks when cleaning or soldering near the BMS.',
+      },
+      pb_step_4: {
+        title: 'Measure Li-Po Cell Voltage (DC Volts)',
+        instruction: 'Select Multimeter (4), set to DC Volts (V⎓), and probe the Li-Po Battery Pack.',
+        realLifeTip: 'A 3.7V cell reading under 2.5V and physically swollen is unsafe to recharge and must be replaced.',
+      },
+      pb_step_5: {
+        title: 'Check USB-C Port Leakage (Continuity)',
+        instruction: 'Switch Multimeter to Continuity (🔊) and probe the USB-C Port to check for VBUS leakage.',
+        realLifeTip: 'Low resistance across USB-C pins is commonly caused by moisture corrosion.',
+      },
+      pb_step_6: {
+        title: 'Clean USB-C Port Corrosion with 99% IPA',
+        instruction: 'Select IPA Brush (6) and scrub the USB-C Port to remove green oxidation from copper pins.',
+        realLifeTip: 'Brush gently along the pin direction with 99% IPA and let it evaporate completely.',
+      },
+      pb_step_7: {
+        title: 'Replace Swollen Li-Po Pack & Solder Tabs',
+        instruction: 'Select Solder & Flux (5) and click the Li-Po Pack to swap in a healthy pack and solder B+/B- tabs.',
+        realLifeTip: 'Solder nickel/copper tabs quickly (~2 seconds) so excess heat does not reach the Li-Po pouch.',
+      },
+      pb_step_8: {
+        title: 'Reconnect & Wake BMS Protection',
+        instruction: 'Select Inspect (1) and click the Li-Po Pack to latch the BMS protection circuit.',
+        realLifeTip: 'Many powerbank BMS ICs require a brief 5V USB plug-in to reset under-voltage lockout after cell swap.',
+      },
+      pb_step_9: {
+        title: 'Reinstall Powerbank Top Shell',
+        instruction: 'Select Inspect (1) and click the Top Shell to close the enclosure cleanly.',
+        realLifeTip: 'Make sure the NTC thermistor wire and foam padding are not pinched.',
+      },
+      pb_step_10: {
+        title: 'Fasten 4 Powerbank Housing Screws',
+        instruction: 'Select Precision Driver (2) and click the housing screws to lock the shell.',
+        realLifeTip: 'Snug screws just enough to seal the case without compressing the battery.',
+      },
+      pb_step_11: {
+        title: 'Power Test 5V/9V USB Output & LEDs',
+        instruction: 'Click "Power Test" to verify capacity LEDs and steady fast-charge output.',
+        realLifeTip: 'Check 5.1V / 9.0V PD load regulation with a USB meter.',
+      },
+    },
+    realLifeGuide: [
+      {
+        title: '1. Safe Handling of Swollen Li-Po Packs',
+        summary: 'High-capacity powerbanks pack dense energy; puffy cells require gentle handling.',
+        bullets: [
+          'Never pierce a swollen pouch cell with sharp drivers or blades.',
+          'Always verify open-circuit cell voltage in DC Volts before deciding to replace.',
+        ],
+      },
+      {
+        title: '2. Cleaning Oxidized USB-C Ports',
+        summary: 'Pocket humidity often triggers green corrosion across VBUS and CC pins.',
+        bullets: [
+          'Scrub with an ESD brush and 99% IPA to restore full 2.4A/PD fast charging.',
+        ],
+      },
+    ],
+    powerTestResult: {
+      title: 'Powerbank Alive & Fast-Charge Output Stable!',
+      metrics: [
+        { label: 'Li-Po Pack Voltage', before: '2.08 V (Swollen/Low)', after: '3.94 V (Healthy)' },
+        { label: 'USB-C / A Output Rail', before: '0.45 V (Dead)', after: '5.12 V / 9V PD (Stable)' },
+        { label: 'LED Capacity Gauge', before: 'Completely Dark', after: '4/4 LEDs Active' },
+      ],
+      summary: 'Fresh Li-Po pack is safely installed and the cleaned USB-C port delivers steady fast charge.',
+    },
+  },
+
+  inverter: {
+    name: '12V DC to 220V AC Power Inverter',
+    subtitle: 'Blown 30A Fuse & Shorted Primary MOSFETs',
+    difficulty: 'Lanjutan',
+    estimatedMinutes: '6–9 Min',
+    realLifeSymptom:
+      'Inverter went completely dead on a 12V battery after accidental reverse polarity or overload; input fuse blew and no AC output is present.',
+    rootCause:
+      'Blown 30A 12V input protection fuse and shorted IRFZ44N primary MOSFET bank (Drain-Source), while the 400V DC bus capacitor may still hold dangerous voltage.',
+    safetyBrief:
+      'Disconnect the 12V battery clamps and 220V AC load! Always discharge the 400V DC bus capacitor with Safety Discharge before soldering MOSFETs.',
+    toolsSummary: ['Precision Driver', 'Safety Discharge', 'Multimeter (🔊 & Ω)', 'Solder & Flux'],
+    parts: {
+      inv_screws: { name: '6 Aluminum Inverter Case Screws' },
+      inv_cover: { name: 'Top Extruded Aluminum Heatsink Shell' },
+      inv_hv_cap: { name: '400V DC High-Voltage Bus Capacitor' },
+      inv_fuse: { name: '30A 12V Input Protection Fuse' },
+      inv_mosfet: { name: 'Primary Power MOSFET Bank (IRFZ44N)' },
+      inv_trafo: { name: 'Step-Up Ferrite Transformer & 220V AC Outlet' },
+    },
+    steps: {
+      inv_step_1: {
+        title: 'Remove 6 Inverter Case Screws',
+        instruction: 'Select Precision Driver (2) and click the aluminum inverter screws.',
+        realLifeTip: 'Confirm 12V battery clamps and 220V AC plugs are disconnected first.',
+      },
+      inv_step_2: {
+        title: 'Lift Top Aluminum Heatsink Cover',
+        instruction: 'Select Inspect (1) and click the Top Cover to expose the inverter PCB.',
+        realLifeTip: 'Check visually for soot around the 30A fuse and primary MOSFET bank.',
+      },
+      inv_step_3: {
+        title: 'Discharge 400V DC Bus Capacitor',
+        instruction: 'Select Safety & Discharge (3) and click the 400V Bus Capacitor to drain stored 308V DC.',
+        realLifeTip: 'Never ignore the secondary HV bus cap inside a 12V inverter — it holds mains-level voltage!',
+      },
+      inv_step_4: {
+        title: 'Test 30A Input Fuse (Continuity)',
+        instruction: 'Select Multimeter (4), set to Continuity (🔊), and probe the 30A Input Fuse to confirm open circuit (OL).',
+        realLifeTip: 'Never swap a blown fuse without checking the MOSFETs first!',
+      },
+      inv_step_5: {
+        title: 'Measure IRFZ44N MOSFET Bank (Ohms)',
+        instruction: 'Switch Multimeter to Resistance (Ω) and probe the MOSFET Bank to detect a Drain-Source short.',
+        realLifeTip: 'Readings under 1 Ω across Drain and Source confirm failed primary switching MOSFETs.',
+      },
+      inv_step_6: {
+        title: 'Desolder & Replace 30A Input Fuse',
+        instruction: 'Select Solder & Flux (5) and click the 30A Fuse to install a fresh protection fuse.',
+        realLifeTip: 'Ensure fuse clips/pads are clean and tight to handle high 12V battery current.',
+      },
+      inv_step_7: {
+        title: 'Replace Shorted IRFZ44N MOSFET Bank',
+        instruction: 'Select Solder & Flux (5) and click the MOSFET Bank to desolder shorted FETs and solder new IRFZ44Ns.',
+        realLifeTip: 'Reinstall mica/silicone thermal pads between MOSFET tabs and the aluminum heatsink.',
+      },
+      inv_step_8: {
+        title: 'Reinstall Aluminum Heatsink Cover',
+        instruction: 'Select Inspect (1) and click the Top Cover to close the inverter chassis.',
+        realLifeTip: 'Confirm fan wires and component leads clear the top shell.',
+      },
+      inv_step_9: {
+        title: 'Fasten 6 Inverter Case Screws',
+        instruction: 'Select Precision Driver (2) and click the case screws to secure the heatsink enclosure.',
+        realLifeTip: 'Tight housing clamping ensures uniform thermal transfer.',
+      },
+      inv_step_10: {
+        title: 'Power Test 12V -> 220V AC Output & Fan',
+        instruction: 'Click "Power Test" to verify cooling fan spin, green LED status, and 220V AC outlet voltage.',
+        realLifeTip: 'First test on a current-limited 12V bench supply or test fuse before heavy AC loads.',
+      },
+    },
+    realLifeGuide: [
+      {
+        title: '1. Why New Inverter Fuses Blow Immediately',
+        summary: 'Replacing the 30A fuse without checking the primary MOSFETs causes instant re-blowing.',
+        bullets: [
+          'A shorted IRFZ44N dead-shorts the 12V battery rails as soon as power is applied.',
+          'Always measure Drain–Source on every MOSFET before powering up.',
+        ],
+      },
+      {
+        title: '2. 400V Secondary Bus Capacitor Hazard',
+        summary: 'Even though powered by 12V, the secondary stage rectifies up to 310V DC.',
+        bullets: [
+          'Always discharge the 400V bus capacitor before soldering the PCB.',
+        ],
+      },
+    ],
+    powerTestResult: {
+      title: '12V–220V Inverter Active & Output Steady!',
+      metrics: [
+        { label: '12V Input & 30A Fuse', before: 'Blown (OL)', after: '12.6 V / Fuse Intact' },
+        { label: 'IRFZ44N MOSFET Bank', before: 'Shorted (0.3 Ω)', after: 'Healthy Switching (46 kΩ)' },
+        { label: '220V AC Outlet & Fan', before: '0 V (Dead)', after: '221 V AC / Fan Spinning' },
+      ],
+      summary: 'Replaced MOSFET bank and 30A fuse deliver clean 220V AC output with active fan cooling.',
+    },
+  },
+
+  adapter: {
+    name: 'Dual Rail 12V & 5V Power Adapter',
+    subtitle: 'Voltage Drop & Unstable 5V Output Rail',
+    difficulty: 'Menengah',
+    estimatedMinutes: '5–7 Min',
+    realLifeSymptom:
+      'Dual-rail (12V & 5V) power brick blinks its indicator LED dimly and connected gear shuts off or boot-loops immediately.',
+    rootCause:
+      'Bulged secondary output electrolytic capacitors (high ESR) and a shorted dual Schottky barrier rectifier diode on the 5V/12V rail.',
+    safetyBrief:
+      'Unplug the 220V AC mains cord! Discharge the 400V primary filter capacitor before touching the adapter PCB to avoid a 310V DC shock.',
+    toolsSummary: ['Precision Driver', 'Safety Discharge', 'Multimeter (µF & 🔊)', 'Solder & Flux'],
+    parts: {
+      adp_screws: { name: '4 Adapter Enclosure Screws' },
+      adp_cover: { name: 'Flame-Retardant Plastic Adapter Shell' },
+      adp_hv_cap: { name: 'Primary 400V 100µF Bulk Capacitor' },
+      adp_out_caps: { name: '12V & 5V Output Elco Caps (2200µF 16V)' },
+      adp_rectifier: { name: 'Dual Schottky Rectifier Diode (5V/12V)' },
+      adp_pcb: { name: 'Dual-Rail 12V & 5V Switching PCB' },
+    },
+    steps: {
+      adp_step_1: {
+        title: 'Remove 4 Adapter Enclosure Screws',
+        instruction: 'Select Precision Driver (2) and click the adapter screws.',
+        realLifeTip: 'Verify the AC mains plug is completely disconnected.',
+      },
+      adp_step_2: {
+        title: 'Lift Top Adapter Cover',
+        instruction: 'Select Inspect (1) and click the Adapter Shell to expose the dual-rail 12V & 5V PCB.',
+        realLifeTip: 'Note the plastic isolation barrier separating AC primary from DC secondary.',
+      },
+      adp_step_3: {
+        title: 'Discharge Primary 400V Capacitor',
+        instruction: 'Select Safety & Discharge (3) and click the 400V Primary Cap to drain stored 302V DC.',
+        realLifeTip: 'Even when the secondary fails, the primary capacitor often holds over 300V DC!',
+      },
+      adp_step_4: {
+        title: 'Measure Output Elco Capacitors (µF)',
+        instruction: 'Select Multimeter (4), set to Capacitance (µF), and probe the 12V/5V Output Caps to confirm capacity loss.',
+        realLifeTip: 'Domed aluminum capacitor tops almost always mean dried electrolyte and high ESR.',
+      },
+      adp_step_5: {
+        title: 'Check Dual Schottky Rectifier (Continuity)',
+        instruction: 'Switch Multimeter to Continuity (🔊) and probe the Dual Schottky Rectifier to detect a short.',
+        realLifeTip: 'A shorted output rectifier triggers the adapter hiccup protection ticking sound.',
+      },
+      adp_step_6: {
+        title: 'Replace Bulged 2200µF 16V Output Caps',
+        instruction: 'Select Solder & Flux (5) and click the Output Elco Caps to swap in fresh low-ESR capacitors.',
+        realLifeTip: 'Match the white negative (-) stripe carefully so polarity is never reversed.',
+      },
+      adp_step_7: {
+        title: 'Replace Shorted Dual Schottky Rectifier',
+        instruction: 'Select Solder & Flux (5) and click the Dual Schottky Rectifier to install a new diode package.',
+        realLifeTip: 'Apply a dab of thermal paste if the rectifier bolts to an aluminum heatsink tab.',
+      },
+      adp_step_8: {
+        title: 'Reinstall Adapter Top Shell',
+        instruction: 'Select Inspect (1) and click the Adapter Shell to close the enclosure cleanly.',
+        realLifeTip: 'Keep the mylar/plastic insulation sheet properly seated.',
+      },
+      adp_step_9: {
+        title: 'Fasten 4 Adapter Enclosure Screws',
+        instruction: 'Select Precision Driver (2) and click the enclosure screws to seal the brick.',
+        realLifeTip: 'Never leave AC adapter seams loose.',
+      },
+      adp_step_10: {
+        title: 'Power Test Dual 12V & 5V Output Rails',
+        instruction: 'Click "Power Test" to verify steady 12.0V and 5.0V rails and solid green indicator LED.',
+        realLifeTip: 'Load-test both 12V and 5V outputs to verify zero flicker or voltage sag.',
+      },
+    },
+    realLifeGuide: [
+      {
+        title: '1. Diagnosing Blinking Dual 12V & 5V Adapters',
+        summary: 'Blinking LEDs or soft ticking usually points to secondary hiccup protection rather than a dead primary.',
+        bullets: [
+          'Check the 5V/12V dual Schottky diode in Continuity mode first.',
+          'Always use 105°C Low-ESR electrolytic capacitors inside sealed power bricks.',
+        ],
+      },
+    ],
+    powerTestResult: {
+      title: 'Dual Rail 12V & 5V Adapter Steady!',
+      metrics: [
+        { label: '12V Output Rail', before: 'Blinking 4.2V (Sagging)', after: '12.04 V DC (Steady)' },
+        { label: '5V Output Rail', before: '0.00 V (Short Protect)', after: '5.02 V DC (Steady)' },
+        { label: 'Secondary Filter Caps', before: '160 µF (Bulged)', after: '2190 µF (Low-ESR)' },
+      ],
+      summary: 'Both 12V and 5V rails hold rock-solid under load with a steady green status LED.',
+    },
+  },
 };
 
 export function getLocalizedDeviceCase(
@@ -1785,6 +2404,9 @@ export function getLocalizedDeviceList(lang: AppLanguage): DeviceCase[] {
       'psu',
       'monitor',
       'amplifier',
+      'powerbank',
+      'inverter',
+      'adapter',
     ] as DeviceId[]
   ).map((id) => getLocalizedDeviceCase(id, lang));
 }
@@ -1884,6 +2506,16 @@ const SPARE_PART_TRANSLATIONS: Record<
       specs: 'IC Pengurusan Kuasa BGA/QFN + Kit Kapasitor 0402',
       usageSummary: 'Menggantikan cip PMIC dan kapasitor SMD yang menyebabkan litar pintas papan induk.',
     },
+    part_power_mosfet: {
+      name: 'MOSFET Kuasa N-Channel IRFZ44N (Pasangan)',
+      specs: '55V 49A · Pakej TO-220 · Sisi Primer Inverter',
+      usageSummary: 'Menggantikan bank MOSFET primer inverter 12V-220V yang pintas Drain-Source.',
+    },
+    part_schottky_diode: {
+      name: 'Diod Penerus Berkembar Schottky MBR20100CT',
+      specs: '100V 20A · Common Cathode TO-220 · Rel 5V/12V',
+      usageSummary: 'Menggantikan diod penerus sekunder penyesuai dual output 12V & 5V yang pintas.',
+    },
   },
   en: {
     part_elco_cap: {
@@ -1975,6 +2607,16 @@ const SPARE_PART_TRANSLATIONS: Record<
       name: 'PMIC Power IC & VCC_MAIN SMD Capacitor Kit',
       specs: 'BGA/QFN Power Management IC + 0402 Decoupling Caps',
       usageSummary: 'Replaces shorted PMIC chips and filter caps causing mainboard heat/shorts.',
+    },
+    part_power_mosfet: {
+      name: 'N-Channel Power MOSFET IRFZ44N (Matched Pair)',
+      specs: '55V 49A · TO-220 Package · Primary Inverter Driver',
+      usageSummary: 'Replaces shorted primary switching MOSFETs in 12V-to-220V power inverters.',
+    },
+    part_schottky_diode: {
+      name: 'Dual Schottky Barrier Rectifier MBR20100CT',
+      specs: '100V 20A · Common-Cathode TO-220 · 5V/12V Rails',
+      usageSummary: 'Replaces shorted secondary rectifier diodes in dual-rail 12V & 5V adapters.',
     },
   },
 };

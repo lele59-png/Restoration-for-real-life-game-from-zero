@@ -1,9 +1,10 @@
-import { Flame, Thermometer } from 'lucide-react';
+import { Flame, Thermometer, ZoomIn } from 'lucide-react';
 import { AppLanguage, SolderThermalState } from '../types/repair';
 
 interface SolderThermalWidgetProps {
   state: SolderThermalState;
   language?: AppLanguage;
+  onFocusPin?: (pinIndex?: number) => void;
 }
 
 const SOLDER_TEXT: Record<
@@ -21,6 +22,7 @@ const SOLDER_TEXT: Record<
     statusOptimal: string;
     statusOverheat: string;
     statusDone: string;
+    macroZoomBtn: string;
   }
 > = {
   ms: {
@@ -36,6 +38,7 @@ const SOLDER_TEXT: Record<
     statusOptimal: 'Suhu Sesuai · Memateri!',
     statusOverheat: 'Terlalu Panas! Angkat!',
     statusDone: 'Kaki Siap!',
+    macroZoomBtn: 'Zum Kaki',
   },
   id: {
     phaseDesolder: 'Lepas Timah Kaki Lama',
@@ -50,6 +53,7 @@ const SOLDER_TEXT: Record<
     statusOptimal: 'Suhu Pas · Menyolder!',
     statusOverheat: 'Overheat! Angkat Solder!',
     statusDone: 'Kaki Selesai!',
+    macroZoomBtn: 'Zoom Kaki',
   },
   en: {
     phaseDesolder: 'Desolder Old Component Pins',
@@ -64,10 +68,15 @@ const SOLDER_TEXT: Record<
     statusOptimal: 'Optimal Heat · Wetting!',
     statusOverheat: 'Overheat! Lift Iron!',
     statusDone: 'Pin Complete!',
+    macroZoomBtn: 'Macro Zoom',
   },
 };
 
-export function SolderThermalWidget({ state, language = 'ms' }: SolderThermalWidgetProps) {
+export function SolderThermalWidget({
+  state,
+  language = 'ms',
+  onFocusPin,
+}: SolderThermalWidgetProps) {
   if (!state.active) return null;
   const t = SOLDER_TEXT[language] ?? SOLDER_TEXT.ms;
 
@@ -119,8 +128,21 @@ export function SolderThermalWidget({ state, language = 'ms' }: SolderThermalWid
             </div>
           </div>
         </div>
-        <div className={`font-mono-tabular text-base font-bold shrink-0 ${tempColor}`}>
-          {Math.round(state.activePinTempC)}°C
+        <div className="flex items-center gap-1.5 shrink-0">
+          {onFocusPin && (
+            <button
+              type="button"
+              onClick={() => onFocusPin(state.activePinIndex)}
+              title={t.macroZoomBtn}
+              className="flex items-center gap-1 rounded-md border border-sky-500/45 bg-sky-500/15 px-1.5 py-0.5 text-[9px] font-bold text-sky-200 hover:bg-sky-500/25 transition-colors"
+            >
+              <ZoomIn className="h-3 w-3" />
+              <span>{t.macroZoomBtn}</span>
+            </button>
+          )}
+          <div className={`font-mono-tabular text-base font-bold ${tempColor}`}>
+            {Math.round(state.activePinTempC)}°C
+          </div>
         </div>
       </div>
 
@@ -186,25 +208,27 @@ export function SolderThermalWidget({ state, language = 'ms' }: SolderThermalWid
         </div>
       </div>
 
-      {/* All Component Pins Status Strip */}
+      {/* All Component Pins Status Strip (clickable to macro-zoom onto specific pin) */}
       <div className="flex items-center gap-1 pt-0.5">
         {Array.from({ length: state.pinCount }).map((_, idx) => {
           const done = state.pinDone[idx];
           const isActive = idx === state.activePinIndex;
           const prog = state.pinProgress[idx] ?? 0;
           return (
-            <div
+            <button
+              type="button"
               key={idx}
-              className={`flex-1 rounded border px-1 py-0.5 text-center font-mono-tabular text-[9px] font-bold transition-colors ${
+              onClick={() => onFocusPin?.(idx)}
+              className={`flex-1 rounded border px-1 py-0.5 text-center font-mono-tabular text-[9px] font-bold transition-colors hover:brightness-110 ${
                 done
                   ? 'border-emerald-500/60 bg-emerald-500/20 text-emerald-200'
                   : isActive
                     ? 'border-amber-400 bg-amber-500/20 text-amber-200'
-                    : 'border-slate-700 bg-slate-900 text-slate-400'
+                    : 'border-slate-700 bg-slate-900 text-slate-400 hover:border-slate-500'
               }`}
             >
               P{idx + 1} {done ? '✓' : prog > 0 ? `${Math.round(prog * 100)}%` : `${Math.round(state.pinTempsC[idx] ?? 26)}°`}
-            </div>
+            </button>
           );
         })}
       </div>

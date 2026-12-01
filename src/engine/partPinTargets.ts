@@ -324,6 +324,91 @@ const PART_COORD_MAP: Partial<Record<DeviceId, Record<string, PartCoordDef>>> = 
       ],
     },
   },
+  powerbank: {
+    pb_battery: {
+      blackPin: [-0.36, 0.34, -0.44],
+      redPin: [0.02, 0.34, -0.44],
+      solderPins: [
+        [-0.36, 0.34, -0.44],
+        [0.02, 0.34, -0.44],
+      ],
+      installTarget: [-0.14, 0.28, 0.16],
+    },
+    pb_usbc_port: {
+      blackPin: [0.08, 0.28, -0.82],
+      redPin: [0.36, 0.28, -0.82],
+      cleanPoints: [
+        [0.14, 0.28, -0.88],
+        [0.26, 0.28, -0.88],
+        [0.36, 0.28, -0.88],
+      ],
+    },
+    pb_bms_pcb: {
+      blackPin: [-0.28, 0.28, -0.68],
+      redPin: [0.22, 0.28, -0.68],
+    },
+  },
+  inverter: {
+    inv_hv_cap: {
+      blackPin: [-0.72, 0.68, -0.32],
+      redPin: [-0.46, 0.68, -0.32],
+    },
+    inv_fuse: {
+      blackPin: [-0.88, 0.28, 0.44],
+      redPin: [-0.62, 0.28, 0.44],
+      solderPins: [
+        [-0.88, 0.26, 0.44],
+        [-0.62, 0.26, 0.44],
+      ],
+      installTarget: [-0.75, 0.28, 0.44],
+    },
+    inv_mosfet: {
+      blackPin: [0.42, 0.22, -0.48],
+      redPin: [0.84, 0.22, -0.48],
+      solderPins: [
+        [0.44, 0.2, -0.48],
+        [0.54, 0.2, -0.48],
+        [0.72, 0.2, -0.48],
+        [0.82, 0.2, -0.48],
+      ],
+      installTarget: [0.63, 0.32, -0.52],
+    },
+    inv_trafo: {
+      blackPin: [-0.1, 0.26, 0.18],
+      redPin: [0.22, 0.26, 0.18],
+    },
+  },
+  adapter: {
+    adp_hv_cap: {
+      blackPin: [-0.74, 0.46, -0.18],
+      redPin: [-0.52, 0.46, -0.18],
+    },
+    adp_out_caps: {
+      blackPin: [0.5, 0.22, 0.28],
+      redPin: [0.76, 0.22, 0.28],
+      solderPins: [
+        [0.52, 0.2, 0.28],
+        [0.74, 0.2, 0.28],
+        [0.52, 0.2, -0.18],
+        [0.74, 0.2, -0.18],
+      ],
+      installTarget: [0.63, 0.44, 0.05],
+    },
+    adp_rectifier: {
+      blackPin: [0.16, 0.22, -0.34],
+      redPin: [0.32, 0.22, -0.34],
+      solderPins: [
+        [0.16, 0.2, -0.34],
+        [0.24, 0.2, -0.34],
+        [0.32, 0.2, -0.34],
+      ],
+      installTarget: [0.24, 0.34, -0.36],
+    },
+    adp_pcb: {
+      blackPin: [-0.12, 0.22, 0.36],
+      redPin: [0.24, 0.22, 0.36],
+    },
+  },
 };
 
 export function getPartProcessCoordinates(

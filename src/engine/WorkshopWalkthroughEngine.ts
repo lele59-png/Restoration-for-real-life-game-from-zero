@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { PHONE_FAULT_META } from '../data/phoneFaults';
 import { getPhoneModelSpec } from '../data/phoneModels';
 import { getLocalizedDeviceCase } from '../i18n/deviceLocalization';
 import { getGpuProbeInfo } from './gpuProbe';
@@ -1805,10 +1804,7 @@ export class WorkshopWalkthroughEngine {
       const deviceName = phoneSpec
         ? phoneSpec.name
         : getLocalizedDeviceCase(node.order.deviceId, lang).name;
-      const faultLabel =
-        node.order.phoneFault && PHONE_FAULT_META[node.order.phoneFault]
-          ? PHONE_FAULT_META[node.order.phoneFault].shortTag[lang]
-          : node.order.serviceTag;
+      const faultLabel = node.order.serviceTag;
 
       bubbles.push({
         orderId: node.order.id,

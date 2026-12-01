@@ -35,8 +35,8 @@ export const SPARE_PART_CATALOG: SparePartCatalogItem[] = [
     bulkPrice: 80,
     defaultStock: 2,
     defaultMinStock: 2,
-    compatibleDevices: ['psu'],
-    usageSummary: 'Mengganti elco output rail PSU yang kembung/kering (ESR tinggi).',
+    compatibleDevices: ['psu', 'adapter'],
+    usageSummary: 'Mengganti elco output rail PSU / adapter yang kembung/kering (ESR tinggi).',
   },
   {
     id: 'part_hv_cap',
@@ -50,8 +50,8 @@ export const SPARE_PART_CATALOG: SparePartCatalogItem[] = [
     bulkPrice: 112,
     defaultStock: 1,
     defaultMinStock: 1,
-    compatibleDevices: ['psu', 'monitor'],
-    usageSummary: 'Stok cadangan kapasitor filter tegangan tinggi blok primer SMPS.',
+    compatibleDevices: ['psu', 'monitor', 'inverter', 'adapter'],
+    usageSummary: 'Stok cadangan kapasitor filter tegangan tinggi blok primer SMPS & inverter.',
   },
   {
     id: 'part_glass_fuse',
@@ -65,8 +65,8 @@ export const SPARE_PART_CATALOG: SparePartCatalogItem[] = [
     bulkPrice: 35,
     defaultStock: 2,
     defaultMinStock: 2,
-    compatibleDevices: ['psu'],
-    usageSummary: 'Mengganti sekring kaca primer PSU 500W yang putus akibat lonjakan arus.',
+    compatibleDevices: ['psu', 'inverter'],
+    usageSummary: 'Mengganti sekring pengaman primer PSU 500W atau input DC inverter 12V yang putus.',
   },
   {
     id: 'part_resistor_ceramic',
@@ -80,7 +80,7 @@ export const SPARE_PART_CATALOG: SparePartCatalogItem[] = [
     bulkPrice: 52,
     defaultStock: 3,
     defaultMinStock: 2,
-    compatibleDevices: ['psu', 'amplifier'],
+    compatibleDevices: ['psu', 'amplifier', 'inverter', 'adapter'],
     usageSummary: 'Resistor pengosong muatan (bleeder) & current-sense penguat daya.',
   },
   {
@@ -101,23 +101,26 @@ export const SPARE_PART_CATALOG: SparePartCatalogItem[] = [
       'smartphone_ios',
       'laptop',
       'amplifier',
+      'powerbank',
+      'inverter',
+      'adapter',
     ],
     usageSummary: 'Pengganti resistor bias, pull-up I2C, dan jalur VBUS papan logika.',
   },
   {
     id: 'part_lipo_battery',
     sku: 'BAT-LIPO-4500',
-    name: 'Baterai Li-Po Android 3.85V 4500mAh',
+    name: 'Baterai Li-Po Android / Powerbank 3.85V',
     supplySection: 'components',
     category: 'Baterai & Display',
-    specs: '17.3Wh · Konektor FPC B2B & IC BMS',
+    specs: '17.3Wh · Pouch High-Density & Proteksi BMS',
     unitPrice: 95,
     bulkQty: 2,
     bulkPrice: 175,
-    defaultStock: 1,
+    defaultStock: 2,
     defaultMinStock: 1,
-    compatibleDevices: ['smartphone_android'],
-    usageSummary: 'Mengganti sel baterai smartphone Android yang drop (< 2.5V) dan soak.',
+    compatibleDevices: ['smartphone_android', 'powerbank'],
+    usageSummary: 'Mengganti sel baterai smartphone Android / pek Li-Po powerbank yang drop atau kembung.',
   },
   {
     id: 'part_4g_battery',
@@ -191,8 +194,15 @@ export const SPARE_PART_CATALOG: SparePartCatalogItem[] = [
     bulkPrice: 98,
     defaultStock: 3,
     defaultMinStock: 2,
-    compatibleDevices: ['smartphone_android', 'smartphone_4g', 'smartphone_ios', 'laptop', 'amplifier'],
-    usageSummary: 'Membersihkan kerak oksidasi USB-C/Micro-USB/Lightning, debu kipas/die, dan oksidasi potensio.',
+    compatibleDevices: [
+      'smartphone_android',
+      'smartphone_4g',
+      'smartphone_ios',
+      'laptop',
+      'amplifier',
+      'powerbank',
+    ],
+    usageSummary: 'Membersihkan kerak oksidasi port USB-C/Micro-USB, debu kipas/die, dan oksidasi potensio.',
   },
   {
     id: 'part_esd_brush_swab',
@@ -213,6 +223,9 @@ export const SPARE_PART_CATALOG: SparePartCatalogItem[] = [
       'laptop',
       'amplifier',
       'psu',
+      'powerbank',
+      'inverter',
+      'adapter',
     ],
     usageSummary: 'Menggosok & menyapu habuk PCB, port pengecasan, dan sisa pasta termal kering tanpa statik.',
   },
@@ -235,6 +248,9 @@ export const SPARE_PART_CATALOG: SparePartCatalogItem[] = [
       'smartphone_android',
       'smartphone_4g',
       'smartphone_ios',
+      'powerbank',
+      'inverter',
+      'adapter',
     ],
     usageSummary: 'Menyolder ulang kaki IC audio retak (cold solder joint) dengan hasil mengilap.',
   },
@@ -250,7 +266,17 @@ export const SPARE_PART_CATALOG: SparePartCatalogItem[] = [
     bulkPrice: 70,
     defaultStock: 2,
     defaultMinStock: 1,
-    compatibleDevices: ['psu', 'monitor', 'amplifier', 'smartphone_android', 'smartphone_4g', 'smartphone_ios'],
+    compatibleDevices: [
+      'psu',
+      'monitor',
+      'amplifier',
+      'smartphone_android',
+      'smartphone_4g',
+      'smartphone_ios',
+      'powerbank',
+      'inverter',
+      'adapter',
+    ],
     usageSummary: 'Menyedut timah lama ketika menanggalkan kaki komponen & menjaga kebersihan mata besi solder.',
   },
   {
@@ -313,6 +339,36 @@ export const SPARE_PART_CATALOG: SparePartCatalogItem[] = [
     compatibleDevices: ['smartphone_android', 'smartphone_4g', 'smartphone_ios'],
     usageSummary: 'Menggantikan cip PMIC dan kapasitor SMD yang menyebabkan litar pintas papan induk.',
   },
+  {
+    id: 'part_power_mosfet',
+    sku: 'FET-IRFZ44N-TO220',
+    name: 'MOSFET Daya IRFZ44N TO-220 (Set 2 pcs)',
+    supplySection: 'components',
+    category: 'Resistor & SMD',
+    specs: '55V · 49A · Low RDS(on) · Switching Inverter',
+    unitPrice: 26,
+    bulkQty: 4,
+    bulkPrice: 92,
+    defaultStock: 2,
+    defaultMinStock: 1,
+    compatibleDevices: ['inverter', 'psu', 'adapter'],
+    usageSummary: 'Mengganti MOSFET switching push-pull inverter 12V-220V yang short atau pecah akibat beban lebih.',
+  },
+  {
+    id: 'part_schottky_diode',
+    sku: 'DIO-MBR20100-5V12V',
+    name: 'Dioda Schottky Output & Regulator 12V / 5V',
+    supplySection: 'components',
+    category: 'Resistor & SMD',
+    specs: 'MBR20100CT Dual TO-220 + IC 7805/Buck 5V',
+    unitPrice: 20,
+    bulkQty: 4,
+    bulkPrice: 70,
+    defaultStock: 2,
+    defaultMinStock: 1,
+    compatibleDevices: ['adapter', 'inverter', 'psu'],
+    usageSummary: 'Mengganti penyearah sekunder Schottky rail 12V & regulator 5V yang short pada adapter.',
+  },
 ];
 
 export function getSupplySectionSummary(
@@ -353,6 +409,9 @@ export const DEVICE_REPAIR_REWARDS: Record<DeviceId, number> = {
   monitor: 165,
   amplifier: 185,
   laptop: 210,
+  powerbank: 115,
+  inverter: 160,
+  adapter: 110,
 };
 
 export function formatZDollar(amount: number): string {
@@ -410,6 +469,11 @@ export function getRequiredSparePartForStep(
     if (targetPartId === 'psu_fuse') return 'part_glass_fuse';
     if (targetPartId === 'psu_out_caps') return 'part_elco_cap';
     if (targetPartId === 'mon_led_strip') return 'part_led_strip';
+    if (targetPartId === 'pb_battery') return 'part_lipo_battery';
+    if (targetPartId === 'inv_fuse') return 'part_glass_fuse';
+    if (targetPartId === 'inv_mosfet') return 'part_power_mosfet';
+    if (targetPartId === 'adp_out_caps') return 'part_elco_cap';
+    if (targetPartId === 'adp_rectifier') return 'part_schottky_diode';
   }
   return null;
 }

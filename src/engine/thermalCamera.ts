@@ -700,7 +700,7 @@ export function computeThermalSnapshot(ctx: ThermalSimulationContext): ComputedT
       !isRemoved('mon_cover'),
     );
     setReading('mon_screws', 25.8, pickLang(lang, 'Skru belakang suhu bilik.', 'Sekrup belakang suhu ruang.', 'Rear screws at ambient temperature.'));
-  } else {
+  } else if (ctx.deviceId === 'amplifier') {
     const icReflowed = ctx.repairedParts.has('amp_ic_solder');
     const potCleaned = ctx.cleanedParts.has('amp_pot');
 
@@ -740,6 +740,100 @@ export function computeThermalSnapshot(ctx: ThermalSimulationContext): ComputedT
       !isRemoved('amp_cover'),
     );
     setReading('amp_screws', 25.7, pickLang(lang, 'Skru plat belakang suhu bilik.', 'Sekrup pelat belakang suhu ruang.', 'Panel screws at ambient temperature.'));
+  } else if (ctx.deviceId === 'powerbank') {
+    const battFixed = ctx.repairedParts.has('pb_battery');
+    const portClean = ctx.cleanedParts.has('pb_usbc_port');
+
+    const battTemp = battFixed ? (ctx.poweredOn ? 33.4 : 26.8) : 52.8 + hardBoost;
+    const portTemp = portClean ? 27.6 : 49.4 + hardBoost * 0.7;
+    const bmsTemp = ctx.poweredOn ? 39.2 : 34.0;
+
+    addHotspot('pb_battery', -0.12, 0.28, 0.16, battTemp, 0.56);
+    addHotspot('pb_usbc_port', 0.22, 0.26, -0.82, portTemp, 0.34);
+    addHotspot('pb_bms_pcb', -0.05, 0.28, -0.66, bmsTemp, 0.38);
+
+    setReading(
+      'pb_battery',
+      battTemp,
+      battFixed
+        ? pickLang(lang, 'Normal (33.4°C) — Pek Li-Po baharu sejuk & stabil.', 'Normal (33.4°C) — Paket sel Li-Po baru dingin dan stabil.', 'Normal (33.4°C) — Fresh Li-Po pack cool and balanced.')
+        : pickLang(lang, 'HANGAT (52.8°C) — Sel Li-Po kembung mengalami rintangan dalaman tinggi!', 'HANGAT (52.8°C) — Sel Li-Po menggembung dengan resistansi internal tinggi!', 'WARM (52.8°C) — Swollen Li-Po cell shows elevated internal heating!'),
+    );
+    setReading(
+      'pb_usbc_port',
+      portTemp,
+      portClean
+        ? pickLang(lang, 'Normal — Pin USB-C PD bersih bebas kebocoran.', 'Normal — Pin USB-C PD bersih tanpa kebocoran arus.', 'Normal — USB-C PD pins clean with zero leakage.')
+        : pickLang(lang, 'HOTSPOT (49.4°C) — Kebocoran mikro pada kerak hijau port USB-C!', 'HOTSPOT (49.4°C) — Kebocoran arus ringan akibat kerak hijau di port USB-C!', 'HOTSPOT (49.4°C) — Leakage heating across oxidized USB-C pins!'),
+    );
+    setReading('pb_bms_pcb', bmsTemp, pickLang(lang, 'Penukar boost PD beroperasi normal.', 'Konverter boost PD beroperasi normal.', 'PD boost converter operating normally.'));
+    setReading('pb_cover', 28.4, pickLang(lang, 'Casing plastik mengurangkan bacaan IR terus ke sel.', 'Casing plastik meredam bacaan IR langsung ke sel.', 'Plastic shell attenuates direct IR reading of internal cells.'), !isRemoved('pb_cover'));
+    setReading('pb_screws', 25.8, pickLang(lang, 'Skru casing suhu bilik.', 'Sekrup casing suhu ruang.', 'Housing screws at ambient temp.'));
+  } else if (ctx.deviceId === 'inverter') {
+    const mosfetFixed = ctx.repairedParts.has('inv_mosfet');
+    const fuseFixed = ctx.repairedParts.has('inv_fuse');
+
+    const mosfetTemp = mosfetFixed ? (ctx.poweredOn ? 46.8 : 28.2) : 94.5 + hardBoost;
+    const capTemp = ctx.hvDischarged ? 26.5 : 41.2 + hardBoost * 0.5;
+    const fuseTemp = fuseFixed ? 29.4 : 44.0;
+
+    addHotspot('inv_mosfet', 0.63, 0.34, -0.45, mosfetTemp, 0.56);
+    addHotspot('inv_hv_cap', -0.58, 0.52, -0.32, capTemp, 0.42);
+    addHotspot('inv_fuse', -0.75, 0.28, 0.44, fuseTemp, 0.34);
+
+    setReading(
+      'inv_mosfet',
+      mosfetTemp,
+      mosfetFixed
+        ? pickLang(lang, 'Normal (46.8°C) — MOSFET IRFZ44N baharu menukar kuasa dengan cekap.', 'Normal (46.8°C) — MOSFET IRFZ44N baru bekerja efisien.', 'Normal (46.8°C) — New IRFZ44N MOSFET bank switching efficiently.')
+        : pickLang(lang, 'HOTSPOT KRITIKAL 94.5°C! MOSFET primer IRFZ44N pintas Drain-Source!', 'HOTSPOT KRITIS 94.5°C! MOSFET primer IRFZ44N jebol short Drain-Source!', 'CRITICAL HOTSPOT 94.5°C! Primary IRFZ44N MOSFETs shorted Drain-Source!'),
+    );
+    setReading(
+      'inv_hv_cap',
+      capTemp,
+      ctx.hvDischarged
+        ? pickLang(lang, 'Selamat — Kapasitor bas 400V sudah dinyahcas.', 'Aman — Kapasitor bus 400V sudah di-discharge.', 'Safe — 400V bus capacitor discharged.')
+        : pickLang(lang, 'Masih menyimpan 308V DC — wajib nyahcas sebelum memateri!', 'Masih menyimpan 308V DC — wajib discharge sebelum menyolder!', 'Still holds 308V DC — discharge before soldering!'),
+    );
+    setReading('inv_fuse', fuseTemp, fuseFixed ? pickLang(lang, 'Normal — Fius 30A mengalirkan arus lancar.', 'Normal — Sekring 30A mengalirkan arus normal.', 'Normal — 30A fuse carrying steady current.') : pickLang(lang, 'Kesan hangit bekas fius 30A putus.', 'Jejak panas bekas sekring 30A putus.', 'Thermal trace from blown 30A fuse.'));
+    setReading('inv_cover', 29.2, pickLang(lang, 'Casing aluminium menyebarkan haba heatsink.', 'Casing aluminium menyebarkan panas heatsink.', 'Aluminum shell spreads heatsink warmth.'), !isRemoved('inv_cover'));
+    setReading('inv_screws', 25.9, pickLang(lang, 'Skru sasis suhu bilik.', 'Sekrup sasis suhu ruang.', 'Chassis screws at room temp.'));
+  } else {
+    // adapter
+    const rectFixed = ctx.repairedParts.has('adp_rectifier');
+    const capsFixed = ctx.repairedParts.has('adp_out_caps');
+
+    const rectTemp = rectFixed ? (ctx.poweredOn ? 44.5 : 27.6) : 88.6 + hardBoost;
+    const capTemp = capsFixed ? (ctx.poweredOn ? 36.2 : 26.8) : 64.5 + hardBoost * 0.7;
+    const hvTemp = ctx.hvDischarged ? 26.6 : 42.4 + hardBoost * 0.4;
+
+    addHotspot('adp_rectifier', 0.24, 0.32, -0.34, rectTemp, 0.46);
+    addHotspot('adp_out_caps', 0.63, 0.38, 0.05, capTemp, 0.44);
+    addHotspot('adp_hv_cap', -0.62, 0.4, -0.18, hvTemp, 0.38);
+
+    setReading(
+      'adp_rectifier',
+      rectTemp,
+      rectFixed
+        ? pickLang(lang, 'Normal (44.5°C) — Diod Schottky baharu menyearah rel 12V & 5V dengan sejuk.', 'Normal (44.5°C) — Dioda Schottky baru menyearahkan rel 12V & 5V dengan stabil.', 'Normal (44.5°C) — Fresh Schottky diode rectifying 12V & 5V smoothly.')
+        : pickLang(lang, 'HOTSPOT 88.6°C! Diod Penerus Schottky 5V/12V pintas menyebabkan penyesuai berkedip proteksi!', 'HOTSPOT 88.6°C! Dioda Penyearah Schottky short memicu proteksi kedip adaptor!', 'HOTSPOT 88.6°C! Shorted dual Schottky rectifier triggering hiccup protection!'),
+    );
+    setReading(
+      'adp_out_caps',
+      capTemp,
+      capsFixed
+        ? pickLang(lang, 'Normal (36.2°C) — Elco output Low-ESR stabil.', 'Normal (36.2°C) — Elco output Low-ESR stabil.', 'Normal (36.2°C) — Low-ESR output caps running cool.')
+        : pickLang(lang, 'PANAS (64.5°C) — Elco output kembung kehilangan kapasitans & tinggi ESR!', 'PANAS (64.5°C) — Elco output kembung mengalami pemanasan ESR tinggi!', 'HOT (64.5°C) — Bulged output caps heating from high ESR!'),
+    );
+    setReading(
+      'adp_hv_cap',
+      hvTemp,
+      ctx.hvDischarged
+        ? pickLang(lang, 'Selamat — Kapasitor primer 400V sudah dinyahcas.', 'Aman — Kapasitor primer 400V sudah di-discharge.', 'Safe — 400V primary cap discharged.')
+        : pickLang(lang, 'Masih menyimpan 302V DC — nyahcas sebelum menyentuh PCB!', 'Masih menyimpan 302V DC — discharge sebelum menyentuh PCB!', 'Holds 302V DC — discharge before touching PCB!'),
+    );
+    setReading('adp_cover', 29.8, pickLang(lang, 'Casing plastik menebat haba dalaman.', 'Casing plastik menahan panas internal.', 'Plastic housing traps internal warmth.'), !isRemoved('adp_cover'));
+    setReading('adp_screws', 25.8, pickLang(lang, 'Skru bodi suhu bilik.', 'Sekrup bodi suhu ruang.', 'Case screws at ambient temp.'));
   }
 
   for (const partId of Object.keys(deviceCase.parts)) {

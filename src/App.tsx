@@ -10,6 +10,7 @@ import { RealLifeGuideModal } from './components/RealLifeGuideModal';
 import { SettingsModal } from './components/SettingsModal';
 import { SparePartsModal } from './components/SparePartsModal';
 import { ToolMaintenanceModal } from './components/ToolMaintenanceModal';
+import { VisualInspectionModal } from './components/VisualInspectionModal';
 import { WorkbenchHud } from './components/WorkbenchHud';
 import { WorkshopWalkthroughView } from './components/WorkshopWalkthroughView';
 import { Zer0SplashScreen } from './components/Zer0SplashScreen';
@@ -55,6 +56,7 @@ import {
   PerformanceTelemetry,
   PhoneFaultType,
   PhoneModelId,
+  PowerTestProgressState,
   RepairDifficulty,
   RepairHint,
   RepairJournalEntry,
@@ -89,6 +91,9 @@ const VALID_DEVICE_IDS: DeviceId[] = [
   'psu',
   'monitor',
   'amplifier',
+  'powerbank',
+  'inverter',
+  'adapter',
 ];
 
 function migrateDeviceId(rawId: unknown): DeviceId {
@@ -435,6 +440,15 @@ export default function App() {
   const [actionProgress, setActionProgress] = useState<ActionProgressState | null>(null);
   const [solderThermalState, setSolderThermalState] = useState<SolderThermalState | null>(null);
   const [scrubState, setScrubState] = useState<ScrubCleanState | null>(null);
+  const [powerTestProgress, setPowerTestProgress] = useState<PowerTestProgressState | null>(null);
+  const [visualInspectionTarget, setVisualInspectionTarget] = useState<{
+    deviceId: DeviceId;
+    difficulty: RepairDifficulty;
+    phoneModelId?: PhoneModelId;
+    phoneFault?: PhoneFaultType;
+    customerName?: string;
+    complaint?: string;
+  } | null>(null);
 
   // Customer Mode & First-Person Workshop State
   const [customerQueue, setCustomerQueue] = useState<CustomerOrder[]>([]);
@@ -794,6 +808,7 @@ export default function App() {
       onCabinetOpenChange: (isOpen) => setCabinetOpen(isOpen),
       onSolderThermalState: (state) => setSolderThermalState(state),
       onScrubState: (state) => setScrubState(state),
+      onPowerTestProgress: (state) => setPowerTestProgress(state),
       onFeedbackToast: (tone, msg) => showToast(tone, msg),
       onMistake: (count) => {
         setMistakeCount(count);
@@ -1101,7 +1116,17 @@ export default function App() {
   useEffect(() => {
     if (!inWorkbench) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (settingsOpen || guideOpen || difficultyOpen || journalOpen || inventoryOpen || maintenanceOpen) return;
+      if (
+        settingsOpen ||
+        guideOpen ||
+        difficultyOpen ||
+        journalOpen ||
+        inventoryOpen ||
+        maintenanceOpen ||
+        Boolean(visualInspectionTarget)
+      ) {
+        return;
+      }
       const target = e.target as HTMLElement | null;
       if (
         target &&
@@ -1143,7 +1168,16 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [inWorkbench, settingsOpen, guideOpen, difficultyOpen, journalOpen, inventoryOpen, maintenanceOpen]);
+  }, [
+    inWorkbench,
+    settingsOpen,
+    guideOpen,
+    difficultyOpen,
+    journalOpen,
+    inventoryOpen,
+    maintenanceOpen,
+    visualInspectionTarget,
+  ]);
 
   const startDeviceRepair = useCallback(
     (
@@ -1182,6 +1216,7 @@ export default function App() {
       setActionProgress(null);
       setSolderThermalState(null);
       setScrubState(null);
+      setPowerTestProgress(null);
       setShortageNotice(null);
       setLastPayout(null);
       setToast(null);
@@ -1212,18 +1247,22 @@ export default function App() {
     [],
   );
 
-  const handleAcceptCustomerOrder = useCallback(
-    (order: CustomerOrder) => {
-      setCounterModalOrder(null);
-      setCustomerQueue((prev) =>
-        prev.map((c) => (c.id === order.id ? { ...c, status: 'active' } : c)),
-      );
-      setActiveCustomerOrder({ ...order, status: 'active' });
-      setDifficulty(order.difficulty);
-      startDeviceRepair(order.deviceId, order.difficulty, order.phoneModelId, order.phoneFault);
-    },
-    [startDeviceRepair],
-  );
+  const handleAcceptCustomerOrder = useCallback((order: CustomerOrder) => {
+    setCounterModalOrder(null);
+    setCustomerQueue((prev) =>
+      prev.map((c) => (c.id === order.id ? { ...c, status: 'active' } : c)),
+    );
+    setActiveCustomerOrder({ ...order, status: 'active' });
+    setDifficulty(order.difficulty);
+    setVisualInspectionTarget({
+      deviceId: order.deviceId,
+      difficulty: order.difficulty,
+      phoneModelId: order.phoneModelId,
+      phoneFault: order.phoneFault,
+      customerName: order.customerName,
+      complaint: order.complaint,
+    });
+  }, []);
 
   const handleDeclineCustomerOrder = useCallback((orderId: string) => {
     setCounterModalOrder(null);
@@ -1303,9 +1342,61 @@ export default function App() {
       setPendingDeviceId(null);
       setPendingPhoneModelId(undefined);
       setPendingPhoneFault(undefined);
-      startDeviceRepair(targetId, difficulty, targetModelId, targetFault);
+      setVisualInspectionTarget({
+        deviceId: targetId,
+        difficulty,
+        phoneModelId: targetModelId,
+        phoneFault: targetFault,
+      });
     }
-  }, [difficulty, pendingDeviceId, pendingPhoneFault, pendingPhoneModelId, startDeviceRepair]);
+  }, [difficulty, pendingDeviceId, pendingPhoneFault, pendingPhoneModelId]);
+
+  const handleCompleteVisualInspection = useCallback(
+    (summaryLines: string[]) => {
+      const target = visualInspectionTarget;
+      if (!target) return;
+      setVisualInspectionTarget(null);
+
+      if (summaryLines.length > 0) {
+        const langCur = settingsRef.current.language;
+        const header =
+          langCur === 'en'
+            ? '[Pre-Disassembly Visual Inspection]'
+            : langCur === 'id'
+              ? '[Uji Visual Sebelum Bongkar]'
+              : '[Ujian Visual Sebelum Bongkar]';
+        const block = `${header}\n${summaryLines.map((line) => `• ${line}`).join('\n')}`;
+        setNotebooks((prev) => {
+          const existing = prev[target.deviceId] ?? createEmptyNotebook();
+          const nextMemo = existing.memo.trim()
+            ? `${existing.memo.trim()}\n\n${block}`
+            : block;
+          const updated = {
+            ...prev,
+            [target.deviceId]: {
+              ...existing,
+              memo: nextMemo,
+              updatedAt: new Date().toISOString(),
+            },
+          };
+          try {
+            localStorage.setItem(NOTES_STORAGE_KEY, JSON.stringify(updated));
+          } catch {
+            // ignore storage quota
+          }
+          return updated;
+        });
+      }
+
+      startDeviceRepair(
+        target.deviceId,
+        target.difficulty,
+        target.phoneModelId,
+        target.phoneFault,
+      );
+    },
+    [startDeviceRepair, visualInspectionTarget],
+  );
 
   const handleSelectTool = useCallback((tool: ToolId) => {
     if (actionProgressRef.current) return;
@@ -1711,6 +1802,10 @@ export default function App() {
       setPendingPhoneFault(undefined);
       return true;
     }
+    if (visualInspectionTarget) {
+      setVisualInspectionTarget(null);
+      return true;
+    }
     if (counterModalOrder) {
       setCounterModalOrder(null);
       return true;
@@ -1739,10 +1834,12 @@ export default function App() {
     notesOpen,
     powerTestOpen,
     settingsOpen,
+    visualInspectionTarget,
   ]);
 
   const exitWorkbenchToWorkshop = useCallback(() => {
     setPowerTestOpen(false);
+    setPowerTestProgress(null);
     setNotesOpen(false);
     setHoveredPart(null);
     setSelectedPart(null);
@@ -1773,6 +1870,7 @@ export default function App() {
     (guideOpen ? 1 : 0) +
     (settingsOpen ? 1 : 0) +
     (difficultyOpen ? 1 : 0) +
+    (visualInspectionTarget ? 1 : 0) +
     (counterModalOrder ? 1 : 0) +
     (manualCatalogOpen ? 1 : 0) +
     (notesOpen ? 1 : 0) +
@@ -1891,14 +1989,21 @@ export default function App() {
           onOpenManualCatalog={() => setManualCatalogOpen(true)}
           onEnterWorkbench={() => {
             if (activeCustomerOrder) {
-              startDeviceRepair(
-                activeCustomerOrder.deviceId,
-                activeCustomerOrder.difficulty,
-                activeCustomerOrder.phoneModelId,
-                activeCustomerOrder.phoneFault,
-              );
+              setVisualInspectionTarget({
+                deviceId: activeCustomerOrder.deviceId,
+                difficulty: activeCustomerOrder.difficulty,
+                phoneModelId: activeCustomerOrder.phoneModelId,
+                phoneFault: activeCustomerOrder.phoneFault,
+                customerName: activeCustomerOrder.customerName,
+                complaint: activeCustomerOrder.complaint,
+              });
             } else {
-              startDeviceRepair(activeDeviceId, difficulty, activePhoneModelId, activePhoneFault);
+              setVisualInspectionTarget({
+                deviceId: activeDeviceId,
+                difficulty,
+                phoneModelId: activePhoneModelId,
+                phoneFault: activePhoneFault,
+              });
             }
           }}
           onOpenCustomerCounter={(order) => setCounterModalOrder(order)}
@@ -1995,6 +2100,8 @@ export default function App() {
           actionProgress={actionProgress}
           solderThermalState={solderThermalState}
           scrubState={scrubState}
+          phoneFault={activePhoneFault}
+          powerTestProgress={powerTestProgress}
           activeCustomerOrder={activeCustomerOrder}
           hotAirSettings={hotAirSettings}
           toolMaintenance={toolMaintenance}
@@ -2019,6 +2126,9 @@ export default function App() {
           onExplodedChange={handleExplodedChange}
           onCameraPreset={handleCameraPreset}
           onRunPowerTest={handleRunPowerTest}
+          onAdvancePowerTest={() => engineRef.current?.advancePowerTestStep()}
+          onConfirmPowerTest={() => engineRef.current?.confirmPowerTestCompletion()}
+          onFocusSolderPin={(pinIdx) => engineRef.current?.focusSolderPins(pinIdx)}
           onToggleCabinet={() => {
             engineRef.current?.toggleCabinet();
           }}
@@ -2040,6 +2150,21 @@ export default function App() {
           onBackToMenu={exitWorkbenchToWorkshop}
           onRestartDevice={handleRestartDevice}
           onClosePowerTest={() => setPowerTestOpen(false)}
+        />
+      )}
+
+      {/* Pre-Disassembly 3D Visual Inspection & Defect Testing Modal */}
+      {visualInspectionTarget && (
+        <VisualInspectionModal
+          open
+          deviceId={visualInspectionTarget.deviceId}
+          phoneModelId={visualInspectionTarget.phoneModelId}
+          phoneFault={visualInspectionTarget.phoneFault}
+          language={lang}
+          customerName={visualInspectionTarget.customerName}
+          complaint={visualInspectionTarget.complaint}
+          onCompleteInspection={handleCompleteVisualInspection}
+          onBack={() => setVisualInspectionTarget(null)}
         />
       )}
 

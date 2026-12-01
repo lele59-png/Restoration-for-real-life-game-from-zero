@@ -469,79 +469,310 @@ export function getVisualInspectionPoints(
     ];
   }
 
-  // amplifier
+  if (deviceId === 'amplifier') {
+    return [
+      {
+        id: 'amp_vis_face',
+        zone: 'front_display',
+        title: T(lang, '1. Panel Depan, Tombol & Jack RCA', '1. Panel Depan, Knob & Jack RCA', '1. Faceplate, Knobs & RCA Jacks'),
+        howToCheck: T(
+          lang,
+          'Pusing dan rasai tombol Volume/Bass/Treble sama ada terasa kasar/berkarat serta periksa salutan emas jack RCA hadapan.',
+          'Putar dan rasakan knob Volume/Bass/Treble apakah seret/berkarat, lalu cek jack RCA depan.',
+          'Inspect front brushed faceplate, test Volume/Tone knobs for oxidation drag, and check RCA input collars.',
+        ),
+        visualFinding: T(
+          lang,
+          'Tombol potensiometer terasa kasar berkarat (punca bunyi kresek-kresek) dan perlu dicuci IPA 99%.',
+          'Potensiometer terasa seret dan teroksidasi (penyebab suara kresek-kresek) — perlu dibersihkan IPA 99%.',
+          'Potentiometer housings show oxidation crust (causing crackling audio) and need 99% IPA contact cleaning.',
+        ),
+        suspectedPart: T(lang, 'Potensiometer Audio & Jack RCA', 'Potensiometer Audio & Jack RCA', 'Potentiometers & RCA Jacks'),
+        severity: 'warning',
+        markerLocalPos: [0.3, 0.28, 1.05],
+        flipDevice: false,
+        focusYaw: 0.25,
+        focusPitch: 0.72,
+        focusZoom: 3.9,
+      },
+      {
+        id: 'amp_vis_vents',
+        zone: 'vents_io',
+        title: T(lang, '2. Slot Penyejukan Atas & Heatsink', '2. Ventilasi Atas & Heatsink', '2. Top Cooling Slots & Heatsink'),
+        howToCheck: T(
+          lang,
+          'Intai melalui slot pengudaraan penutup atas dengan lampu suluh untuk melihat keadaan sirip heatsink IC TDA2030.',
+          'Intip melalui celah ventilasi atas menggunakan senter untuk mengecek sirip heatsink IC TDA2030.',
+          'Peer through the top aluminum cooling slots with the flashlight toward the TDA2030 amplifier heatsink.',
+        ),
+        visualFinding: T(
+          lang,
+          'Kesan haba kuat di zon heatsink IC TDA2030 — sering berkait dengan pateri retak (cold solder) akibat getaran & panas.',
+          'Terlihat jejak panas di area heatsink IC TDA2030 — rawan solderan retak (cold solder joint) akibat panas.',
+          'Thermal tint visible above the TDA2030 heatsink — high likelihood of cracked cold solder joints on IC pins.',
+        ),
+        suspectedPart: T(lang, 'Kaki IC Power Amp TDA2030', 'Kaki IC Power Amp TDA2030', 'TDA2030 Power Amp IC Pins'),
+        severity: 'critical',
+        markerLocalPos: [0.45, 0.94, -0.35],
+        flipDevice: false,
+        focusYaw: 0.45,
+        focusPitch: 0.52,
+        focusZoom: 4.0,
+      },
+      {
+        id: 'amp_vis_caps',
+        zone: 'back_shell',
+        title: T(lang, '3. Casis, Skru & Zon Bekalan Kuasa', '3. Sasis, Sekrup & Area Trafo', '3. Chassis, Screws & Power Transformer'),
+        howToCheck: T(
+          lang,
+          'Pastikan 6 skru penutup atas lengkap dan periksa tanda kebocoran/dengungan berhampiran trafo dan kapasitor penapis.',
+          'Pastikan 6 sekrup casing atas lengkap dan cek indikasi dengung/bocor di dekat trafo dan kapasitor filter.',
+          'Check all 6 top cover screws and inspect the transformer / filter capacitor zone for hum or heat signs.',
+        ),
+        visualFinding: T(
+          lang,
+          'Penutup aluminium lengkap dengan 6 skru — siap untuk dibuka bagi menyemak kapasitor penapis 4700µF & IC kuasa.',
+          'Casing aluminium lengkap dengan 6 sekrup — siap dibuka untuk mengecek elco 4700µF dan IC power.',
+          'Top aluminum housing and 6 screws intact — ready to open and measure 4700µF filter caps & reflow IC pins.',
+        ),
+        suspectedPart: T(lang, 'Kapasitor Penapis 4700µF & Skru', 'Elco Filter 4700µF & Sekrup', '4700µF Filter Caps & Cover'),
+        severity: 'info',
+        markerLocalPos: [-0.45, 0.94, 0.1],
+        flipDevice: false,
+        focusYaw: -0.55,
+        focusPitch: 0.58,
+        focusZoom: 4.0,
+      },
+    ];
+  }
+
+  if (deviceId === 'powerbank') {
+    return [
+      {
+        id: 'pb_vis_bulge',
+        zone: 'back_shell',
+        title: T(lang, '1. Periksa Badan Tengah Powerbank (Kembung)', '1. Cek Bodi Tengah Powerbank (Menggelembung)', '1. Inspect Center Shell for Battery Bulge'),
+        howToCheck: T(
+          lang,
+          'Perhatikan bahagian tengah penutup powerbank dari sisi rendah untuk mengesan bonjolan sel bateri Li-Po.',
+          'Amati permukaan tengah casing powerbank dari sudut rendah untuk mendeteksi baterai menggembung.',
+          'Check the center shell at a low angle to spot any outward bulge from a swollen Li-Po pouch pack.',
+        ),
+        visualFinding: T(
+          lang,
+          'Casing tengah terangkat sedikit (~3mm) — petunjuk kuat sel bateri Li-Po 20,000mAh sudah kembung & drop.',
+          'Bodi tengah tampak agak terangkat — tanda kuat sel baterai Li-Po di dalamnya sudah kembung & soak.',
+          'Noticeable center housing swell (~3mm) — strong indicator of a swollen, degraded internal Li-Po pack.',
+        ),
+        suspectedPart: T(lang, 'Pek Bateri Li-Po 20,000mAh', 'Paket Sel Li-Po 20.000mAh', 'Li-Po Battery Pack'),
+        severity: 'critical',
+        markerLocalPos: [0, 0.52, 0.15],
+        flipDevice: false,
+        focusYaw: 0.45,
+        focusPitch: 0.52,
+        focusZoom: 3.3,
+      },
+      {
+        id: 'pb_vis_ports',
+        zone: 'ports_buttons',
+        title: T(lang, '2. Periksa Port USB-C PD & Dual USB-A', '2. Cek Port USB-C PD & Dual USB-A', '2. Inspect USB-C PD & USB-A Ports'),
+        howToCheck: T(
+          lang,
+          'Suluh ke dalam soket USB-C dan USB-A untuk melihat kesan kerak hijau, pin bengkok, atau habuk padat.',
+          'Senter ke dalam lubang USB-C dan USB-A untuk melihat kerak hijau korosi, pin bengkok, atau debu.',
+          'Shine the inspection light inside the USB-C and USB-A ports to spot green corrosion crust or lint.',
+        ),
+        visualFinding: T(
+          lang,
+          'Terdapat kerak pengoksidaan kehijauan pada lidah port USB-C — perlu disapu bersih dengan IPA 99%.',
+          'Terlihat kerak oksidasi kehijauan pada pin USB-C — wajib dibersihkan dengan kuas IPA 99%.',
+          'Greenish oxidation crust detected on the USB-C tongue pins — requires 99% IPA brush cleaning.',
+        ),
+        suspectedPart: T(lang, 'Papan Port USB-C PD', 'Board Port USB-C PD', 'USB-C PD Port Board'),
+        severity: 'warning',
+        markerLocalPos: [0.22, 0.28, -0.96],
+        flipDevice: false,
+        focusYaw: 2.95,
+        focusPitch: 0.72,
+        focusZoom: 3.1,
+      },
+      {
+        id: 'pb_vis_leds',
+        zone: 'front_display',
+        title: T(lang, '3. Uji Butang Semak & LED Penunjuk', '3. Cek Tombol & Lampu LED Indikator', '3. Check Capacity Button & LED Strip'),
+        howToCheck: T(
+          lang,
+          'Tekan butang kuasa sisi dan lihat sama ada lampu penunjuk 4-LED menyala atau kekal padam.',
+          'Tekan tombol cek daya dan perhatikan apakah 4 lampu LED indikator berkedip atau mati total.',
+          'Tap the side power-check button and observe if the 4-bar LED capacity strip responds.',
+        ),
+        visualFinding: T(
+          lang,
+          'LED penunjuk langsung tidak menyala — mengesahkan modul BMS terkunci akibat sel bawah 2.5V.',
+          'Lampu LED mati total — menandakan BMS memutus arus karena voltase sel di bawah batas aman.',
+          'Capacity LEDs stay dead — confirms BMS protection lockout from deep cell discharge.',
+        ),
+        suspectedPart: T(lang, 'Modul BMS & Penutup', 'Modul BMS & Casing', 'BMS Module & Shell'),
+        severity: 'info',
+        markerLocalPos: [-0.4, 0.5, -0.6],
+        flipDevice: false,
+        focusYaw: -0.6,
+        focusPitch: 0.65,
+        focusZoom: 3.3,
+      },
+    ];
+  }
+
+  if (deviceId === 'inverter') {
+    return [
+      {
+        id: 'inv_vis_input',
+        zone: 'vents_io',
+        title: T(lang, '1. Terminal Input 12V & Fius Luar', '1. Terminal Aki 12V & Area Sekring', '1. 12V Input Terminals & Fuse Bay'),
+        howToCheck: T(
+          lang,
+          'Periksa skru terminal merah (+)/hitam (-) 12V dan bau hangit di sekeliling ruang fius input.',
+          'Periksa baut terminal merah (+)/hitam (-) 12V serta bau gosong di area sekring masuk.',
+          'Inspect red (+)/black (-) 12V input binding posts and check for scorch odors near the fuse bay.',
+        ),
+        visualFinding: T(
+          lang,
+          'Terminal input kelihatan kesan percikan kecil — kemungkinan fius 30A putus akibat pemasangan terbalik.',
+          'Terminal input ada bekas percikan kecil — indikasi kuat sekring 30A putus atau terpasang terbalik.',
+          'Minor arc marks on 12V input terminals — strong sign of a blown 30A protection fuse.',
+        ),
+        suspectedPart: T(lang, 'Fius Input 12V 30A', 'Sekring Input 12V 30A', '30A 12V Input Fuse'),
+        severity: 'critical',
+        markerLocalPos: [-0.65, 0.35, 0.95],
+        flipDevice: false,
+        focusYaw: -0.45,
+        focusPitch: 0.68,
+        focusZoom: 3.7,
+      },
+      {
+        id: 'inv_vis_outlet',
+        zone: 'front_display',
+        title: T(lang, '2. Soket Output AC 220V & Kipas Penyejuk', '2. Stopkontak AC 220V & Kipas Pendingin', '2. 220V AC Socket & Cooling Fan'),
+        howToCheck: T(
+          lang,
+          'Perhati penunjuk LED Fault/Power di panel hadapan serta pastikan bilah kipas belakang tidak tersangkut.',
+          'Cek lampu indikator Power/Fault di panel depan dan pastikan bilah kipas pendingin bebas macet.',
+          'Inspect front Power/Fault LEDs and spin-check the rear cooling fan for obstructions.',
+        ),
+        visualFinding: T(
+          lang,
+          'Bilah kipas berpusing bebas secara mekanikal, namun tiada LED kuasa menyala kerana laluan primer mati.',
+          'Bilah kipas tidak macet, namun lampu indikator mati total karena jalur daya primer terputus.',
+          'Cooling fan spins freely by hand, but front status LEDs remain dead due to primary fault.',
+        ),
+        suspectedPart: T(lang, 'Bank MOSFET IRFZ44N', 'Bank MOSFET IRFZ44N', 'Primary IRFZ44N MOSFET Bank'),
+        severity: 'warning',
+        markerLocalPos: [0.65, 0.45, 0.92],
+        flipDevice: false,
+        focusYaw: 0.45,
+        focusPitch: 0.7,
+        focusZoom: 3.8,
+      },
+      {
+        id: 'inv_vis_chassis',
+        zone: 'back_shell',
+        title: T(lang, '3. Casis Heatsink Aluminium & Skru Keselamatan', '3. Casing Heatsink Aluminium & Sekrup', '3. Aluminum Heatsink Shell & HV Warning'),
+        howToCheck: T(
+          lang,
+          'Semak 6 skru plat atas dan ingat amaran keselamatan kapasitor bas 400V DC di dalam inverter.',
+          'Cek 6 sekrup pelat atas dan ingat bahaya muatan sisa kapasitor bus 400V DC sebelum membongkar.',
+          'Verify all 6 top aluminum cover screws and note the 400V DC internal bus discharge warning.',
+        ),
+        visualFinding: T(
+          lang,
+          'Casing aluminium lengkap dengan 6 skru — wajib nyahcas kapasitor bas 400V sebaik penutup dibuka.',
+          'Casing aluminium lengkap 6 sekrup — wajib discharge kapasitor 400V begitu penutup dibuka.',
+          'Aluminum shell and 6 screws intact — discharge the 400V DC bus capacitor as soon as opened.',
+        ),
+        suspectedPart: T(lang, 'Kapasitor Bas 400V DC', 'Kapasitor Bus 400V DC', '400V DC Bus Capacitor'),
+        severity: 'info',
+        markerLocalPos: [0, 0.92, -0.2],
+        flipDevice: false,
+        focusYaw: 0.15,
+        focusPitch: 0.55,
+        focusZoom: 3.9,
+      },
+    ];
+  }
+
+  // adapter
   return [
     {
-      id: 'amp_vis_face',
+      id: 'adp_vis_led',
       zone: 'front_display',
-      title: T(lang, '1. Panel Depan, Tombol & Jack RCA', '1. Panel Depan, Knob & Jack RCA', '1. Faceplate, Knobs & RCA Jacks'),
+      title: T(lang, '1. Periksa LED Status & Kabel Output 12V/5V', '1. Cek LED Indikator & Kabel Output 12V/5V', '1. Check Status LED & Dual 12V/5V Leads'),
       howToCheck: T(
         lang,
-        'Pusing dan rasai tombol Volume/Bass/Treble sama ada terasa kasar/berkarat serta periksa salutan emas jack RCA hadapan.',
-        'Putar dan rasakan knob Volume/Bass/Treble apakah seret/berkarat, lalu cek jack RCA depan.',
-        'Inspect front brushed faceplate, test Volume/Tone knobs for oxidation drag, and check RCA input collars.',
+        'Perhati lampu penunjuk status pada bucu penyesuai serta keadaan palam keluaran 12V & 5V.',
+        'Amati lampu indikator kecil pada adaptor serta kondisi konektor output 12V dan 5V.',
+        'Inspect the adapter status indicator bezel and examine both 12V and 5V output connector pins.',
       ),
       visualFinding: T(
         lang,
-        'Tombol potensiometer terasa kasar berkarat (punca bunyi kresek-kresek) dan perlu dicuci IPA 99%.',
-        'Potensiometer terasa seret dan teroksidasi (penyebab suara kresek-kresek) — perlu dibersihkan IPA 99%.',
-        'Potentiometer housings show oxidation crust (causing crackling audio) and need 99% IPA contact cleaning.',
+        'Penunjuk LED berkelip lemah secara berkala — tanda klasik litar perlindungan sekunder aktif akibat pintas atau elco kering.',
+        'Lampu indikator hanya berkedip lemah — ciri khas adaptor masuk mode proteksi akibat dioda short atau elco kembung.',
+        'Blinking indicator symptom points directly to secondary hiccup protection from a shorted rectifier or bulged caps.',
       ),
-      suspectedPart: T(lang, 'Potensiometer Audio & Jack RCA', 'Potensiometer Audio & Jack RCA', 'Potentiometers & RCA Jacks'),
-      severity: 'warning',
-      markerLocalPos: [0.3, 0.28, 1.05],
-      flipDevice: false,
-      focusYaw: 0.25,
-      focusPitch: 0.72,
-      focusZoom: 3.9,
-    },
-    {
-      id: 'amp_vis_vents',
-      zone: 'vents_io',
-      title: T(lang, '2. Slot Penyejukan Atas & Heatsink', '2. Ventilasi Atas & Heatsink', '2. Top Cooling Slots & Heatsink'),
-      howToCheck: T(
-        lang,
-        'Intai melalui slot pengudaraan penutup atas dengan lampu suluh untuk melihat keadaan sirip heatsink IC TDA2030.',
-        'Intip melalui celah ventilasi atas menggunakan senter untuk mengecek sirip heatsink IC TDA2030.',
-        'Peer through the top aluminum cooling slots with the flashlight toward the TDA2030 amplifier heatsink.',
-      ),
-      visualFinding: T(
-        lang,
-        'Kesan haba kuat di zon heatsink IC TDA2030 — sering berkait dengan pateri retak (cold solder) akibat getaran & panas.',
-        'Terlihat jejak panas di area heatsink IC TDA2030 — rawan solderan retak (cold solder joint) akibat panas.',
-        'Thermal tint visible above the TDA2030 heatsink — high likelihood of cracked cold solder joints on IC pins.',
-      ),
-      suspectedPart: T(lang, 'Kaki IC Power Amp TDA2030', 'Kaki IC Power Amp TDA2030', 'TDA2030 Power Amp IC Pins'),
+      suspectedPart: T(lang, 'Elco Output & Diod Schottky', 'Elco Output & Dioda Schottky', 'Output Caps & Schottky Diode'),
       severity: 'critical',
-      markerLocalPos: [0.45, 0.94, -0.35],
+      markerLocalPos: [0.65, 0.42, 0.48],
       flipDevice: false,
-      focusYaw: 0.45,
-      focusPitch: 0.52,
-      focusZoom: 4.0,
+      focusYaw: 0.55,
+      focusPitch: 0.62,
+      focusZoom: 3.4,
     },
     {
-      id: 'amp_vis_caps',
+      id: 'adp_vis_shell',
       zone: 'back_shell',
-      title: T(lang, '3. Casis, Skru & Zon Bekalan Kuasa', '3. Sasis, Sekrup & Area Trafo', '3. Chassis, Screws & Power Transformer'),
+      title: T(lang, '2. Periksa Casing Atas & Kesan Haba', '2. Cek Casing Plastik & Jejak Panas', '2. Inspect Plastic Enclosure for Heat Marks'),
       howToCheck: T(
         lang,
-        'Pastikan 6 skru penutup atas lengkap dan periksa tanda kebocoran/dengungan berhampiran trafo dan kapasitor penapis.',
-        'Pastikan 6 sekrup casing atas lengkap dan cek indikasi dengung/bocor di dekat trafo dan kapasitor filter.',
-        'Check all 6 top cover screws and inspect the transformer / filter capacitor zone for hum or heat signs.',
+        'Sentuh dan perhatikan bahagian atas casing plastik sama ada berubah warna kekuningan akibat panas dalaman.',
+        'Periksa bagian atas bodi plastik apakah tampak menguning atau melengkung akibat panas berlebih.',
+        'Look across the top ABS enclosure for yellowing or heat warping above the rectifier zone.',
       ),
       visualFinding: T(
         lang,
-        'Penutup aluminium lengkap dengan 6 skru — siap untuk dibuka bagi menyemak kapasitor penapis 4700µF & IC kuasa.',
-        'Casing aluminium lengkap dengan 6 sekrup — siap dibuka untuk mengecek elco 4700µF dan IC power.',
-        'Top aluminum housing and 6 screws intact — ready to open and measure 4700µF filter caps & reflow IC pins.',
+        'Sedikit tanda haba di kawasan sekunder berhampiran diod penerus & elco output.',
+        'Terlihat sedikit jejak panas di area sekunder tepat di atas dioda penyearah & elco output.',
+        'Faint thermal discoloration above the secondary rectifier and output filter capacitors.',
       ),
-      suspectedPart: T(lang, 'Kapasitor Penapis 4700µF & Skru', 'Elco Filter 4700µF & Sekrup', '4700µF Filter Caps & Cover'),
-      severity: 'info',
-      markerLocalPos: [-0.45, 0.94, 0.1],
+      suspectedPart: T(lang, 'Diod Penerus Schottky 5V/12V', 'Dioda Schottky Rel 5V/12V', 'Dual Schottky Rectifier'),
+      severity: 'warning',
+      markerLocalPos: [0.15, 0.58, -0.15],
       flipDevice: false,
-      focusYaw: -0.55,
-      focusPitch: 0.58,
-      focusZoom: 4.0,
+      focusYaw: -0.35,
+      focusPitch: 0.55,
+      focusZoom: 3.5,
+    },
+    {
+      id: 'adp_vis_ac',
+      zone: 'vents_io',
+      title: T(lang, '3. Soket Input AC & Skru Bodi', '3. Soket AC Masuk & 4 Sekrup Bodi', '3. AC Mains Inlet & 4 Enclosure Screws'),
+      howToCheck: T(
+        lang,
+        'Pastikan kabel AC dicabut dan 4 skru penutup lengkap sebelum membuka casing penyesuai.',
+        'Pastikan kabel AC sudah dicabut dan 4 sekrup bodi lengkap sebelum membongkar casing.',
+        'Ensure the AC mains cord is unplugged and check the 4 housing screws before opening.',
+      ),
+      visualFinding: T(
+        lang,
+        'Soket AC dalam keadaan baik; bersedia untuk dibuka dan nyahcas kapasitor primer 400V.',
+        'Soket AC aman; siap dibuka dan dilakukan discharge pada kapasitor primer 400V.',
+        'AC mains socket looks intact; ready to open and safely discharge the 400V primary capacitor.',
+      ),
+      suspectedPart: T(lang, 'Kapasitor Primer 400V & Skru', 'Kapasitor Primer 400V & Sekrup', '400V Primary Cap & Screws'),
+      severity: 'info',
+      markerLocalPos: [-0.85, 0.35, 0],
+      flipDevice: false,
+      focusYaw: -0.95,
+      focusPitch: 0.66,
+      focusZoom: 3.5,
     },
   ];
 }
@@ -583,7 +814,13 @@ export function getPowerTestGuideCopy(
         ? T(lang, 'Uji Lampu Latar & Gambar Paparan', 'Tes Backlight & Tampilan Gambar', 'Verify Uniform Backlight & Picture')
         : deviceId === 'amplifier'
           ? T(lang, 'Uji Output Audio Stereo Bebas Dengung', 'Tes Output Audio Bebas Dengung', 'Verify Clean Stereo Audio Output')
-          : T(lang, 'Uji Kipas PSU & Isyarat Power Good', 'Tes Kipas PSU & Sinyal Power Good', 'Verify PSU Fan & Power-Good Signal');
+          : deviceId === 'powerbank'
+            ? T(lang, 'Uji Output USB-C 5V/9V PD & 4 LED', 'Tes Output USB-C 5V/9V PD & 4 LED', 'Verify 5V/9V USB-PD Output & LEDs')
+            : deviceId === 'inverter'
+              ? T(lang, 'Uji Output 220V AC & Kipas Penyejuk', 'Tes Output 220V AC & Kipas Pendingin', 'Verify 220V AC Output & Cooling Fan')
+              : deviceId === 'adapter'
+                ? T(lang, 'Uji Rel Output Dual 12V & 5V Stabil', 'Tes Output Dual Rail 12V & 5V Stabil', 'Verify Steady 12V & 5V Output Rails')
+                : T(lang, 'Uji Kipas PSU & Isyarat Power Good', 'Tes Kipas PSU & Sinyal Power Good', 'Verify PSU Fan & Power-Good Signal');
 
   return {
     modalTitle: T(lang, 'Proses Cara Uji Nyala Peranti', 'Proses Cara Uji Nyala Perangkat', 'Device Power-On Test Procedure'),

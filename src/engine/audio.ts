@@ -747,7 +747,11 @@ class RepairAudioEngine {
       deviceId === 'smartphone_android' ||
       deviceId === 'smartphone_4g' ||
       deviceId === 'smartphone_ios';
-    const isHeavy = deviceId === 'psu' || deviceId === 'monitor' || deviceId === 'amplifier';
+    const isHeavy =
+      deviceId === 'psu' ||
+      deviceId === 'monitor' ||
+      deviceId === 'amplifier' ||
+      deviceId === 'inverter';
     const stepInterval = isMicro ? 0.045 : isHeavy ? 0.068 : 0.056;
     const pitchFactor = isMicro ? 1.28 : isHeavy ? 0.78 : 1.0;
 

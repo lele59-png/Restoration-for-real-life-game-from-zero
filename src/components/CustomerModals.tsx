@@ -10,7 +10,6 @@ import {
   X,
 } from 'lucide-react';
 import { generateQrMatrix } from '../data/customers';
-import { PHONE_FAULT_META } from '../data/phoneFaults';
 import { getPhoneModelSpec } from '../data/phoneModels';
 import { getLocalizedDeviceCase, getLocalizedDifficultyLabel } from '../i18n/deviceLocalization';
 import { getDifficultyProfiles } from '../i18n/translations';
@@ -96,7 +95,6 @@ export function CustomerCounterModal({
   const phoneSpec = order.phoneModelId
     ? getPhoneModelSpec(order.phoneModelId, order.deviceId)
     : null;
-  const faultBadge = order.phoneFault ? PHONE_FAULT_META[order.phoneFault].label[language] : null;
   const diffProfile = getDifficultyProfiles(language)[order.difficulty];
 
   const shirtCss = `#${order.appearance.shirtHex.toString(16).padStart(6, '0')}`;
@@ -123,11 +121,6 @@ export function CustomerCounterModal({
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold text-amber-400">
                 <span>{t.badge} · {order.serviceTag}</span>
-                {faultBadge && (
-                  <span className="rounded border border-rose-400/45 bg-rose-500/15 px-1.5 py-0.2 text-[10px] font-bold text-rose-200">
-                    {faultBadge}
-                  </span>
-                )}
               </div>
               <h2 className="font-display text-lg font-bold text-white truncate">
                 {order.customerName}
