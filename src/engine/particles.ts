@@ -7,7 +7,7 @@ interface ParticleSlot {
   vx: number;
   vy: number;
   vz: number;
-  kind: 'smoke' | 'spark';
+  kind: 'smoke' | 'spark' | 'hotair';
 }
 
 const MAX_PARTICLES = 64;
@@ -60,7 +60,12 @@ export class RepairParticleSystem {
     this.points.visible = enabled;
   }
 
-  public emit(worldPos: THREE.Vector3, kind: 'smoke' | 'spark', count = 14): void {
+  public emit(
+    worldPos: THREE.Vector3,
+    kind: 'smoke' | 'spark' | 'hotair',
+    count = 14,
+    airflowScale = 1,
+  ): void {
     if (!this.enabled) return;
     let spawned = 0;
     for (let i = 0; i < MAX_PARTICLES && spawned < count; i++) {
@@ -77,6 +82,16 @@ export class RepairParticleSystem {
         this.colors[i * 3] = 0.78;
         this.colors[i * 3 + 1] = 0.84;
         this.colors[i * 3 + 2] = 0.9;
+      } else if (kind === 'hotair') {
+        const angle = Math.random() * Math.PI * 2;
+        const spread = (0.35 + Math.random() * 0.75) * airflowScale;
+        slot.maxLife = 0.36 + Math.random() * 0.22;
+        slot.vx = Math.cos(angle) * spread;
+        slot.vy = 0.18 + Math.random() * 0.38;
+        slot.vz = Math.sin(angle) * spread;
+        this.colors[i * 3] = 1.0;
+        this.colors[i * 3 + 1] = 0.62;
+        this.colors[i * 3 + 2] = 0.24;
       } else {
         slot.maxLife = 0.28 + Math.random() * 0.18;
         slot.vx = (Math.random() - 0.5) * 2.4;
@@ -87,9 +102,9 @@ export class RepairParticleSystem {
         this.colors[i * 3 + 2] = 0.22;
       }
 
-      this.positions[i * 3] = worldPos.x + (Math.random() - 0.5) * 0.12;
+      this.positions[i * 3] = worldPos.x + (Math.random() - 0.5) * 0.08;
       this.positions[i * 3 + 1] = worldPos.y + 0.05;
-      this.positions[i * 3 + 2] = worldPos.z + (Math.random() - 0.5) * 0.12;
+      this.positions[i * 3 + 2] = worldPos.z + (Math.random() - 0.5) * 0.08;
       spawned++;
     }
     this.geometry.attributes.position.needsUpdate = true;
@@ -111,6 +126,10 @@ export class RepairParticleSystem {
       }
       if (slot.kind === 'spark') {
         slot.vy -= 5.2 * delta;
+      } else if (slot.kind === 'hotair') {
+        slot.vx *= 1 - Math.min(0.6, delta * 1.5);
+        slot.vz *= 1 - Math.min(0.6, delta * 1.5);
+        slot.vy += 0.6 * delta;
       } else {
         slot.vx += Math.sin(slot.life * 6 + i) * 0.12 * delta;
       }
@@ -123,6 +142,10 @@ export class RepairParticleSystem {
         this.colors[i * 3] = 0.75 * fade;
         this.colors[i * 3 + 1] = 0.82 * fade;
         this.colors[i * 3 + 2] = 0.88 * fade;
+      } else if (slot.kind === 'hotair') {
+        this.colors[i * 3] = 1.0 * fade;
+        this.colors[i * 3 + 1] = 0.58 * fade;
+        this.colors[i * 3 + 2] = 0.22 * fade;
       } else {
         this.colors[i * 3] = 1.0 * fade;
         this.colors[i * 3 + 1] = 0.75 * fade;

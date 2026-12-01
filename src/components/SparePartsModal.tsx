@@ -5,11 +5,14 @@ import {
   ArrowUpRight,
   CheckCircle2,
   Coins,
+  Cpu,
   Filter,
+  Flame,
   Minus,
   Package,
   Plus,
   ShoppingBag,
+  Sparkles,
   Wrench,
   X,
   XCircle,
@@ -18,8 +21,10 @@ import {
   EMERGENCY_WORKSHOP_GRANT,
   formatRupiah,
   getDeviceRequiredSpareParts,
+  getSupplySectionSummary,
   SPARE_PART_CATALOG,
   SPARE_PART_CATEGORIES,
+  SUPPLY_SECTIONS,
 } from '../data/spareParts';
 import { getLocalizedDeviceCase, getLocalizedSparePart } from '../i18n/deviceLocalization';
 import { getUiText } from '../i18n/translations';
@@ -29,14 +34,100 @@ import {
   SparePartCategory,
   SparePartId,
   SparePartsInventoryState,
+  SupplySection,
 } from '../types/repair';
 import { ZAmount, ZDollarIcon } from './ZCurrency';
+
+const SUPPLY_SECTION_LABELS: Record<
+  AppLanguage,
+  Record<
+    SupplySection | 'all',
+    { title: string; short: string; desc: string }
+  > & {
+    checkBanner: string;
+    unitsLabel: string;
+    statusOk: string;
+    statusLow: string;
+    statusOut: string;
+  }
+> = {
+  ms: {
+    checkBanner: 'Semak Bekalan Bengkel (Check Supply)',
+    unitsLabel: 'unit',
+    statusOk: 'Cukup',
+    statusLow: 'Rendah',
+    statusOut: 'Habis',
+    all: { title: 'Semua Bekalan', short: 'Semua', desc: 'Keseluruhan stok bengkel' },
+    soldering: {
+      title: 'Bahan Memateri',
+      short: 'Memateri',
+      desc: 'Timah pateri, fluks rosin, dawai serap timah & pes termal',
+    },
+    cleaning: {
+      title: 'Bahan Pembersihan',
+      short: 'Pembersihan',
+      desc: 'Cecair IPA 99%, contact cleaner & berus ESD anti-statik',
+    },
+    components: {
+      title: 'Komponen Elektronik',
+      short: 'Komponen',
+      desc: 'Bateri, kapasitor elco, fius kaca, perintang SMD & LED bar',
+    },
+  },
+  id: {
+    checkBanner: 'Cek Supply Bengkel',
+    unitsLabel: 'unit',
+    statusOk: 'Cukup',
+    statusLow: 'Menipis',
+    statusOut: 'Habis',
+    all: { title: 'Semua Supply', short: 'Semua', desc: 'Seluruh stok bengkel' },
+    soldering: {
+      title: 'Bahan Memateri (Solder)',
+      short: 'Solder',
+      desc: 'Timah solder, flux rosin, solder wick & pasta termal',
+    },
+    cleaning: {
+      title: 'Bahan Pembersihan',
+      short: 'Pembersihan',
+      desc: 'Cairan IPA 99%, contact cleaner & kuas ESD anti-statik',
+    },
+    components: {
+      title: 'Komponen Elektronik',
+      short: 'Komponen',
+      desc: 'Baterai, kapasitor elco, sekering kaca, resistor SMD & LED bar',
+    },
+  },
+  en: {
+    checkBanner: 'Workshop Supply Check',
+    unitsLabel: 'units',
+    statusOk: 'Healthy',
+    statusLow: 'Low',
+    statusOut: 'Empty',
+    all: { title: 'All Supplies', short: 'All', desc: 'Complete workshop inventory' },
+    soldering: {
+      title: 'Soldering Supplies',
+      short: 'Soldering',
+      desc: 'Solder wire, rosin flux, desoldering wick & thermal paste',
+    },
+    cleaning: {
+      title: 'Cleaning Supplies',
+      short: 'Cleaning',
+      desc: '99% IPA cleaner, contact cleaner & ESD brushes/swabs',
+    },
+    components: {
+      title: 'Electronic Components',
+      short: 'Components',
+      desc: 'Batteries, capacitors, fuses, SMD resistors & LED strips',
+    },
+  },
+};
 
 interface SparePartsModalProps {
   open: boolean;
   inventory: SparePartsInventoryState;
   focusDeviceId: DeviceId | null;
   highlightedPartId: SparePartId | null;
+  initialSupplySection?: SupplySection | 'all';
   language?: AppLanguage;
   onBuyPart: (partId: SparePartId, quantity: number, price: number, isBulk?: boolean) => void;
   onRestockAllMinimum: () => void;
@@ -51,6 +142,7 @@ export function SparePartsModal({
   inventory,
   focusDeviceId,
   highlightedPartId,
+  initialSupplySection = 'all',
   language = 'ms',
   onBuyPart,
   onRestockAllMinimum,
@@ -60,25 +152,29 @@ export function SparePartsModal({
   onClose,
 }: SparePartsModalProps) {
   const [viewMode, setViewMode] = useState<'catalog' | 'ledger'>('catalog');
+  const [supplyFilter, setSupplyFilter] = useState<SupplySection | 'all'>('all');
   const [categoryFilter, setCategoryFilter] = useState<SparePartCategory | 'all'>('all');
   const [onlyFocusDevice, setOnlyFocusDevice] = useState(false);
 
   const sp = getUiText(language).sparePartsModal;
+  const sLabels = SUPPLY_SECTION_LABELS[language] ?? SUPPLY_SECTION_LABELS.ms;
   const closeLabel = getUiText(language).guideModal.closeBtn;
 
   useEffect(() => {
     if (!open) return;
     setViewMode('catalog');
+    setSupplyFilter(initialSupplySection ?? 'all');
     if (highlightedPartId) {
       setCategoryFilter('all');
       setOnlyFocusDevice(false);
-    } else if (focusDeviceId) {
+    } else if (focusDeviceId && initialSupplySection === 'all') {
       setOnlyFocusDevice(true);
       setCategoryFilter('all');
     } else {
       setOnlyFocusDevice(false);
+      setCategoryFilter('all');
     }
-  }, [open, focusDeviceId, highlightedPartId]);
+  }, [open, focusDeviceId, highlightedPartId, initialSupplySection]);
 
   const deviceRequiredMap = useMemo(() => {
     if (!focusDeviceId) return new Map<SparePartId, number>();
@@ -115,6 +211,9 @@ export function SparePartsModal({
 
   const filteredItems = useMemo(() => {
     const base = SPARE_PART_CATALOG.filter((item) => {
+      if (supplyFilter !== 'all' && item.supplySection !== supplyFilter) {
+        return false;
+      }
       if (categoryFilter !== 'all' && item.category !== categoryFilter) {
         return false;
       }
@@ -132,7 +231,7 @@ export function SparePartsModal({
       });
     }
     return base;
-  }, [categoryFilter, onlyFocusDevice, focusDeviceId, deviceRequiredMap, highlightedPartId]);
+  }, [supplyFilter, categoryFilter, onlyFocusDevice, focusDeviceId, deviceRequiredMap, highlightedPartId]);
 
   if (!open) return null;
 
@@ -264,8 +363,109 @@ export function SparePartsModal({
           )}
         </div>
 
-        {/* Category Filter Tabs */}
+        {/* Check Supply 3-Zone Summary Cards (Soldering · Cleaning · Components) */}
         {viewMode === 'catalog' && (
+          <div className="border-b border-slate-800/80 bg-[#0b1018] px-3.5 py-2.5 shrink-0">
+            <div className="grid grid-cols-2 @[680px]:grid-cols-4 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setSupplyFilter('all');
+                  setCategoryFilter('all');
+                }}
+                className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-left transition-colors ${
+                  supplyFilter === 'all'
+                    ? 'border-amber-400/70 bg-amber-500/15 text-amber-100'
+                    : 'border-slate-800 bg-[#121926] text-slate-300 hover:bg-slate-800/80'
+                }`}
+              >
+                <div className="min-w-0">
+                  <div className="text-[11px] font-bold truncate">{sLabels.all.title}</div>
+                  <div className="text-[10px] text-slate-400 font-mono-tabular">
+                    {SPARE_PART_CATALOG.length} item ·{' '}
+                    {getSupplySectionSummary(inventory.stock, 'all').totalUnits} {sLabels.unitsLabel}
+                  </div>
+                </div>
+                <Package className="h-4 w-4 text-amber-400 shrink-0" />
+              </button>
+
+              {SUPPLY_SECTIONS.map((sec) => {
+                const sum = getSupplySectionSummary(inventory.stock, sec);
+                const hasIssue = sum.outCount > 0 || sum.lowCount > 0;
+                const active = supplyFilter === sec;
+                const Icon = sec === 'soldering' ? Flame : sec === 'cleaning' ? Sparkles : Cpu;
+                const accent =
+                  sec === 'soldering'
+                    ? active
+                      ? 'border-amber-400 bg-amber-500/20 text-amber-100'
+                      : 'border-slate-800 bg-[#121926] text-slate-200 hover:border-amber-500/40'
+                    : sec === 'cleaning'
+                      ? active
+                        ? 'border-teal-400 bg-teal-500/20 text-teal-100'
+                        : 'border-slate-800 bg-[#121926] text-slate-200 hover:border-teal-500/40'
+                      : active
+                        ? 'border-sky-400 bg-sky-500/20 text-sky-100'
+                        : 'border-slate-800 bg-[#121926] text-slate-200 hover:border-sky-500/40';
+
+                return (
+                  <button
+                    key={sec}
+                    type="button"
+                    onClick={() => {
+                      setSupplyFilter(sec);
+                      setCategoryFilter('all');
+                      setOnlyFocusDevice(false);
+                    }}
+                    className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-left transition-colors ${accent}`}
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[11px] font-bold truncate">
+                          {sLabels[sec].title}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1.5 text-[10px] font-mono-tabular">
+                        <span className="text-slate-300">
+                          {sum.totalUnits} {sLabels.unitsLabel}
+                        </span>
+                        <span
+                          className={`font-semibold ${
+                            sum.outCount > 0
+                              ? 'text-red-300'
+                              : sum.lowCount > 0
+                                ? 'text-amber-300'
+                                : 'text-emerald-300'
+                          }`}
+                        >
+                          ·{' '}
+                          {sum.outCount > 0
+                            ? `${sum.outCount} ${sLabels.statusOut}`
+                            : sum.lowCount > 0
+                              ? `${sum.lowCount} ${sLabels.statusLow}`
+                              : sLabels.statusOk}
+                        </span>
+                      </div>
+                    </div>
+                    <Icon
+                      className={`h-4 w-4 shrink-0 ${
+                        hasIssue
+                          ? 'text-amber-300'
+                          : sec === 'soldering'
+                            ? 'text-amber-400'
+                            : sec === 'cleaning'
+                              ? 'text-teal-400'
+                              : 'text-sky-400'
+                      }`}
+                    />
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* Category Filter Tabs */}
+        {viewMode === 'catalog' && (supplyFilter === 'all' || supplyFilter === 'components') && (
           <div className="flex items-center gap-1.5 overflow-x-auto border-b border-slate-800/80 bg-[#0d131d] px-4 py-2 shrink-0">
             <button
               onClick={() => setCategoryFilter('all')}
@@ -277,7 +477,9 @@ export function SparePartsModal({
             >
               {sp.allCategories}
             </button>
-            {SPARE_PART_CATEGORIES.map((cat) => (
+            {SPARE_PART_CATEGORIES.filter((cat) =>
+              supplyFilter === 'components' ? cat !== 'Termal & Solder' : true,
+            ).map((cat) => (
               <button
                 key={cat}
                 onClick={() => setCategoryFilter(cat)}
@@ -375,6 +577,38 @@ export function SparePartsModal({
 
                     {/* Stock Tracking & Purchase Controls */}
                     <div className="space-y-2.5 border-t border-slate-800/90 pt-2.5">
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={`rounded border px-1.5 py-0.5 text-[10px] font-bold uppercase ${
+                            item.supplySection === 'soldering'
+                              ? 'border-amber-500/40 bg-amber-500/15 text-amber-200'
+                              : item.supplySection === 'cleaning'
+                                ? 'border-teal-500/40 bg-teal-500/15 text-teal-200'
+                                : 'border-sky-500/40 bg-sky-500/15 text-sky-200'
+                          }`}
+                        >
+                          {sLabels[item.supplySection].short}
+                        </span>
+                        <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-800">
+                          <div
+                            className={`h-full transition-all ${
+                              isOut ? 'bg-red-500' : isLow ? 'bg-amber-400' : 'bg-emerald-500'
+                            }`}
+                            style={{
+                              width: `${Math.min(
+                                100,
+                                Math.round(
+                                  (entry.quantity / Math.max(1, entry.minThreshold * 2)) * 100,
+                                ),
+                              )}%`,
+                            }}
+                          />
+                        </div>
+                        <span className={`text-[10px] font-bold ${statusTextClass}`}>
+                          {isOut ? sLabels.statusOut : isLow ? sLabels.statusLow : sLabels.statusOk}
+                        </span>
+                      </div>
+
                       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                         <div className="flex items-center gap-3 font-mono-tabular">
                           <div>
@@ -449,6 +683,7 @@ export function SparePartsModal({
                           <span className="inline-flex items-center gap-0.5 font-mono-tabular">
                             <ZDollarIcon className="h-3.5 w-3.5" />
                             {item.unitPrice}
+                            <span className="text-[0.82em] opacity-90 ml-0.5">zer</span>
                           </span>
                         </button>
 
@@ -467,6 +702,7 @@ export function SparePartsModal({
                           <span className="inline-flex items-center gap-0.5 font-mono-tabular">
                             <ZDollarIcon className="h-3.5 w-3.5" />
                             {item.bulkPrice}
+                            <span className="text-[0.82em] opacity-90 ml-0.5">zer</span>
                           </span>
                         </button>
                       </div>

@@ -1,10 +1,20 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { CustomerOrder, PerformanceTelemetry, RepairSettings } from '../types/repair';
+import { PHONE_FAULT_META } from '../data/phoneFaults';
+import { getPhoneModelSpec } from '../data/phoneModels';
+import { getLocalizedDeviceCase } from '../i18n/deviceLocalization';
+import {
+  CustomerOrder,
+  CustomerSpeechBubble,
+  PerformanceTelemetry,
+  RepairSettings,
+} from '../types/repair';
 
 export type WorkshopInteractTarget =
   | { kind: 'workbench' }
-  | { kind: 'cabinet' }
+  | { kind: 'supply_soldering' }
+  | { kind: 'supply_cleaning' }
+  | { kind: 'supply_components' }
   | { kind: 'counter'; customerId: string | null }
   | { kind: 'customer'; customerId: string }
   | null;
@@ -13,6 +23,7 @@ export interface WorkshopCallbacks {
   onInteractTargetChange: (target: WorkshopInteractTarget) => void;
   onTelemetry?: (t: PerformanceTelemetry) => void;
   onPrimaryInteract?: (target: WorkshopInteractTarget) => void;
+  onCustomerBubblesUpdate?: (bubbles: CustomerSpeechBubble[]) => void;
 }
 
 interface CustomerAvatarNode {
@@ -169,7 +180,7 @@ function createQrStandeeTexture(): THREE.CanvasTexture {
   ctx.fillStyle = '#ffffff';
   ctx.font = 'bold 14px sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText('Z$ QR PAY', 64, 19);
+  ctx.fillText('ZER QR PAY', 64, 19);
 
   ctx.fillStyle = '#0f172a';
   for (let r = 0; r < 9; r++) {
@@ -189,6 +200,40 @@ function createQrStandeeTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+function createSupplyBaySignTexture(
+  title: string,
+  subtitle: string,
+  accentHex: string,
+): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 96;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#0c1320';
+  ctx.fillRect(0, 0, 256, 96);
+  ctx.fillStyle = accentHex;
+  ctx.fillRect(0, 0, 256, 10);
+  ctx.strokeStyle = accentHex;
+  ctx.lineWidth = 4;
+  ctx.strokeRect(4, 4, 248, 88);
+
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = 'bold 26px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(title, 128, 42);
+
+  ctx.fillStyle = accentHex;
+  ctx.font = 'bold 14px monospace';
+  ctx.fillText(subtitle, 128, 72);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 export class WorkshopWalkthroughEngine {
   private container: HTMLElement;
   private callbacks: WorkshopCallbacks;
@@ -198,6 +243,9 @@ export class WorkshopWalkthroughEngine {
   private scene!: THREE.Scene;
   private camera!: THREE.PerspectiveCamera;
   private envRenderTarget: THREE.WebGLRenderTarget | null = null;
+  private shopLight!: THREE.PointLight;
+  private benchLight!: THREE.PointLight;
+  private cityMoon!: THREE.DirectionalLight;
   private isSoftwareGl = false;
   private gpuName = 'WebGL2';
 
@@ -220,10 +268,12 @@ export class WorkshopWalkthroughEngine {
   private currentTarget: WorkshopInteractTarget = null;
   private workbenchPos = new THREE.Vector3(-2.3, 0.9, -0.35);
   private counterPos = new THREE.Vector3(1.9, 1.0, -1.65);
-  private cabinetPos = new THREE.Vector3(4.1, 1.2, 0.75);
+  private supplySolderingPos = new THREE.Vector3(4.25, 1.15, -0.65);
+  private supplyCleaningPos = new THREE.Vector3(4.25, 1.15, 0.78);
+  private supplyComponentsPos = new THREE.Vector3(4.25, 1.15, 2.22);
   private workbenchBeacon!: THREE.Mesh;
   private counterBeacon!: THREE.Mesh;
-  private cabinetBeacon!: THREE.Mesh;
+  private supplyBeacons: THREE.Mesh[] = [];
 
   // Collision AABBs
   private colliders: AabbBox[] = [];
@@ -239,6 +289,8 @@ export class WorkshopWalkthroughEngine {
   private fpsWindowStart = 0;
   private fpsFrameCount = 0;
   private lastInteractCheckTs = 0;
+  private lastBubbleEmitTs = 0;
+  private hadVisibleBubbles = false;
 
   // Dispose tracking
   private geometries: THREE.BufferGeometry[] = [];
@@ -335,17 +387,25 @@ export class WorkshopWalkthroughEngine {
     const hemi = new THREE.HemisphereLight(0xa5c9ff, 0x1a202c, 0.72);
     this.scene.add(hemi);
 
-    const shopLight = new THREE.PointLight(0xfff1d6, 2.2, 14, 1.4);
-    shopLight.position.set(0, 3.05, 0.2);
-    this.scene.add(shopLight);
+    this.shopLight = new THREE.PointLight(0xfff1d6, 2.2, 14, 1.4);
+    this.shopLight.position.set(0, 3.05, 0.2);
+    this.shopLight.shadow.bias = -0.0008;
+    this.scene.add(this.shopLight);
 
-    const benchLight = new THREE.PointLight(0xe0f2fe, 1.4, 8, 1.5);
-    benchLight.position.set(-2.3, 2.4, -0.3);
-    this.scene.add(benchLight);
+    this.benchLight = new THREE.PointLight(0xe0f2fe, 1.4, 8, 1.5);
+    this.benchLight.position.set(-2.3, 2.4, -0.3);
+    this.scene.add(this.benchLight);
 
-    const cityMoon = new THREE.DirectionalLight(0x93c5fd, 0.95);
-    cityMoon.position.set(8, 18, -22);
-    this.scene.add(cityMoon);
+    this.cityMoon = new THREE.DirectionalLight(0x93c5fd, 0.95);
+    this.cityMoon.position.set(8, 18, -22);
+    this.cityMoon.shadow.camera.near = 2;
+    this.cityMoon.shadow.camera.far = 55;
+    this.cityMoon.shadow.camera.left = -16;
+    this.cityMoon.shadow.camera.right = 16;
+    this.cityMoon.shadow.camera.top = 16;
+    this.cityMoon.shadow.camera.bottom = -16;
+    this.cityMoon.shadow.bias = -0.0008;
+    this.scene.add(this.cityMoon);
   }
 
   private buildWorkshopAndCity(): void {
@@ -356,6 +416,7 @@ export class WorkshopWalkthroughEngine {
       this.trackMat(new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.78, metalness: 0.08 })),
     );
     floor.rotation.x = -Math.PI / 2;
+    floor.receiveShadow = true;
     this.scene.add(floor);
 
     const wallMat = this.trackMat(
@@ -630,49 +691,238 @@ export class WorkshopWalkthroughEngine {
     this.scene.add(counterGroup);
     this.colliders.push({ minX: 0.72, maxX: 3.08, minZ: -2.08, maxZ: -1.02 });
 
-    // 4. Spare Parts Storage Rack (right wall)
-    const rackGroup = new THREE.Group();
-    rackGroup.position.set(4.35, 0, 0.75);
-    const shelfMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.6, roughness: 0.4 }));
-    for (let s = 0; s < 4; s++) {
-      const shelf = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.7, 0.05, 2.2)), shelfMat);
-      shelf.position.y = 0.35 + s * 0.58;
-      rackGroup.add(shelf);
-      for (let b = 0; b < 4; b++) {
-        const binColor = [0x0284c7, 0xd97706, 0x059669, 0xdc2626][(s + b) % 4];
-        const bin = new THREE.Mesh(
-          this.trackGeo(new THREE.BoxGeometry(0.48, 0.22, 0.42)),
-          this.trackMat(new THREE.MeshStandardMaterial({ color: binColor, roughness: 0.55 })),
+    // 4. 3-Zone Check Supply Bay along the Right Wall (Soldering · Cleaning · Components)
+    const supplyBannerTex = this.trackTex(
+      createSupplyBaySignTexture('CHECK SUPPLY', 'MEMATERI · PEMBERSIHAN · KOMPONEN', '#38bdf8'),
+    );
+    const supplyBanner = new THREE.Mesh(
+      this.trackGeo(new THREE.BoxGeometry(0.08, 0.44, 3.6)),
+      this.trackMat(new THREE.MeshStandardMaterial({ map: supplyBannerTex, roughness: 0.35 })),
+    );
+    supplyBanner.position.set(4.95, 2.86, 0.78);
+    this.scene.add(supplyBanner);
+
+    const frameMat = this.trackMat(
+      new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.65, roughness: 0.38 }),
+    );
+    const silverMetalMat = this.trackMat(
+      new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.85, roughness: 0.22 }),
+    );
+    const copperSpoolMat = this.trackMat(
+      new THREE.MeshStandardMaterial({ color: 0xd97706, metalness: 0.7, roughness: 0.3 }),
+    );
+    const whiteBottleMat = this.trackMat(
+      new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.35 }),
+    );
+
+    const baySpecs: Array<{
+      kind: 'supply_soldering' | 'supply_cleaning' | 'supply_components';
+      z: number;
+      title: string;
+      sub: string;
+      accent: string;
+      accentHex: number;
+    }> = [
+      {
+        kind: 'supply_soldering',
+        z: -0.65,
+        title: 'BAHAN MEMATERI',
+        sub: 'TIMAH · FLUKS · WICK',
+        accent: '#f59e0b',
+        accentHex: 0xf59e0b,
+      },
+      {
+        kind: 'supply_cleaning',
+        z: 0.78,
+        title: 'PEMBERSIHAN',
+        sub: 'IPA 99% · BERUS ESD',
+        accent: '#14b8a6',
+        accentHex: 0x14b8a6,
+      },
+      {
+        kind: 'supply_components',
+        z: 2.22,
+        title: 'KOMPONEN',
+        sub: 'BATERI · CAP · SMD',
+        accent: '#38bdf8',
+        accentHex: 0x38bdf8,
+      },
+    ];
+
+    baySpecs.forEach((bay) => {
+      const rack = new THREE.Group();
+      rack.position.set(4.42, 0, bay.z);
+
+      // Upright corner posts
+      [
+        [-0.32, -0.58],
+        [0.32, -0.58],
+        [-0.32, 0.58],
+        [0.32, 0.58],
+      ].forEach(([px, pz]) => {
+        const post = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.05, 2.25, 0.05)), frameMat);
+        post.position.set(px, 1.125, pz);
+        rack.add(post);
+      });
+
+      // 3 Shelves
+      [0.36, 1.0, 1.66].forEach((sy) => {
+        const shelf = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.72, 0.05, 1.24)), frameMat);
+        shelf.position.y = sy;
+        rack.add(shelf);
+      });
+
+      // Bay top header signboard facing the player (-X direction)
+      const signTex = this.trackTex(createSupplyBaySignTexture(bay.title, bay.sub, bay.accent));
+      const signPlate = new THREE.Mesh(
+        this.trackGeo(new THREE.BoxGeometry(0.06, 0.34, 1.18)),
+        this.trackMat(new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.3 })),
+      );
+      signPlate.position.set(-0.34, 2.18, 0);
+      rack.add(signPlate);
+
+      // Floor zone strip in front of each rack
+      const floorLine = new THREE.Mesh(
+        this.trackGeo(new THREE.PlaneGeometry(0.28, 1.12)),
+        this.trackMat(
+          new THREE.MeshBasicMaterial({
+            color: bay.accentHex,
+            transparent: true,
+            opacity: 0.36,
+          }),
+        ),
+      );
+      floorLine.rotation.x = -Math.PI / 2;
+      floorLine.position.set(-0.62, 0.012, 0);
+      rack.add(floorLine);
+
+      // Visual Props specific to each supply section!
+      if (bay.kind === 'supply_soldering') {
+        // Solder wire spools on middle shelf
+        [-0.32, 0.02].forEach((sz) => {
+          const spool = new THREE.Mesh(
+            this.trackGeo(new THREE.CylinderGeometry(0.11, 0.11, 0.16, 14)),
+            this.trackMat(new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.45 })),
+          );
+          spool.position.set(-0.04, 1.11, sz);
+          const tin = new THREE.Mesh(
+            this.trackGeo(new THREE.CylinderGeometry(0.1, 0.1, 0.1, 14)),
+            silverMetalMat,
+          );
+          tin.position.set(-0.04, 1.11, sz);
+          rack.add(spool, tin);
+        });
+        // Brass wool cleaner cup & flux jars
+        const brassCup = new THREE.Mesh(
+          this.trackGeo(new THREE.CylinderGeometry(0.09, 0.08, 0.11, 14)),
+          copperSpoolMat,
         );
-        bin.position.set(-0.04, 0.49 + s * 0.58, -0.75 + b * 0.5);
-        rackGroup.add(bin);
+        brassCup.position.set(0.02, 1.08, 0.34);
+        rack.add(brassCup);
+
+        // Upper shelf: thermal paste syringes & solder wick reels
+        [-0.28, 0.05, 0.34].forEach((sz, idx) => {
+          const box = new THREE.Mesh(
+            this.trackGeo(new THREE.BoxGeometry(0.22, 0.14, 0.22)),
+            this.trackMat(
+              new THREE.MeshStandardMaterial({
+                color: idx === 0 ? 0xf59e0b : idx === 1 ? 0x0284c7 : 0xd97706,
+                roughness: 0.5,
+              }),
+            ),
+          );
+          box.position.set(0, 1.76, sz);
+          rack.add(box);
+        });
+        // Lower shelf storage crate
+        const lowerCrate = new THREE.Mesh(
+          this.trackGeo(new THREE.BoxGeometry(0.5, 0.28, 0.92)),
+          this.trackMat(new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.65 })),
+        );
+        lowerCrate.position.set(0, 0.52, 0);
+        rack.add(lowerCrate);
+      } else if (bay.kind === 'supply_cleaning') {
+        // Middle shelf: IPA 99% blue & white spray bottles
+        [-0.36, -0.1, 0.16].forEach((sz, idx) => {
+          const bottle = new THREE.Mesh(
+            this.trackGeo(new THREE.CylinderGeometry(0.075, 0.08, 0.26, 12)),
+            this.trackMat(
+              new THREE.MeshStandardMaterial({
+                color: idx === 1 ? 0x0ea5e9 : 0x14b8a6,
+                roughness: 0.35,
+              }),
+            ),
+          );
+          bottle.position.set(-0.04, 1.16, sz);
+          const cap = new THREE.Mesh(
+            this.trackGeo(new THREE.CylinderGeometry(0.032, 0.042, 0.07, 10)),
+            whiteBottleMat,
+          );
+          cap.position.set(-0.04, 1.32, sz);
+          rack.add(bottle, cap);
+        });
+        // Lint-free wipe box on top shelf + ESD brush jar
+        const wipeBox = new THREE.Mesh(
+          this.trackGeo(new THREE.BoxGeometry(0.32, 0.18, 0.42)),
+          whiteBottleMat,
+        );
+        wipeBox.position.set(0, 1.78, -0.2);
+        const brushCup = new THREE.Mesh(
+          this.trackGeo(new THREE.CylinderGeometry(0.08, 0.07, 0.16, 12)),
+          this.trackMat(new THREE.MeshStandardMaterial({ color: 0x0f766e, roughness: 0.45 })),
+        );
+        brushCup.position.set(0, 1.77, 0.28);
+        rack.add(wipeBox, brushCup);
+
+        const lowerCrate = new THREE.Mesh(
+          this.trackGeo(new THREE.BoxGeometry(0.5, 0.28, 0.92)),
+          this.trackMat(new THREE.MeshStandardMaterial({ color: 0x115e59, roughness: 0.6 })),
+        );
+        lowerCrate.position.set(0, 0.52, 0);
+        rack.add(lowerCrate);
+      } else {
+        // Components: Multi-bin ESD drawers on shelves
+        [0.49, 1.14, 1.8].forEach((sy, sIdx) => {
+          [-0.36, 0.0, 0.36].forEach((bz, bIdx) => {
+            const binColor = [0x0284c7, 0x2563eb, 0x059669, 0xd97706][(sIdx + bIdx) % 4];
+            const bin = new THREE.Mesh(
+              this.trackGeo(new THREE.BoxGeometry(0.5, 0.22, 0.3)),
+              this.trackMat(new THREE.MeshStandardMaterial({ color: binColor, roughness: 0.52 })),
+            );
+            bin.position.set(-0.02, sy, bz);
+            rack.add(bin);
+          });
+        });
       }
-    }
-    const rackHit = new THREE.Mesh(
-      this.trackGeo(new THREE.BoxGeometry(1.0, 2.4, 2.3)),
-      this.trackMat(new THREE.MeshBasicMaterial({ visible: false })),
-    );
-    rackHit.position.y = 1.2;
-    rackHit.userData.interactKind = 'cabinet';
-    this.interactMeshes.push(rackHit);
 
-    this.cabinetBeacon = new THREE.Mesh(
-      this.trackGeo(new THREE.RingGeometry(0.14, 0.2, 20)),
-      this.trackMat(
-        new THREE.MeshBasicMaterial({
-          color: 0x10b981,
-          side: THREE.DoubleSide,
-          transparent: true,
-          opacity: 0.78,
-        }),
-      ),
-    );
-    this.cabinetBeacon.rotation.y = -Math.PI / 2;
-    this.cabinetBeacon.position.set(-0.42, 1.35, 0);
+      const hitVol = new THREE.Mesh(
+        this.trackGeo(new THREE.BoxGeometry(1.05, 2.4, 1.3)),
+        this.trackMat(new THREE.MeshBasicMaterial({ visible: false })),
+      );
+      hitVol.position.y = 1.2;
+      hitVol.userData.interactKind = bay.kind;
+      this.interactMeshes.push(hitVol);
 
-    rackGroup.add(rackHit, this.cabinetBeacon);
-    this.scene.add(rackGroup);
-    this.colliders.push({ minX: 3.85, maxX: 5.0, minZ: -0.45, maxZ: 1.95 });
+      const beacon = new THREE.Mesh(
+        this.trackGeo(new THREE.RingGeometry(0.12, 0.18, 20)),
+        this.trackMat(
+          new THREE.MeshBasicMaterial({
+            color: bay.accentHex,
+            side: THREE.DoubleSide,
+            transparent: true,
+            opacity: 0.85,
+          }),
+        ),
+      );
+      beacon.rotation.y = -Math.PI / 2;
+      beacon.position.set(-0.42, 1.38, 0);
+      this.supplyBeacons.push(beacon);
+
+      rack.add(hitVol, beacon);
+      this.scene.add(rack);
+    });
+
+    this.colliders.push({ minX: 3.92, maxX: 5.0, minZ: -1.35, maxZ: 2.95 });
 
     // 5. Waiting Bench (front-left near window)
     const benchSeat = new THREE.Mesh(
@@ -961,8 +1211,48 @@ export class WorkshopWalkthroughEngine {
     this.settings = { ...next };
     const dprBase = this.isSoftwareGl ? 1.0 : Math.min(window.devicePixelRatio || 1, 2);
     const qualityCap =
-      next.graphicsQuality === 'low' ? 0.85 : next.graphicsQuality === 'medium' ? 1.25 : 2.0;
+      next.graphicsQuality === 'low'
+        ? 0.85
+        : next.graphicsQuality === 'medium'
+          ? 1.25
+          : next.graphicsQuality === 'high'
+            ? 1.75
+            : 2.0;
     this.renderer.setPixelRatio(Math.max(0.65, Math.min(qualityCap, dprBase * next.renderScale)));
+
+    this.scene.environmentIntensity =
+      next.graphicsQuality === 'low'
+        ? 0.5
+        : next.graphicsQuality === 'medium'
+          ? 0.72
+          : next.graphicsQuality === 'high'
+            ? 0.98
+            : 1.22;
+    this.renderer.toneMappingExposure =
+      next.graphicsQuality === 'low'
+        ? 0.98
+        : next.graphicsQuality === 'medium'
+          ? 1.04
+          : next.graphicsQuality === 'high'
+            ? 1.09
+            : 1.14;
+
+    const allowShadows = !this.isSoftwareGl && next.shadowsEnabled && next.graphicsQuality !== 'low';
+    this.renderer.shadowMap.enabled = allowShadows;
+    this.cityMoon.castShadow = allowShadows;
+    this.shopLight.castShadow =
+      allowShadows && (next.graphicsQuality === 'high' || next.graphicsQuality === 'ultra');
+
+    const maxTex = this.renderer.capabilities.maxTextureSize || 2048;
+    const targetShadowSize =
+      next.graphicsQuality === 'ultra' || next.graphicsQuality === 'high'
+        ? Math.min(2048, maxTex)
+        : 1024;
+    if (this.cityMoon.shadow.mapSize.width !== targetShadowSize) {
+      this.cityMoon.shadow.mapSize.set(targetShadowSize, targetShadowSize);
+      this.cityMoon.shadow.map?.dispose();
+      this.cityMoon.shadow.map = null;
+    }
   }
 
   public triggerPrimaryInteract(): void {
@@ -1162,7 +1452,9 @@ export class WorkshopWalkthroughEngine {
     const s = 1 + Math.sin(elapsed * 4.5) * 0.08;
     this.workbenchBeacon.scale.set(s, s, 1);
     this.counterBeacon.scale.set(s, s, 1);
-    this.cabinetBeacon.scale.set(s, s, 1);
+    for (const sb of this.supplyBeacons) {
+      sb.scale.set(s, s, 1);
+    }
   }
 
   private updateInteractTarget(now: number): void {
@@ -1170,7 +1462,7 @@ export class WorkshopWalkthroughEngine {
     this.lastInteractCheckTs = now;
 
     _raycaster.setFromCamera(_ndcCenter, this.camera);
-    _raycaster.far = 4.6;
+    _raycaster.far = 4.8;
     const hits = _raycaster.intersectObjects(this.interactMeshes, false);
 
     let next: WorkshopInteractTarget = null;
@@ -1178,8 +1470,12 @@ export class WorkshopWalkthroughEngine {
       const ud = hits[0].object.userData;
       if (ud.interactKind === 'workbench') {
         next = { kind: 'workbench' };
-      } else if (ud.interactKind === 'cabinet') {
-        next = { kind: 'cabinet' };
+      } else if (ud.interactKind === 'supply_soldering') {
+        next = { kind: 'supply_soldering' };
+      } else if (ud.interactKind === 'supply_cleaning') {
+        next = { kind: 'supply_cleaning' };
+      } else if (ud.interactKind === 'supply_components') {
+        next = { kind: 'supply_components' };
       } else if (ud.interactKind === 'customer' && ud.customerId) {
         next = { kind: 'customer', customerId: ud.customerId as string };
       } else if (ud.interactKind === 'counter') {
@@ -1196,15 +1492,30 @@ export class WorkshopWalkthroughEngine {
         this.playerPos.x - this.counterPos.x,
         this.playerPos.z - this.counterPos.z,
       );
-      const dCab = Math.hypot(
-        this.playerPos.x - this.cabinetPos.x,
-        this.playerPos.z - this.cabinetPos.z,
+      const dSol = Math.hypot(
+        this.playerPos.x - this.supplySolderingPos.x,
+        this.playerPos.z - this.supplySolderingPos.z,
       );
+      const dCln = Math.hypot(
+        this.playerPos.x - this.supplyCleaningPos.x,
+        this.playerPos.z - this.supplyCleaningPos.z,
+      );
+      const dCmp = Math.hypot(
+        this.playerPos.x - this.supplyComponentsPos.x,
+        this.playerPos.z - this.supplyComponentsPos.z,
+      );
+
       if (dBench < 2.2) next = { kind: 'workbench' };
       else if (dCounter < 2.2) {
         const firstCust = Array.from(this.customers.values()).find((c) => !c.leaving);
         next = { kind: 'counter', customerId: firstCust?.id ?? null };
-      } else if (dCab < 2.1) next = { kind: 'cabinet' };
+      } else if (dSol <= dCln && dSol <= dCmp && dSol < 2.15) {
+        next = { kind: 'supply_soldering' };
+      } else if (dCln <= dSol && dCln <= dCmp && dCln < 2.15) {
+        next = { kind: 'supply_cleaning' };
+      } else if (dCmp < 2.15) {
+        next = { kind: 'supply_components' };
+      }
     }
 
     const same =
@@ -1277,6 +1588,7 @@ export class WorkshopWalkthroughEngine {
       this.updateInteractTarget(ts);
 
       this.renderer.render(this.scene, this.camera);
+      this.updateCustomerBubbles(ts);
 
       this.fpsFrameCount++;
       const winElapsed = ts - this.fpsWindowStart;
@@ -1328,9 +1640,65 @@ export class WorkshopWalkthroughEngine {
     this.renderer.dispose();
     dom.remove();
   }
+
+  private updateCustomerBubbles(now: number): void {
+    if (!this.callbacks.onCustomerBubblesUpdate) return;
+    if (now - this.lastBubbleEmitTs < 55) return;
+    this.lastBubbleEmitTs = now;
+
+    const bubbles: CustomerSpeechBubble[] = [];
+    const lang = this.settings.language ?? 'ms';
+    this.camera.getWorldDirection(_forward);
+
+    for (const node of this.customers.values()) {
+      if (node.leaving) continue;
+
+      _tmpVec.set(node.pos.x, 1.98, node.pos.z);
+      _moveDelta.copy(_tmpVec).sub(this.camera.position);
+      if (_moveDelta.dot(_forward) <= 0.2) continue;
+
+      const distance = Math.round(node.pos.distanceTo(this.playerPos) * 10) / 10;
+      if (distance > 10.5) continue;
+
+      _tmpVec.project(this.camera);
+      if (_tmpVec.z < -1 || _tmpVec.z > 1) continue;
+
+      const xPct = Math.round(((_tmpVec.x * 0.5 + 0.5) * 100) * 10) / 10;
+      const yPct = Math.round(((-_tmpVec.y * 0.5 + 0.5) * 100) * 10) / 10;
+      if (xPct < -6 || xPct > 106 || yPct < 6 || yPct > 90) continue;
+
+      const phoneSpec = node.order.phoneModelId
+        ? getPhoneModelSpec(node.order.phoneModelId, node.order.deviceId)
+        : null;
+      const deviceName = phoneSpec
+        ? phoneSpec.name
+        : getLocalizedDeviceCase(node.order.deviceId, lang).name;
+      const faultLabel =
+        node.order.phoneFault && PHONE_FAULT_META[node.order.phoneFault]
+          ? PHONE_FAULT_META[node.order.phoneFault].shortTag[lang]
+          : node.order.serviceTag;
+
+      bubbles.push({
+        orderId: node.order.id,
+        customerName: node.order.customerName,
+        deviceName,
+        faultLabel,
+        complaint: node.order.complaint,
+        paymentMethod: node.order.paymentMethod,
+        xPct,
+        yPct,
+        distance,
+        status: node.order.status,
+      });
+    }
+
+    bubbles.sort((a, b) => b.distance - a.distance);
+    if (bubbles.length > 0 || this.hadVisibleBubbles) {
+      this.hadVisibleBubbles = bubbles.length > 0;
+      this.callbacks.onCustomerBubblesUpdate(bubbles);
+    }
+  }
 }
 
-// Unused helper suppression if needed
 void _rayOrigin;
 void _rayDir;
-void _tmpVec;

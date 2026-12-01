@@ -21,13 +21,13 @@ export interface DrawerDefinition {
 export const CABINET_DRAWERS: DrawerDefinition[] = [
   {
     id: 'drawer_battery',
-    partIds: ['part_lipo_battery', 'part_4g_battery', 'part_ios_battery', 'part_led_strip'],
+    partIds: ['part_lipo_battery', 'part_4g_battery', 'part_ios_battery', 'part_lcd_screen', 'part_led_strip'],
     code: 'L1',
     accentHex: 0x38bdf8,
     labels: {
-      ms: 'BATERI & LED',
-      id: 'BATERAI & LED',
-      en: 'BATT & LED',
+      ms: 'BATERI & SKRIN',
+      id: 'BATERAI & LAYAR',
+      en: 'BATT & SCREEN',
     },
   },
   {
@@ -43,24 +43,32 @@ export const CABINET_DRAWERS: DrawerDefinition[] = [
   },
   {
     id: 'drawer_thermal_ipa',
-    partIds: ['part_thermal_paste', 'part_ipa_cleaner'],
+    partIds: ['part_thermal_paste', 'part_ipa_cleaner', 'part_esd_brush_swab'],
     code: 'L3',
     accentHex: 0x14b8a6,
     labels: {
-      ms: 'PES TERMAL & IPA',
-      id: 'PASTA TERMAL & IPA',
-      en: 'PASTE & IPA 99%',
+      ms: 'PEMBERSIHAN & TERMAL',
+      id: 'PEMBERSIHAN & TERMAL',
+      en: 'CLEANING & PASTE',
     },
   },
   {
     id: 'drawer_solder_smd',
-    partIds: ['part_solder_flux', 'part_resistor_smd', 'part_resistor_ceramic'],
+    partIds: [
+      'part_charging_port',
+      'part_power_flex',
+      'part_pmic_ic',
+      'part_solder_flux',
+      'part_solder_wick',
+      'part_resistor_smd',
+      'part_resistor_ceramic',
+    ],
     code: 'L4',
     accentHex: 0xa855f7,
     labels: {
-      ms: 'TIMAH, FLUKS & SMD',
-      id: 'TIMAH, FLUX & SMD',
-      en: 'SOLDER & SMD',
+      ms: 'PORT, IC & PATERI',
+      id: 'PORT, IC & SOLDER',
+      en: 'PORTS, IC & SOLDER',
     },
   },
 ];
@@ -664,6 +672,65 @@ export class ComponentCabinetRig {
       );
       fluxJar.position.set(0.11, 0.04, 0);
       g.add(spool, tinWrap, fluxJar);
+    } else if (partId === 'part_solder_wick') {
+      const reel = new THREE.Mesh(
+        this.trackGeo(new THREE.CylinderGeometry(0.08, 0.08, 0.04, 16)),
+        this.trackMat(new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.4 })),
+      );
+      reel.position.set(0, 0.025, 0);
+      const braid = new THREE.Mesh(
+        this.trackGeo(new THREE.TorusGeometry(0.068, 0.015, 8, 18)),
+        copperMat,
+      );
+      braid.rotation.x = Math.PI / 2;
+      braid.position.set(0, 0.025, 0);
+      g.add(reel, braid);
+    } else if (partId === 'part_esd_brush_swab') {
+      const handle = new THREE.Mesh(
+        this.trackGeo(new THREE.BoxGeometry(0.24, 0.024, 0.04)),
+        this.trackMat(new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.5 })),
+      );
+      handle.position.set(-0.02, 0.02, 0);
+      const bristles = new THREE.Mesh(
+        this.trackGeo(new THREE.BoxGeometry(0.06, 0.045, 0.036)),
+        this.trackMat(new THREE.MeshStandardMaterial({ color: 0x14b8a6, roughness: 0.7 })),
+      );
+      bristles.position.set(0.12, 0.025, 0);
+      g.add(handle, bristles);
+    } else if (partId === 'part_lcd_screen') {
+      const frame = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.32, 0.02, 0.56)), darkMat);
+      frame.position.y = 0.015;
+      const glass = new THREE.Mesh(
+        this.trackGeo(new THREE.BoxGeometry(0.3, 0.008, 0.53)),
+        this.trackMat(new THREE.MeshPhysicalMaterial({ color: 0x0f172a, roughness: 0.08, clearcoat: 1 })),
+      );
+      glass.position.y = 0.026;
+      const flexTail = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.12, 0.008, 0.1)), copperMat);
+      flexTail.position.set(0.08, 0.014, -0.3);
+      g.add(frame, glass, flexTail);
+    } else if (partId === 'part_charging_port') {
+      const board = new THREE.Mesh(
+        this.trackGeo(new THREE.BoxGeometry(0.28, 0.02, 0.14)),
+        this.trackMat(new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.45 })),
+      );
+      board.position.y = 0.015;
+      const socket = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.14, 0.044, 0.12)), silverMat);
+      socket.position.set(0, 0.034, 0.04);
+      g.add(board, socket);
+    } else if (partId === 'part_power_flex') {
+      const strip = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.07, 0.008, 0.28)), copperMat);
+      strip.position.y = 0.012;
+      const dome = new THREE.Mesh(this.trackGeo(new THREE.CylinderGeometry(0.025, 0.025, 0.016, 12)), silverMat);
+      dome.position.set(0, 0.02, 0);
+      g.add(strip, dome);
+    } else if (partId === 'part_pmic_ic') {
+      const pkg = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.14, 0.026, 0.14)), darkMat);
+      pkg.position.y = 0.018;
+      const dot = new THREE.Mesh(this.trackGeo(new THREE.CylinderGeometry(0.012, 0.012, 0.008, 10)), whiteMat);
+      dot.position.set(-0.04, 0.032, -0.04);
+      const cap = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.05, 0.02, 0.03)), copperMat);
+      cap.position.set(0.12, 0.016, 0);
+      g.add(pkg, dot, cap);
     } else {
       const block = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.24, 0.08, 0.09)), whiteMat);
       block.position.y = 0.04;

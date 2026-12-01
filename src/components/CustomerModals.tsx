@@ -10,6 +10,8 @@ import {
   X,
 } from 'lucide-react';
 import { generateQrMatrix } from '../data/customers';
+import { PHONE_FAULT_META } from '../data/phoneFaults';
+import { getPhoneModelSpec } from '../data/phoneModels';
 import { getLocalizedDeviceCase, getLocalizedDifficultyLabel } from '../i18n/deviceLocalization';
 import { getDifficultyProfiles } from '../i18n/translations';
 import { AppLanguage, CustomerOrder } from '../types/repair';
@@ -85,7 +87,16 @@ export function CustomerCounterModal({
 }: CustomerCounterModalProps) {
   if (!order) return null;
   const t = COUNTER_TEXT[language] ?? COUNTER_TEXT.ms;
-  const deviceCase = getLocalizedDeviceCase(order.deviceId, language);
+  const deviceCase = getLocalizedDeviceCase(
+    order.deviceId,
+    language,
+    order.phoneFault,
+    order.phoneModelId,
+  );
+  const phoneSpec = order.phoneModelId
+    ? getPhoneModelSpec(order.phoneModelId, order.deviceId)
+    : null;
+  const faultBadge = order.phoneFault ? PHONE_FAULT_META[order.phoneFault].label[language] : null;
   const diffProfile = getDifficultyProfiles(language)[order.difficulty];
 
   const shirtCss = `#${order.appearance.shirtHex.toString(16).padStart(6, '0')}`;
@@ -106,8 +117,13 @@ export function CustomerCounterModal({
               {order.customerName.charAt(0)}
             </div>
             <div className="min-w-0">
-              <div className="text-[11px] font-semibold text-amber-400">
-                {t.badge} · {order.serviceTag}
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold text-amber-400">
+                <span>{t.badge} · {order.serviceTag}</span>
+                {faultBadge && (
+                  <span className="rounded border border-rose-400/45 bg-rose-500/15 px-1.5 py-0.2 text-[10px] font-bold text-rose-200">
+                    {faultBadge}
+                  </span>
+                )}
               </div>
               <h2 className="font-display text-lg font-bold text-white truncate">
                 {order.customerName}
@@ -132,9 +148,13 @@ export function CustomerCounterModal({
         <div className="grid grid-cols-2 gap-2.5 text-xs">
           <div className="rounded-lg border border-slate-800 bg-[#0b1018] p-2.5 space-y-0.5">
             <div className="text-[10px] text-slate-400">{t.deviceLabel}</div>
-            <div className="font-display font-bold text-slate-100 truncate">{deviceCase.name}</div>
-            <div className="text-[11px] text-sky-300">
-              {diffProfile.name.split(' ')[0]} · {getLocalizedDifficultyLabel(deviceCase.difficulty, language)}
+            <div className="font-display font-bold text-slate-100 truncate">
+              {phoneSpec ? phoneSpec.name : deviceCase.name}
+            </div>
+            <div className="text-[11px] text-sky-300 truncate">
+              {phoneSpec
+                ? `${phoneSpec.socChip} · ${phoneSpec.batteryMah}mAh · ${diffProfile.name.split(' ')[0]}`
+                : `${diffProfile.name.split(' ')[0]} · ${getLocalizedDifficultyLabel(deviceCase.difficulty, language)}`}
             </div>
           </div>
 
@@ -306,7 +326,10 @@ export function CustomerPaymentModal({
           </div>
           <div className="min-w-0">
             <div className="text-[11px] font-semibold text-emerald-400 truncate">
-              {order.customerName} · {order.serviceTag}
+              {order.customerName} ·{' '}
+              {order.phoneModelId
+                ? (getPhoneModelSpec(order.phoneModelId, order.deviceId)?.name ?? order.serviceTag)
+                : order.serviceTag}
             </div>
             <h2 className="font-display text-base @[640px]:text-lg font-bold text-white">
               {t.title}
@@ -343,10 +366,10 @@ export function CustomerPaymentModal({
               {[0, 1, 2].map((idx) => (
                 <div
                   key={idx}
-                  className="flex h-11 w-20 items-center justify-center rounded-md border border-emerald-400/50 bg-emerald-900/50 text-emerald-200 font-mono-tabular text-xs font-bold shadow"
+                  className="flex h-11 w-24 items-center justify-center rounded-md border border-emerald-400/50 bg-emerald-900/50 text-emerald-200 font-mono-tabular text-xs font-bold shadow"
                 >
                   <ZDollarIcon className="h-4 w-4 mr-0.5" />
-                  <span>{idx === 0 ? Math.max(10, Math.round(totalEarned * 0.5)) : Math.max(5, Math.round(totalEarned * 0.25))}</span>
+                  <span>{idx === 0 ? Math.max(10, Math.round(totalEarned * 0.5)) : Math.max(5, Math.round(totalEarned * 0.25))} zer</span>
                 </div>
               ))}
             </div>
@@ -398,7 +421,7 @@ export function CustomerPaymentModal({
                   )}
                   <div className="mt-1.5 flex items-center justify-between text-[10px] font-mono-tabular font-bold text-slate-800">
                     <span>{order.qrReference}</span>
-                    <span>Ƶ{totalEarned}</span>
+                    <span>Ƶ{totalEarned} zer</span>
                   </div>
                 </div>
 

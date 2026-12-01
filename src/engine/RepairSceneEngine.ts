@@ -1,19 +1,28 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import {
   ActionProgressState,
   CabinetDrawerId,
   CabinetPromptState,
   CameraPreset,
   DeviceId,
+  DeviceCase,
   DevicePowerState,
   DIFFICULTY_PROFILES,
+  HotAirSettings,
   JournalMilestoneKind,
   MultimeterMode,
   MultimeterProbeState,
   PartSpec,
   PerformanceTelemetry,
+  PhoneFaultType,
+  PhoneModelId,
   RepairDifficulty,
   RepairHint,
   RepairJournalMilestoneEvent,
@@ -27,8 +36,17 @@ import {
   ThermalPalette,
   ThermalProbeState,
   ToolId,
+  ToolMaintenanceState,
 } from '../types/repair';
-import { DEVICE_CASES } from '../data/devices';
+import {
+  createDefaultToolMaintenanceState,
+  TOOL_MAINTENANCE_SPECS,
+} from '../data/toolMaintenance';
+import {
+  getDefaultPhoneModelForDevice,
+  getPhoneModelSpec,
+  isSmartphoneDevice,
+} from '../data/phoneModels';
 import { getRequiredSparePartForStep, SPARE_PART_MAP } from '../data/spareParts';
 import { getLocalizedDeviceCase, getLocalizedSparePart } from '../i18n/deviceLocalization';
 import { getDifficultyProfiles, getLocalizedToolInfo, getUiText } from '../i18n/translations';
@@ -125,6 +143,8 @@ export interface EngineCallbacks {
   onToolSelected?: (tool: ToolId) => void;
   onSolderThermalState?: (state: SolderThermalState | null) => void;
   onScrubState?: (state: ScrubCleanState | null) => void;
+  onToolWear?: (toolId: ToolId, drainAmount: number) => void;
+  onToolUnavailable?: (toolId: ToolId, reason: 'battery_empty' | 'broken') => void;
   onContextLost: (lost: boolean) => void;
 }
 
@@ -139,6 +159,10 @@ export class RepairSceneEngine {
   private keyLight!: THREE.DirectionalLight;
   private rimLight!: THREE.DirectionalLight;
   private hemiLight!: THREE.HemisphereLight;
+  private softboxMain: THREE.RectAreaLight | null = null;
+  private softboxFill: THREE.RectAreaLight | null = null;
+  private composer: EffectComposer | null = null;
+  private bloomPass: UnrealBloomPass | null = null;
   private deskGroup!: THREE.Group;
   private envRenderTarget: THREE.WebGLRenderTarget | null = null;
   private particles!: RepairParticleSystem;
@@ -152,6 +176,8 @@ export class RepairSceneEngine {
   private difficulty: RepairDifficulty = 'normal';
 
   private deviceId: DeviceId = 'smartphone_android';
+  private phoneModelId?: PhoneModelId;
+  private phoneFault?: PhoneFaultType;
   private assembly: BuiltDeviceAssembly | null = null;
 
   private currentTool: ToolId = 'inspect';
@@ -212,6 +238,16 @@ export class RepairSceneEngine {
     coords: PartProcessCoordinates;
   } | null = null;
 
+  // Adjustable Hot Air Blower (858D) settings & Tool Maintenance state
+  private hotAirSettings: HotAirSettings = { tempC: 350, airflow: 60 };
+  private toolMaintenance: ToolMaintenanceState = createDefaultToolMaintenanceState();
+  private freeHotAirHold: {
+    partId: string;
+    point: THREE.Vector3;
+    lastParticleTs: number;
+  } | null = null;
+  private hotAirHighAirflowWarned = false;
+
   // Thermal Camera state
   private thermalPalette: ThermalPalette = 'ironbow';
   private thermalActive = false;
@@ -256,9 +292,13 @@ export class RepairSceneEngine {
     initialSettings: RepairSettings,
     initialDifficulty: RepairDifficulty,
     callbacks: EngineCallbacks,
+    initialPhoneModelId?: PhoneModelId,
+    initialPhoneFault?: PhoneFaultType,
   ) {
     this.container = container;
     this.deviceId = initialDevice;
+    this.phoneModelId = initialPhoneModelId;
+    this.phoneFault = initialPhoneFault;
     this.settings = { ...initialSettings };
     this.difficulty = initialDifficulty;
     this.maxMistakes = DIFFICULTY_PROFILES[initialDifficulty].maxMistakes;
@@ -266,10 +306,14 @@ export class RepairSceneEngine {
 
     this.detectSoftwareGl();
     this.initScene();
-    this.loadDevice(initialDevice, initialDifficulty);
+    this.loadDevice(initialDevice, initialDifficulty, initialPhoneModelId, initialPhoneFault);
     this.applySettings(this.settings);
     this.bindEvents();
     this.startLoop();
+  }
+
+  private getActiveDeviceCase(lang: RepairSettings['language'] = this.settings.language): DeviceCase {
+    return getLocalizedDeviceCase(this.deviceId, lang, this.phoneFault, this.phoneModelId);
   }
 
   private detectSoftwareGl(): void {
@@ -360,6 +404,19 @@ export class RepairSceneEngine {
     this.rimLight = new THREE.DirectionalLight(0x93c5fd, 0.72);
     this.rimLight.position.set(-4.0, 3.4, -3.8);
     this.scene.add(this.rimLight);
+
+    if (!this.isSoftwareGl) {
+      RectAreaLightUniformsLib.init();
+      this.softboxMain = new THREE.RectAreaLight(0xfff5e8, 0, 5.2, 3.2);
+      this.softboxMain.position.set(1.2, 4.3, 0.8);
+      this.softboxMain.lookAt(0, 0, 0);
+      this.scene.add(this.softboxMain);
+
+      this.softboxFill = new THREE.RectAreaLight(0xdbeafe, 0, 4.4, 2.6);
+      this.softboxFill.position.set(-2.8, 3.3, -1.6);
+      this.softboxFill.lookAt(0, 0, 0);
+      this.scene.add(this.softboxFill);
+    }
 
     // Workbench Desk + Silicone ESD Anti-Static Mat
     this.deskGroup = new THREE.Group();
@@ -470,11 +527,26 @@ export class RepairSceneEngine {
     this.scene.add(this.toolRack.root);
 
     if (!this.isSoftwareGl) {
+      this.composer = new EffectComposer(this.renderer);
+      this.composer.addPass(new RenderPass(this.scene, this.camera));
+      this.bloomPass = new UnrealBloomPass(
+        new THREE.Vector2(width, height),
+        0.16,
+        0.45,
+        0.92,
+      );
+      this.composer.addPass(this.bloomPass);
+      this.composer.addPass(new OutputPass());
       this.renderer.compile(this.scene, this.camera);
     }
   }
 
-  public loadDevice(deviceId: DeviceId, nextDifficulty?: RepairDifficulty): void {
+  public loadDevice(
+    deviceId: DeviceId,
+    nextDifficulty?: RepairDifficulty,
+    phoneModelId?: PhoneModelId,
+    phoneFault?: PhoneFaultType,
+  ): void {
     this.setThermalViewActive(false);
     this.disposeThermalMaterials();
 
@@ -490,6 +562,17 @@ export class RepairSceneEngine {
     this.maxMistakes = DIFFICULTY_PROFILES[this.difficulty].maxMistakes;
 
     this.deviceId = deviceId;
+    this.phoneModelId = isSmartphoneDevice(deviceId)
+      ? (phoneModelId ?? getDefaultPhoneModelForDevice(deviceId))
+      : undefined;
+    this.phoneFault = isSmartphoneDevice(deviceId)
+      ? (phoneFault ??
+          (deviceId === 'smartphone_android'
+            ? 'swollen_battery'
+            : deviceId === 'smartphone_4g'
+              ? 'charging_port'
+              : 'mainboard_short'))
+      : undefined;
     this.currentStepIndex = 0;
     this.esdProtected = false;
     this.batteryDisconnected = false;
@@ -535,10 +618,16 @@ export class RepairSceneEngine {
     this.journalSessionToken++;
     const lang = this.settings.language;
     const ui = getUiText(lang);
-    const deviceCase = getLocalizedDeviceCase(deviceId, lang);
+    const deviceCase = this.getActiveDeviceCase(lang);
 
     const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
-    this.assembly = buildDeviceModel(deviceId, maxAniso, this.isSoftwareGl);
+    this.assembly = buildDeviceModel(
+      deviceId,
+      maxAniso,
+      this.isSoftwareGl,
+      this.phoneModelId,
+      this.phoneFault,
+    );
     this.scene.add(this.assembly.root);
     this.refreshThermalSnapshot();
 
@@ -554,11 +643,16 @@ export class RepairSceneEngine {
     this.emitPowerState();
     this.syncSolderSessionForStep();
 
+    const phoneSpec = getPhoneModelSpec(this.phoneModelId, deviceId);
+    const startDesc = phoneSpec
+      ? `${phoneSpec.name} (${phoneSpec.socChip}) · ${deviceCase.realLifeSymptom}`
+      : deviceCase.realLifeSymptom;
+
     this.scheduleJournalMilestone(
       'session_start',
       0,
       ui.journalModal.milestoneLabels.session_start,
-      deviceCase.realLifeSymptom,
+      startDesc,
       ui.appToasts.journalStartedTool,
       160,
     );
@@ -579,25 +673,63 @@ export class RepairSceneEngine {
     // Pixel ratio scaling (keeps software WebGL fast while letting GPU users tune crispness)
     const dprBase = this.isSoftwareGl ? 1.0 : Math.min(window.devicePixelRatio || 1, 2);
     const qualityCap =
-      next.graphicsQuality === 'low' ? 0.85 : next.graphicsQuality === 'medium' ? 1.25 : 2.0;
+      next.graphicsQuality === 'low'
+        ? 0.85
+        : next.graphicsQuality === 'medium'
+          ? 1.25
+          : next.graphicsQuality === 'high'
+            ? 1.75
+            : 2.0;
     const effectiveRatio = Math.max(0.65, Math.min(qualityCap, dprBase * next.renderScale));
     this.renderer.setPixelRatio(effectiveRatio);
+    this.composer?.setPixelRatio(effectiveRatio);
 
-    // Shadow configuration
+    // Shadow configuration (up to 4K on Ultra)
     const allowShadows = !this.isSoftwareGl && next.shadowsEnabled && next.graphicsQuality !== 'low';
     this.renderer.shadowMap.enabled = allowShadows;
     this.keyLight.castShadow = allowShadows;
 
-    const targetMapSize = next.graphicsQuality === 'high' ? 2048 : 1024;
+    const maxTex = this.renderer.capabilities.maxTextureSize || 4096;
+    const targetMapSize =
+      next.graphicsQuality === 'ultra'
+        ? Math.min(4096, maxTex)
+        : next.graphicsQuality === 'high'
+          ? 2048
+          : 1024;
     if (this.keyLight.shadow.mapSize.width !== targetMapSize) {
       this.keyLight.shadow.mapSize.set(targetMapSize, targetMapSize);
       this.keyLight.shadow.map?.dispose();
       this.keyLight.shadow.map = null;
     }
 
-    // Studio reflection intensity per graphics tier
+    // Studio reflection, exposure, softbox & bloom per graphics tier
     this.scene.environmentIntensity =
-      next.graphicsQuality === 'low' ? 0.55 : next.graphicsQuality === 'medium' ? 0.85 : 1.0;
+      next.graphicsQuality === 'low'
+        ? 0.48
+        : next.graphicsQuality === 'medium'
+          ? 0.85
+          : next.graphicsQuality === 'high'
+            ? 1.15
+            : 1.42;
+    this.renderer.toneMappingExposure =
+      next.graphicsQuality === 'low'
+        ? 1.0
+        : next.graphicsQuality === 'medium'
+          ? 1.06
+          : next.graphicsQuality === 'high'
+            ? 1.1
+            : 1.14;
+
+    if (this.softboxMain && this.softboxFill) {
+      this.softboxMain.intensity =
+        next.graphicsQuality === 'ultra' ? 2.4 : next.graphicsQuality === 'high' ? 1.65 : 0;
+      this.softboxFill.intensity =
+        next.graphicsQuality === 'ultra' ? 1.45 : next.graphicsQuality === 'high' ? 0.95 : 0;
+    }
+
+    if (this.bloomPass) {
+      this.bloomPass.strength = next.graphicsQuality === 'ultra' ? 0.16 : 0;
+    }
 
     if (this.assembly) {
       this.assembly.root.traverse((obj) => {
@@ -618,7 +750,7 @@ export class RepairSceneEngine {
       this.refreshThermalSnapshot();
       this.emitPowerState();
       if (this.selectedPartId) {
-        const localized = getLocalizedDeviceCase(this.deviceId, this.settings.language);
+        const localized = this.getActiveDeviceCase(this.settings.language);
         this.callbacks.onPartSelected(localized.parts[this.selectedPartId] ?? null);
       }
     }
@@ -632,21 +764,96 @@ export class RepairSceneEngine {
     this.toolRack.setActiveTool(tool);
     this.syncToolRigSubMode();
     this.setThermalViewActive(tool === 'thermal_cam');
-    if (tool !== 'solder' && this.solderSession?.isTouching) {
+    if (tool !== 'solder' && tool !== 'hot_air' && this.solderSession?.isTouching) {
       this.solderSession.isTouching = false;
       this.controls.enabled = true;
       this.toolRig.endScriptedMode();
+    }
+    if (tool !== 'hot_air' && this.freeHotAirHold) {
+      this.freeHotAirHold = null;
+      this.controls.enabled = true;
+      this.toolRig.setInteractiveHotAirHold(null, 0, 0, false);
     }
     this.emitSolderThermalState(true);
     repairAudio.unlock();
     if (changed) {
       repairAudio.playToolSelect(tool);
     }
+    repairAudio.setHotAirParams(this.hotAirSettings.airflow, this.hotAirSettings.tempC, false);
     repairAudio.setActiveToolLoop(tool);
   }
 
+  public setHotAirSettings(next: HotAirSettings): void {
+    this.hotAirSettings = {
+      tempC: Math.max(100, Math.min(480, Math.round(next.tempC))),
+      airflow: Math.max(10, Math.min(100, Math.round(next.airflow))),
+    };
+    this.toolRig.setHotAirSettings(this.hotAirSettings.tempC, this.hotAirSettings.airflow);
+    const isBlowing = Boolean(
+      this.freeHotAirHold || (this.solderSession?.isTouching && this.currentTool === 'hot_air'),
+    );
+    repairAudio.setHotAirParams(this.hotAirSettings.airflow, this.hotAirSettings.tempC, isBlowing);
+  }
+
+  public syncToolMaintenance(next: ToolMaintenanceState): void {
+    this.toolMaintenance = next;
+  }
+
+  private checkToolReady(toolId: ToolId): boolean {
+    const entry = this.toolMaintenance.tools[toolId];
+    if (!entry || entry.level > 0) return true;
+
+    const lang = this.settings.language;
+    const spec = TOOL_MAINTENANCE_SPECS[toolId];
+    const toolName = spec.localized[lang]?.name ?? toolId;
+    repairAudio.playErrorBuzz();
+
+    if (toolId === 'multimeter') {
+      this.callbacks.onMultimeterProbe({
+        mode: this.multimeterMode,
+        partName: toolName,
+        reading: {
+          display: 'LO BAT',
+          unit: '0%',
+          isBeep: false,
+          status: 'danger',
+          interpretation:
+            lang === 'en'
+              ? '9V battery depleted! Open Tool Maintenance to replace.'
+              : lang === 'id'
+                ? 'Baterai 9V habis! Buka Maintenance Alat untuk mengganti.'
+                : 'Bateri 9V habis! Buka Maintenance Alatan untuk ganti bateri.',
+        },
+        timestamp: Date.now(),
+      });
+    }
+
+    const msg =
+      entry.kind === 'battery'
+        ? lang === 'en'
+          ? `${toolName} battery is 0%! Open Tool Maintenance to replace battery.`
+          : lang === 'id'
+            ? `Baterai ${toolName} habis (0%)! Buka Maintenance Alat untuk ganti baterai.`
+            : `Bateri ${toolName} habis (0%)! Buka Maintenance Alatan untuk ganti bateri.`
+        : lang === 'en'
+          ? `${toolName} is damaged (0%)! Repair or buy a new unit in Tool Maintenance.`
+          : lang === 'id'
+            ? `${toolName} rusak (0%)! Perbaiki atau beli baru di Maintenance Alat.`
+            : `${toolName} rosak (0%)! Perbaiki atau beli baharu di Maintenance Alatan.`;
+
+    this.callbacks.onFeedbackToast('danger', msg);
+    this.callbacks.onToolUnavailable?.(toolId, entry.kind === 'battery' ? 'battery_empty' : 'broken');
+    return false;
+  }
+
+  private emitToolWear(toolId: ToolId, multiplier = 1): void {
+    const base = TOOL_MAINTENANCE_SPECS[toolId]?.wearPerUse ?? 2;
+    const drain = Math.max(0.5, Math.round(base * multiplier * 10) / 10);
+    this.callbacks.onToolWear?.(toolId, drain);
+  }
+
   private syncToolRigSubMode(): void {
-    const step = DEVICE_CASES[this.deviceId]?.steps[this.currentStepIndex];
+    const step = this.getActiveDeviceCase()?.steps[this.currentStepIndex];
     this.toolRig.setThermalSubMode(step?.actionKind === 'apply_thermal' ? 'paste' : 'clean');
   }
 
@@ -704,7 +911,7 @@ export class RepairSceneEngine {
 
     const lang = this.settings.language;
     const ui = getUiText(lang);
-    const deviceCase = getLocalizedDeviceCase(this.deviceId, lang);
+    const deviceCase = this.getActiveDeviceCase(lang);
     const toolInfo = getLocalizedToolInfo(lang);
     const step = deviceCase.steps[this.currentStepIndex];
 
@@ -906,7 +1113,7 @@ export class RepairSceneEngine {
     if (this.repairFailed) return;
     const lang = this.settings.language;
     const ui = getUiText(lang);
-    const deviceCase = getLocalizedDeviceCase(this.deviceId, lang);
+    const deviceCase = this.getActiveDeviceCase(lang);
     const currentStep = deviceCase.steps[this.currentStepIndex];
 
     if (!currentStep || currentStep.actionKind !== 'power_test') {
@@ -946,7 +1153,7 @@ export class RepairSceneEngine {
   public captureThumbnail(): string | null {
     if (this.disposed || !this.renderer || !this.scene || !this.camera) return null;
     try {
-      this.renderer.render(this.scene, this.camera);
+      this.renderScene();
       const src = this.renderer.domElement;
       if (!src.width || !src.height) return null;
 
@@ -992,7 +1199,7 @@ export class RepairSceneEngine {
     repairAudio.playThermalShutter();
     const lang = this.settings.language;
     const ui = getUiText(lang);
-    const deviceCase = getLocalizedDeviceCase(this.deviceId, lang);
+    const deviceCase = this.getActiveDeviceCase(lang);
     const toolInfo = getLocalizedToolInfo(lang);
     const step = deviceCase.steps[this.currentStepIndex];
     const toolMeta = toolInfo.find((t) => t.id === this.currentTool);
@@ -1148,6 +1355,7 @@ export class RepairSceneEngine {
     this.camera.fov = height < 460 ? 44 : aspect > 2.0 ? 43 : 42;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(width, height);
+    this.composer?.setSize(width, height);
   };
 
   private updatePointerNdc(e: PointerEvent): void {
@@ -1217,7 +1425,7 @@ export class RepairSceneEngine {
   private checkSafetyAndStagingForPart(partId: string, hitPoint: THREE.Vector3): boolean {
     const lang = this.settings.language;
     const ui = getUiText(lang);
-    const deviceCase = getLocalizedDeviceCase(this.deviceId, lang);
+    const deviceCase = this.getActiveDeviceCase(lang);
     const partSpec = deviceCase.parts[partId];
     const step = deviceCase.steps[this.currentStepIndex];
     if (!partSpec || !step) return false;
@@ -1327,7 +1535,7 @@ export class RepairSceneEngine {
     if (this.repairFailed || this.activeSequence) return;
     const lang = this.settings.language;
     const ui = getUiText(lang);
-    const deviceCase = getLocalizedDeviceCase(this.deviceId, lang);
+    const deviceCase = this.getActiveDeviceCase(lang);
     const step = deviceCase.steps[this.currentStepIndex];
     if (!step) return;
 
@@ -1379,10 +1587,10 @@ export class RepairSceneEngine {
       }
     }
 
-    // 2. Interactive thermal soldering (hold tip on visible pin to heat, lift to cool!)
+    // 2. Interactive thermal soldering / Hot Air rework (hold tip/nozzle on pin to heat, lift to cool!)
     if (
       (step.actionKind === 'desolder_replace' || step.actionKind === 'reflow_solder') &&
-      this.currentTool === 'solder' &&
+      (this.currentTool === 'solder' || this.currentTool === 'hot_air') &&
       this.solderSession
     ) {
       this.updatePointerNdc(e);
@@ -1396,6 +1604,9 @@ export class RepairSceneEngine {
         hit?.kind === 'part' && hit.partId === this.solderSession.partId;
 
       if (nearPinIdx !== -1 || hitTargetPart) {
+        if (!this.checkToolReady(this.currentTool)) {
+          return;
+        }
         const refPoint =
           nearPinIdx !== -1
             ? this.solderSession.pins[nearPinIdx]
@@ -1414,15 +1625,50 @@ export class RepairSceneEngine {
           this.solderSession.activePinIndex = chosenIdx;
           this.solderSession.isTouching = true;
           this.solderSession.overheatWarned = false;
+          this.hotAirHighAirflowWarned = false;
           const pinPos = this.solderSession.pins[chosenIdx];
           const heat01 = THREE.MathUtils.clamp(
             (this.solderSession.pinTempsC[chosenIdx] - 120) / 260,
             0,
             1,
           );
-          this.toolRig.setInteractiveSolderHold(pinPos, heat01, true);
+          if (this.currentTool === 'hot_air') {
+            this.toolRig.setInteractiveHotAirHold(
+              pinPos,
+              Math.max(heat01, (this.hotAirSettings.tempC - 100) / 380),
+              this.hotAirSettings.airflow / 100,
+              true,
+            );
+            repairAudio.setHotAirParams(
+              this.hotAirSettings.airflow,
+              this.hotAirSettings.tempC,
+              true,
+            );
+          } else {
+            this.toolRig.setInteractiveSolderHold(pinPos, heat01, true);
+          }
           this.emitSolderThermalState(true);
+          return;
         }
+      }
+    }
+
+    // 3. Free Hot Air Blower continuous airflow/pre-heat when holding over any board part
+    if (this.currentTool === 'hot_air') {
+      const hit = this.pickTarget(e);
+      if (hit?.kind === 'part') {
+        if (!this.checkToolReady('hot_air')) return;
+        this.controls.enabled = false;
+        this.freeHotAirHold = {
+          partId: hit.partId,
+          point: hit.point.clone(),
+          lastParticleTs: performance.now(),
+        };
+        const heat01 = (this.hotAirSettings.tempC - 100) / 380;
+        const air01 = this.hotAirSettings.airflow / 100;
+        this.toolRig.setInteractiveHotAirHold(hit.point, heat01, air01, true);
+        repairAudio.setHotAirParams(this.hotAirSettings.airflow, this.hotAirSettings.tempC, true);
+        this.particles.emit(hit.point, 'hotair', 3, 0.5 + air01 * 0.9);
       }
     }
   };
@@ -1479,7 +1725,24 @@ export class RepairSceneEngine {
       return;
     }
 
-    // High-frequency pin switching if dragging soldering iron tip across pins
+    // Free Hot Air Blower continuous nozzle hover & particle jet
+    if (this.freeHotAirHold) {
+      const hit = this.pickTarget(e);
+      if (hit?.kind === 'part') {
+        this.freeHotAirHold.point.copy(hit.point);
+        this.freeHotAirHold.partId = hit.partId;
+      }
+      const heat01 = (this.hotAirSettings.tempC - 100) / 380;
+      const air01 = this.hotAirSettings.airflow / 100;
+      this.toolRig.setInteractiveHotAirHold(this.freeHotAirHold.point, heat01, air01, true);
+      if (now - this.freeHotAirHold.lastParticleTs > 85) {
+        this.freeHotAirHold.lastParticleTs = now;
+        this.particles.emit(this.freeHotAirHold.point, 'hotair', 3, 0.5 + air01 * 0.9);
+      }
+      return;
+    }
+
+    // High-frequency pin switching if dragging soldering iron or hot air nozzle across pins
     if (this.solderSession?.isTouching) {
       this.updatePointerNdc(e);
       _raycaster.setFromCamera(_pointer, this.camera);
@@ -1553,7 +1816,7 @@ export class RepairSceneEngine {
     this.toolRack.setOverDevice(isOverPart);
     const nextHover = isOverPart ? hit.partId : null;
     const hoverSpec = nextHover
-      ? getLocalizedDeviceCase(this.deviceId, this.settings.language).parts[nextHover] ?? null
+      ? this.getActiveDeviceCase(this.settings.language).parts[nextHover] ?? null
       : null;
     repairAudio.setToolHoverActive(Boolean(hit), hoverSpec?.category ?? null);
     if (nextHover !== this.hoveredPartId) {
@@ -1581,10 +1844,31 @@ export class RepairSceneEngine {
       });
       handled = true;
     }
+    if (this.freeHotAirHold) {
+      const partId = this.freeHotAirHold.partId;
+      this.freeHotAirHold = null;
+      this.controls.enabled = true;
+      this.toolRig.setInteractiveHotAirHold(null, 0, 0, false);
+      repairAudio.setHotAirParams(this.hotAirSettings.airflow, this.hotAirSettings.tempC, false);
+      this.emitToolWear('hot_air', 0.45);
+      const partSpec = this.getActiveDeviceCase(this.settings.language).parts[partId];
+      if (partSpec) {
+        const lang = this.settings.language;
+        const msg =
+          lang === 'en'
+            ? `Pre-heated ${partSpec.name} (${this.hotAirSettings.tempC}°C · ${this.hotAirSettings.airflow}% airflow).`
+            : lang === 'id'
+              ? `Memanaskan ${partSpec.name} (${this.hotAirSettings.tempC}°C · Angin ${this.hotAirSettings.airflow}%).`
+              : `Memanaskan ${partSpec.name} (${this.hotAirSettings.tempC}°C · Angin ${this.hotAirSettings.airflow}%).`;
+        this.callbacks.onFeedbackToast('info', msg);
+      }
+      handled = true;
+    }
     if (this.solderSession?.isTouching) {
       this.solderSession.isTouching = false;
       this.controls.enabled = true;
       this.toolRig.endScriptedMode();
+      repairAudio.setHotAirParams(this.hotAirSettings.airflow, this.hotAirSettings.tempC, false);
       this.emitSolderThermalState(true);
       handled = true;
     }
@@ -1690,7 +1974,7 @@ export class RepairSceneEngine {
     if (this.repairFailed) return;
     const lang = this.settings.language;
     const ui = getUiText(lang);
-    const deviceCase = getLocalizedDeviceCase(this.deviceId, lang);
+    const deviceCase = this.getActiveDeviceCase(lang);
     const partSpec = deviceCase.parts[partId];
     const partNode = this.assembly?.parts.get(partId);
     if (!partSpec || !partNode) return;
@@ -1703,9 +1987,11 @@ export class RepairSceneEngine {
 
     // 0. Thermal Camera IR scanning (non-contact, always safe!)
     if (this.currentTool === 'thermal_cam') {
+      if (!this.checkToolReady('thermal_cam')) return;
       this.toolRig.triggerAction('scan', hitPoint);
       this.refreshThermalSnapshot();
       const probe = this.emitThermalProbe(partId);
+      this.emitToolWear('thermal_cam', 1);
       repairAudio.playThermalScanTick(probe?.status ?? 'normal', probe?.spotTempC ?? 32);
       if (probe) {
         if (probe.status === 'cover_blocked') {
@@ -1747,15 +2033,18 @@ export class RepairSceneEngine {
       step?.actionKind !== 'safety_esd' &&
       (partSpec.isCover || partSpec.isScrew)
     ) {
+      if (!this.checkToolReady('safety')) return;
       this.esdProtected = true;
       this.toolRig.triggerAction('discharge', hitPoint);
       repairAudio.playEsdSnap();
+      this.emitToolWear('safety', 0.6);
       this.callbacks.onFeedbackToast('info', ui.engine.esdSecured);
       return;
     }
 
     // 1. Careful Dual-Probe Multimeter Testing (Black Probe - COM then Red Probe + VΩmA)
     if (this.currentTool === 'multimeter') {
+      if (!this.checkToolReady('multimeter')) return;
       // Real-life hazard: probing an undischarged HV capacitor in Ω / Continuity / Capacitance mode blows fuse & sparks!
       if (
         partSpec.requiresDischargeBeforeTouch &&
@@ -1791,6 +2080,7 @@ export class RepairSceneEngine {
         screwPositions: [],
         stageFlags: {},
         onComplete: () => {
+          this.emitToolWear('multimeter', 1);
           if (
             step &&
             step.actionKind === 'measure_multimeter' &&
@@ -1935,7 +2225,12 @@ export class RepairSceneEngine {
     }
 
     // 3. Check if user selected wrong tool or wrong target for current step
-    if (this.currentTool !== step.requiredTool) {
+    const toolMatchesStep =
+      this.currentTool === step.requiredTool ||
+      (this.currentTool === 'hot_air' &&
+        (step.actionKind === 'desolder_replace' || step.actionKind === 'reflow_solder'));
+
+    if (!toolMatchesStep) {
       if (this.currentTool === 'inspect' && !effectiveTargets.includes(partId)) {
         this.toolRig.triggerAction('pry', hitPoint);
         repairAudio.playPartInspect(partSpec, this.deviceId);
@@ -1949,6 +2244,10 @@ export class RepairSceneEngine {
         hitPoint,
         ui.engine.wrongStepTool(step.title, ui.engine.toolNames[step.requiredTool]),
       );
+      return;
+    }
+
+    if (!this.checkToolReady(this.currentTool)) {
       return;
     }
 
@@ -2264,7 +2563,7 @@ export class RepairSceneEngine {
   }
 
   private isDeviceCoverRemoved(): boolean {
-    const parts = DEVICE_CASES[this.deviceId].parts;
+    const parts = this.getActiveDeviceCase().parts;
     for (const [id, spec] of Object.entries(parts)) {
       if (spec.isCover) {
         const node = this.assembly?.parts.get(id);
@@ -2277,7 +2576,7 @@ export class RepairSceneEngine {
   }
 
   private markSubTargetOrAdvance(partId: string, msg: string): void {
-    const step = DEVICE_CASES[this.deviceId].steps[this.currentStepIndex];
+    const step = this.getActiveDeviceCase().steps[this.currentStepIndex];
     if (!step) return;
     const targets = this.getEffectiveStepTargets(step);
     this.completedSubTargets.add(partId);
@@ -2293,7 +2592,7 @@ export class RepairSceneEngine {
   private advanceStep(msg: string): void {
     const lang = this.settings.language;
     const ui = getUiText(lang);
-    const localizedCase = getLocalizedDeviceCase(this.deviceId, lang);
+    const localizedCase = this.getActiveDeviceCase(lang);
     const toolInfo = getLocalizedToolInfo(lang);
     const completedStepIdx = this.currentStepIndex;
     const completedStep = localizedCase.steps[completedStepIdx];
@@ -2304,6 +2603,7 @@ export class RepairSceneEngine {
     this.completedSubTargets.clear();
     this.scrubProgressByPart.clear();
     this.interactiveScrub = null;
+    this.freeHotAirHold = null;
     this.solderSession = null;
     this.controls.enabled = true;
     this.toolRig.endScriptedMode();
@@ -2314,6 +2614,15 @@ export class RepairSceneEngine {
     this.hintPulsePartId = null;
     this.hintPulseUntilTs = 0;
     this.currentStepIndex++;
+    if (
+      completedStep &&
+      completedStep.actionKind !== 'measure_multimeter' &&
+      completedStep.actionKind !== 'desolder_replace' &&
+      completedStep.actionKind !== 'reflow_solder' &&
+      completedStep.actionKind !== 'power_test'
+    ) {
+      this.emitToolWear(completedStep.requiredTool, 1);
+    }
     this.syncToolRigSubMode();
     this.emitCabinetPrompt();
     this.refreshThermalSnapshot();
@@ -2371,15 +2680,22 @@ export class RepairSceneEngine {
 
   private computePowerState(): DevicePowerState {
     const ps = getUiText(this.settings.language).engine.powerState;
+    const phoneSpec = getPhoneModelSpec(this.phoneModelId, this.deviceId);
+    const phoneSourceLabel = phoneSpec
+      ? `${phoneSpec.name} · ${phoneSpec.batteryCode} (${phoneSpec.batteryMah}mAh)`
+      : null;
 
     if (this.deviceId === 'smartphone_android') {
+      const fault = this.phoneFault ?? 'swollen_battery';
       const replaced = this.repairedParts.has('sm_battery');
+      const mbFixed = this.repairedParts.has('sm_mainboard');
+      const androidLabel = phoneSourceLabel ?? ps.androidSource;
       if (this.poweredOn) {
         return {
           deviceId: 'smartphone_android',
           chargePercent: 91,
           voltageDisplay: '3.94 V',
-          sourceLabel: ps.androidSource,
+          sourceLabel: androidLabel,
           powerRole: 'battery',
           isConnected: true,
           isCritical: false,
@@ -2388,12 +2704,12 @@ export class RepairSceneEngine {
           warningMessage: null,
         };
       }
-      if (replaced && this.batteryDisconnected) {
+      if (this.batteryDisconnected) {
         return {
           deviceId: 'smartphone_android',
-          chargePercent: 86,
-          voltageDisplay: '3.92 V',
-          sourceLabel: ps.androidSource,
+          chargePercent: fault === 'swollen_battery' && !replaced ? 18 : 76,
+          voltageDisplay: fault === 'swollen_battery' && !replaced ? '2.08 V' : '3.88 V',
+          sourceLabel: androidLabel,
           powerRole: 'battery',
           isConnected: false,
           isCritical: false,
@@ -2402,17 +2718,31 @@ export class RepairSceneEngine {
           warningMessage: null,
         };
       }
-      if (replaced) {
+      if (fault === 'mainboard_short' && !mbFixed) {
+        return {
+          deviceId: 'smartphone_android',
+          chargePercent: 64,
+          voltageDisplay: '0.18 V (SHORT)',
+          sourceLabel: androidLabel,
+          powerRole: 'battery',
+          isConnected: true,
+          isCritical: true,
+          severity: 'critical',
+          statusLabel: 'VPH_PWR SHORT',
+          warningMessage: null,
+        };
+      }
+      if (replaced || fault !== 'swollen_battery') {
         return {
           deviceId: 'smartphone_android',
           chargePercent: 86,
           voltageDisplay: '3.92 V',
-          sourceLabel: ps.androidSource,
+          sourceLabel: androidLabel,
           powerRole: 'battery',
           isConnected: true,
           isCritical: false,
           severity: 'healthy',
-          statusLabel: ps.batReplacedStatus,
+          statusLabel: replaced ? ps.batReplacedStatus : ps.batHealthyStatus,
           warningMessage: null,
         };
       }
@@ -2421,24 +2751,27 @@ export class RepairSceneEngine {
         deviceId: 'smartphone_android',
         chargePercent: pct,
         voltageDisplay: '2.08 V',
-        sourceLabel: ps.androidSource,
+        sourceLabel: androidLabel,
         powerRole: 'battery',
         isConnected: !this.batteryDisconnected,
         isCritical: true,
         severity: 'critical',
-        statusLabel: this.batteryDisconnected ? ps.batDisconnectedStatus : ps.batDropStatus,
-        warningMessage: this.batteryDisconnected ? null : ps.batWarningPhone,
+        statusLabel: ps.batDropStatus,
+        warningMessage: ps.batWarningPhone,
       };
     }
 
     if (this.deviceId === 'smartphone_4g') {
+      const fault = this.phoneFault ?? 'charging_port';
       const replaced = this.repairedParts.has('s4g_battery');
+      const mbFixed = this.repairedParts.has('s4g_mainboard');
+      const label4g = phoneSourceLabel ?? ps.phone4gSource;
       if (this.poweredOn) {
         return {
           deviceId: 'smartphone_4g',
           chargePercent: 88,
           voltageDisplay: '3.90 V',
-          sourceLabel: ps.phone4gSource,
+          sourceLabel: label4g,
           powerRole: 'battery',
           isConnected: true,
           isCritical: false,
@@ -2447,12 +2780,12 @@ export class RepairSceneEngine {
           warningMessage: null,
         };
       }
-      if (replaced && this.batteryDisconnected) {
+      if (this.batteryDisconnected) {
         return {
           deviceId: 'smartphone_4g',
-          chargePercent: 84,
-          voltageDisplay: '3.90 V',
-          sourceLabel: ps.phone4gSource,
+          chargePercent: fault === 'swollen_battery' && !replaced ? 19 : 74,
+          voltageDisplay: fault === 'swollen_battery' && !replaced ? '2.18 V' : '3.86 V',
+          sourceLabel: label4g,
           powerRole: 'battery',
           isConnected: false,
           isCritical: false,
@@ -2461,17 +2794,31 @@ export class RepairSceneEngine {
           warningMessage: null,
         };
       }
-      if (replaced) {
+      if (fault === 'mainboard_short' && !mbFixed) {
+        return {
+          deviceId: 'smartphone_4g',
+          chargePercent: 58,
+          voltageDisplay: '0.16 V (SHORT)',
+          sourceLabel: label4g,
+          powerRole: 'battery',
+          isConnected: true,
+          isCritical: true,
+          severity: 'critical',
+          statusLabel: 'VSYS SHORT',
+          warningMessage: null,
+        };
+      }
+      if (replaced || fault !== 'swollen_battery') {
         return {
           deviceId: 'smartphone_4g',
           chargePercent: 84,
           voltageDisplay: '3.90 V',
-          sourceLabel: ps.phone4gSource,
+          sourceLabel: label4g,
           powerRole: 'battery',
           isConnected: true,
           isCritical: false,
           severity: 'healthy',
-          statusLabel: ps.batReplacedStatus,
+          statusLabel: replaced ? ps.batReplacedStatus : ps.batHealthyStatus,
           warningMessage: null,
         };
       }
@@ -2480,24 +2827,27 @@ export class RepairSceneEngine {
         deviceId: 'smartphone_4g',
         chargePercent: pct,
         voltageDisplay: '2.18 V',
-        sourceLabel: ps.phone4gSource,
+        sourceLabel: label4g,
         powerRole: 'battery',
         isConnected: !this.batteryDisconnected,
         isCritical: true,
         severity: 'critical',
-        statusLabel: this.batteryDisconnected ? ps.batDisconnectedStatus : ps.batDropStatus,
-        warningMessage: this.batteryDisconnected ? null : ps.batWarningPhone,
+        statusLabel: ps.batDropStatus,
+        warningMessage: ps.batWarningPhone,
       };
     }
 
     if (this.deviceId === 'smartphone_ios') {
+      const fault = this.phoneFault ?? 'mainboard_short';
       const replaced = this.repairedParts.has('ios_battery');
+      const mbFixed = this.repairedParts.has('ios_mainboard');
+      const iosLabel = phoneSourceLabel ?? ps.iosSource;
       if (this.poweredOn) {
         return {
           deviceId: 'smartphone_ios',
           chargePercent: 96,
           voltageDisplay: '3.96 V',
-          sourceLabel: ps.iosSource,
+          sourceLabel: iosLabel,
           powerRole: 'battery',
           isConnected: true,
           isCritical: false,
@@ -2506,12 +2856,12 @@ export class RepairSceneEngine {
           warningMessage: null,
         };
       }
-      if (replaced && this.batteryDisconnected) {
+      if (this.batteryDisconnected) {
         return {
           deviceId: 'smartphone_ios',
-          chargePercent: 89,
-          voltageDisplay: '3.96 V',
-          sourceLabel: ps.iosSource,
+          chargePercent: fault === 'swollen_battery' && !replaced ? 16 : 79,
+          voltageDisplay: fault === 'swollen_battery' && !replaced ? '2.14 V' : '3.90 V',
+          sourceLabel: iosLabel,
           powerRole: 'battery',
           isConnected: false,
           isCritical: false,
@@ -2520,17 +2870,31 @@ export class RepairSceneEngine {
           warningMessage: null,
         };
       }
-      if (replaced) {
+      if (fault === 'mainboard_short' && !mbFixed) {
+        return {
+          deviceId: 'smartphone_ios',
+          chargePercent: 61,
+          voltageDisplay: '0.14 V (SHORT)',
+          sourceLabel: iosLabel,
+          powerRole: 'battery',
+          isConnected: true,
+          isCritical: true,
+          severity: 'critical',
+          statusLabel: 'PP_VDD_MAIN SHORT',
+          warningMessage: null,
+        };
+      }
+      if (replaced || fault !== 'swollen_battery') {
         return {
           deviceId: 'smartphone_ios',
           chargePercent: 89,
           voltageDisplay: '3.96 V',
-          sourceLabel: ps.iosSource,
+          sourceLabel: iosLabel,
           powerRole: 'battery',
           isConnected: true,
           isCritical: false,
           severity: 'healthy',
-          statusLabel: ps.batReplacedStatus,
+          statusLabel: replaced ? ps.batReplacedStatus : ps.batHealthyStatus,
           warningMessage: null,
         };
       }
@@ -2539,13 +2903,13 @@ export class RepairSceneEngine {
         deviceId: 'smartphone_ios',
         chargePercent: pct,
         voltageDisplay: '2.14 V',
-        sourceLabel: ps.iosSource,
+        sourceLabel: iosLabel,
         powerRole: 'battery',
         isConnected: !this.batteryDisconnected,
         isCritical: true,
         severity: 'critical',
-        statusLabel: this.batteryDisconnected ? ps.batDisconnectedStatus : ps.batDropStatus,
-        warningMessage: this.batteryDisconnected ? null : ps.batWarningPhone,
+        statusLabel: ps.batDropStatus,
+        warningMessage: ps.batWarningPhone,
       };
     }
 
@@ -2786,6 +3150,7 @@ export class RepairSceneEngine {
   private refreshThermalSnapshot(): void {
     this.currentThermalSnapshot = computeThermalSnapshot({
       deviceId: this.deviceId,
+      phoneFault: this.phoneFault,
       difficulty: this.difficulty,
       cleanedParts: this.cleanedParts,
       repairedParts: this.repairedParts,
@@ -2848,7 +3213,7 @@ export class RepairSceneEngine {
 
     const lang = this.settings.language;
     const ui = getUiText(lang);
-    const deviceCase = getLocalizedDeviceCase(this.deviceId, lang);
+    const deviceCase = this.getActiveDeviceCase(lang);
     const partSpec = partId ? deviceCase.parts[partId] : undefined;
     const reading = partId ? snap.partReadings.get(partId) : undefined;
 
@@ -2880,7 +3245,11 @@ export class RepairSceneEngine {
     }
     if (
       partId === 'sm_usbc_board' ||
+      partId === 's4g_usb_board' ||
       partId === 'ios_charge_flex' ||
+      partId === 'sm_power_btn' ||
+      partId === 's4g_power_btn' ||
+      partId === 'ios_power_btn' ||
       partId === 'amp_pot'
     ) {
       return !this.cleanedParts.has(partId) && !this.repairedParts.has(partId);
@@ -2890,7 +3259,7 @@ export class RepairSceneEngine {
 
   private updateHighlights(elapsed: number): void {
     if (!this.assembly || this.thermalActive) return;
-    const step = DEVICE_CASES[this.deviceId].steps[this.currentStepIndex];
+    const step = this.getActiveDeviceCase().steps[this.currentStepIndex];
     const showTargetGlow = DIFFICULTY_PROFILES[this.difficulty].showTargetHighlights;
     const effectiveTargets = step && showTargetGlow ? this.getEffectiveStepTargets(step) : [];
     const pulse = 0.14 + Math.sin(elapsed * 4.2) * 0.08;
@@ -3016,8 +3385,8 @@ export class RepairSceneEngine {
     partNode?.onVisualRepair?.('clean');
     this.callbacks.onScrubState?.(null);
 
-    const step = getLocalizedDeviceCase(this.deviceId, lang).steps[this.currentStepIndex];
-    const partSpec = getLocalizedDeviceCase(this.deviceId, lang).parts[scrub.partId];
+    const step = this.getActiveDeviceCase(lang).steps[this.currentStepIndex];
+    const partSpec = this.getActiveDeviceCase(lang).parts[scrub.partId];
     repairAudio.playBrushClean(partSpec?.category);
     if (step?.actionKind === 'clean_thermal') {
       this.markSubTargetOrAdvance(scrub.partId, ui.engine.cleanedPart(scrub.partName));
@@ -3026,7 +3395,7 @@ export class RepairSceneEngine {
 
   private syncSolderSessionForStep(): void {
     const lang = this.settings.language;
-    const deviceCase = getLocalizedDeviceCase(this.deviceId, lang);
+    const deviceCase = this.getActiveDeviceCase(lang);
     const step = deviceCase.steps[this.currentStepIndex];
 
     if (
@@ -3154,20 +3523,55 @@ export class RepairSceneEngine {
       }
     }
 
-    // 2. Active heating & wetting while soldering iron touches the component leg
+    // 2. Active heating & wetting while soldering iron OR Hot Air Blower heats the component leg
+    const isHotAir = this.currentTool === 'hot_air';
     if (s.isTouching && s.activePinIndex >= 0 && s.activePinIndex < n) {
       const idx = s.activePinIndex;
       if (!s.pinDone[idx]) {
-        s.pinTempsC[idx] = Math.min(435, s.pinTempsC[idx] + 195 * delta);
-        const temp = s.pinTempsC[idx];
-        const heat01 = THREE.MathUtils.clamp((temp - 120) / 260, 0, 1);
-        this.toolRig.setInteractiveSolderHold(s.pins[idx], heat01, true);
+        if (isHotAir) {
+          const maxReachable = Math.max(85, this.hotAirSettings.tempC);
+          const airNorm = this.hotAirSettings.airflow / 100;
+          const heatRate = (this.hotAirSettings.tempC / 350) * (0.45 + 0.9 * airNorm) * 205;
+          if (s.pinTempsC[idx] < maxReachable) {
+            s.pinTempsC[idx] = Math.min(maxReachable, s.pinTempsC[idx] + heatRate * delta);
+          } else {
+            s.pinTempsC[idx] = Math.max(maxReachable, s.pinTempsC[idx] - 55 * delta);
+          }
+          const temp = s.pinTempsC[idx];
+          const heat01 = THREE.MathUtils.clamp((temp - 100) / 300, 0, 1);
+          this.toolRig.setInteractiveHotAirHold(s.pins[idx], heat01, airNorm, true);
 
-        if (temp >= 183 && elapsed - s.lastSmokeTs > 0.16) {
-          s.lastSmokeTs = elapsed;
-          this.particles.emit(s.pins[idx], 'smoke', 4);
+          if (elapsed - s.lastSmokeTs > 0.14) {
+            s.lastSmokeTs = elapsed;
+            this.particles.emit(s.pins[idx], 'hotair', 3, 0.5 + airNorm * 0.9);
+            if (temp >= 183) {
+              this.particles.emit(s.pins[idx], 'smoke', 2);
+            }
+          }
+
+          if (this.hotAirSettings.airflow > 85 && !this.hotAirHighAirflowWarned) {
+            this.hotAirHighAirflowWarned = true;
+            const airWarn =
+              lang === 'en'
+                ? 'Airflow >85%! Lower airflow slightly so tiny SMD components stay aligned.'
+                : lang === 'id'
+                  ? 'Angin terlalu kencang (>85%)! Turunkan sedikit agar komponen SMD tidak bergeser.'
+                  : 'Angin terlalu kuat (>85%)! Turunkan sedikit supaya komponen SMD tidak terbang.';
+            this.callbacks.onFeedbackToast('warning', airWarn);
+          }
+        } else {
+          s.pinTempsC[idx] = Math.min(435, s.pinTempsC[idx] + 195 * delta);
+          const temp = s.pinTempsC[idx];
+          const heat01 = THREE.MathUtils.clamp((temp - 120) / 260, 0, 1);
+          this.toolRig.setInteractiveSolderHold(s.pins[idx], heat01, true);
+
+          if (temp >= 183 && elapsed - s.lastSmokeTs > 0.16) {
+            s.lastSmokeTs = elapsed;
+            this.particles.emit(s.pins[idx], 'smoke', 4);
+          }
         }
 
+        const temp = s.pinTempsC[idx];
         if (temp >= 285 && temp <= 385) {
           s.pinProgress[idx] = Math.min(1, s.pinProgress[idx] + delta / 0.92);
           this.toolRig.placeSolderBead(
@@ -3182,10 +3586,10 @@ export class RepairSceneEngine {
           s.overheatWarned = true;
           const warnMsg =
             lang === 'en'
-              ? 'Too hot (>385°C)! Lift soldering iron briefly to cool pin!'
+              ? 'Too hot (>385°C)! Lift tool or lower heat briefly to avoid damage!'
               : lang === 'id'
-                ? 'Terlalu panas (>385°C)! Angkat solder sebentar agar komponen tidak rusak!'
-                : 'Terlalu panas (>385°C)! Angkat pateri sekejap supaya komponen tidak rosak!';
+                ? 'Terlalu panas (>385°C)! Angkat alat sebentar agar komponen tidak rusak!'
+                : 'Terlalu panas (>385°C)! Angkat alat sekejap supaya komponen tidak rosak!';
           this.callbacks.onFeedbackToast('warning', warnMsg);
         }
 
@@ -3193,7 +3597,13 @@ export class RepairSceneEngine {
           s.isTouching = false;
           this.controls.enabled = true;
           s.pinTempsC[idx] = 355;
-          this.toolRig.setInteractiveSolderHold(s.pins[idx], 0.5, false);
+          if (isHotAir) {
+            this.toolRig.setInteractiveHotAirHold(s.pins[idx], 0.4, 0.4, false);
+            repairAudio.setHotAirParams(this.hotAirSettings.airflow, this.hotAirSettings.tempC, false);
+          } else {
+            this.toolRig.setInteractiveSolderHold(s.pins[idx], 0.5, false);
+          }
+          this.emitToolWear(isHotAir ? 'hot_air' : 'solder', 3.0);
           const dmgMsg =
             lang === 'en'
               ? `Thermal damage on ${s.partName} (>425°C)!`
@@ -3207,6 +3617,7 @@ export class RepairSceneEngine {
 
         if (s.pinProgress[idx] >= 1) {
           s.pinDone[idx] = true;
+          this.emitToolWear(isHotAir ? 'hot_air' : 'solder', 0.55);
           repairAudio.playSolderPinTick(idx);
           this.toolRig.placeSolderBead(idx, s.pins[idx], 0.2, 1.0);
           this.particles.emit(s.pins[idx], 'smoke', 6);
@@ -3218,6 +3629,7 @@ export class RepairSceneEngine {
             s.isTouching = false;
             this.controls.enabled = true;
             this.toolRig.endScriptedMode();
+            repairAudio.setHotAirParams(this.hotAirSettings.airflow, this.hotAirSettings.tempC, false);
             this.emitSolderThermalState(true);
           } else if (s.phase === 'desolder') {
             // Transition to mounting new part & soldering new legs!
@@ -3302,7 +3714,7 @@ export class RepairSceneEngine {
   private handleCabinetDrawerClick(drawerId: CabinetDrawerId): void {
     const lang = this.settings.language;
     const ui = getUiText(lang);
-    const deviceCase = getLocalizedDeviceCase(this.deviceId, lang);
+    const deviceCase = this.getActiveDeviceCase(lang);
     const step = deviceCase.steps[this.currentStepIndex];
     const drawerTitle = getDrawerTitle(drawerId, lang);
 
@@ -3381,7 +3793,7 @@ export class RepairSceneEngine {
   }
 
   private emitCabinetPrompt(): void {
-    const step = DEVICE_CASES[this.deviceId]?.steps[this.currentStepIndex];
+    const step = this.getActiveDeviceCase()?.steps[this.currentStepIndex];
     if (!step) {
       this.cabinet.setTargetRequirement(null, false);
       this.callbacks.onCabinetPromptChange?.(null);
@@ -3494,7 +3906,7 @@ export class RepairSceneEngine {
 
         if (redTouch && sub > 0.45 && !seq.stageFlags.meterReadEmitted) {
           seq.stageFlags.meterReadEmitted = true;
-          const deviceCase = getLocalizedDeviceCase(this.deviceId, lang);
+          const deviceCase = this.getActiveDeviceCase(lang);
           const partSpec = deviceCase.parts[seq.partId];
           if (partSpec) {
             const isFaulty = this.checkIsPartCurrentlyFaulty(seq.partId);
@@ -3653,7 +4065,7 @@ export class RepairSceneEngine {
       this.toolRig.setScriptedTool(_seqPosA, { brushSweep: sweep });
       if (seq.elapsed - (seq.stageFlags.lastBrushTs ?? -1) > 0.36) {
         seq.stageFlags.lastBrushTs = seq.elapsed;
-        const partSpec = getLocalizedDeviceCase(this.deviceId, lang).parts[seq.partId];
+        const partSpec = this.getActiveDeviceCase(lang).parts[seq.partId];
         repairAudio.playBrushClean(partSpec?.category);
       }
       if (p > 0.65 && partNode && !seq.stageFlags.pasteApplied) {
@@ -3727,6 +4139,19 @@ export class RepairSceneEngine {
     }
   }
 
+  private renderScene(): void {
+    if (
+      this.composer &&
+      !this.isSoftwareGl &&
+      this.settings.graphicsQuality === 'ultra' &&
+      !this.thermalActive
+    ) {
+      this.composer.render();
+      return;
+    }
+    this.renderer.render(this.scene, this.camera);
+  }
+
   private startLoop(): void {
     const now = performance.now();
     this.lastLoopTs = now;
@@ -3775,7 +4200,7 @@ export class RepairSceneEngine {
 
       this.controls.update();
       this.updateAnimations(delta, ts / 1000);
-      this.renderer.render(this.scene, this.camera);
+      this.renderScene();
 
       // Update live FPS counter every 400ms
       this.fpsFrameCount++;
@@ -3834,6 +4259,10 @@ export class RepairSceneEngine {
     this.cabinet.dispose();
     this.toolRack.dispose();
     this.toolRig.dispose();
+    this.bloomPass?.dispose();
+    this.composer?.dispose();
+    this.softboxMain?.dispose();
+    this.softboxFill?.dispose();
     this.envRenderTarget?.dispose();
     this.controls.dispose();
 

@@ -57,8 +57,15 @@ const RACK_SLOTS: RackSlotDef[] = [
     toolId: 'solder',
     code: '5',
     accentHex: 0xef4444,
-    labels: { ms: 'SOLDER 350°C', id: 'SOLDER 350°C', en: 'SOLDER 350°C' },
-    localPos: [0.0, 0.08, 0.54],
+    labels: { ms: 'SOLDER 350°', id: 'SOLDER 350°', en: 'SOLDER 350°' },
+    localPos: [-0.32, 0.08, 0.54],
+  },
+  {
+    toolId: 'hot_air',
+    code: '8',
+    accentHex: 0xfb923c,
+    labels: { ms: 'HOT AIR', id: 'HOT AIR', en: 'HOT AIR' },
+    localPos: [0.32, 0.08, 0.54],
   },
 ];
 
@@ -158,6 +165,36 @@ function makeSolderDisplayTexture(maxAniso: number): THREE.CanvasTexture {
   ctx.fillStyle = '#94a3b8';
   ctx.font = '600 18px "Plus Jakarta Sans", sans-serif';
   ctx.fillText('HAKKO 936 STATION', 128, 102);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = maxAniso;
+  return tex;
+}
+
+function makeHotAirDisplayTexture(maxAniso: number): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#090d14';
+  ctx.fillRect(0, 0, 256, 128);
+  ctx.strokeStyle = '#334155';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(4, 4, 248, 120);
+
+  ctx.fillStyle = '#18110c';
+  ctx.fillRect(18, 16, 220, 62);
+  ctx.fillStyle = '#fb923c';
+  ctx.font = '700 34px "JetBrains Mono", monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('350°C 60%', 128, 48);
+
+  ctx.fillStyle = '#94a3b8';
+  ctx.font = '600 18px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText('858D HOT AIR', 128, 102);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -271,12 +308,12 @@ export class ServiceToolRackRig {
     headerPlate.rotation.x = -0.35;
     this.root.add(headerPlate);
 
-    // Build all 7 tool cradles & resting tool props
+    // Build all 8 tool cradles & resting tool props
     for (const def of RACK_SLOTS) {
       const [sx, sy, sz] = def.localPos;
-      const isSolder = def.toolId === 'solder';
-      const padW = isSolder ? 1.24 : 0.38;
-      const padD = isSolder ? 0.56 : 0.54;
+      const isStation = def.toolId === 'solder' || def.toolId === 'hot_air';
+      const padW = isStation ? 0.58 : 0.38;
+      const padD = isStation ? 0.56 : 0.54;
 
       const padMat = this.trackMat(
         new THREE.MeshStandardMaterial({
@@ -472,11 +509,11 @@ export class ServiceToolRackRig {
         scr.position.set(0, 0.14, 0.112);
         propGroup.add(body, bumper, grip, lens, irGlass, scr);
       } else if (def.toolId === 'solder') {
-        // Hakko Soldering Station Box + Brass Sponge Cup + Tin Wire Spool + Resting Iron
-        const station = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.38, 0.18, 0.34)), matBlue);
-        station.position.set(-0.36, 0.09, -0.03);
+        // Compact Hakko Soldering Station Box + Brass Sponge Cup + Resting Iron (fitted in 0.58 wide slot)
+        const station = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.24, 0.16, 0.28)), matBlue);
+        station.position.set(sx - 0.14, baseY + 0.08, sz - 0.04);
         const stationFace = new THREE.Mesh(
-          this.trackGeo(new THREE.PlaneGeometry(0.32, 0.14)),
+          this.trackGeo(new THREE.PlaneGeometry(0.21, 0.12)),
           this.trackMat(
             new THREE.MeshStandardMaterial({
               map: this.trackTex(makeSolderDisplayTexture(maxAniso)),
@@ -484,45 +521,66 @@ export class ServiceToolRackRig {
             }),
           ),
         );
-        stationFace.position.set(-0.36, 0.1, 0.142);
-        const tempKnob = new THREE.Mesh(this.trackGeo(new THREE.CylinderGeometry(0.035, 0.038, 0.03, 14)), matDarkSteel);
-        tempKnob.rotation.x = Math.PI / 2;
-        tempKnob.position.set(-0.24, 0.07, 0.155);
+        stationFace.position.set(sx - 0.14, baseY + 0.085, sz + 0.102);
 
-        // Resting iron cradle & brass sponge cleaning cup
-        const spongeCup = new THREE.Mesh(this.trackGeo(new THREE.CylinderGeometry(0.11, 0.1, 0.075, 18)), matDarkSteel);
-        spongeCup.position.set(0.02, 0.038, 0.06);
+        const spongeCup = new THREE.Mesh(this.trackGeo(new THREE.CylinderGeometry(0.08, 0.072, 0.065, 16)), matDarkSteel);
+        spongeCup.position.set(sx + 0.14, baseY + 0.032, sz + 0.05);
         const brassWool = new THREE.Mesh(
-          this.trackGeo(new THREE.SphereGeometry(0.088, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.65)),
+          this.trackGeo(new THREE.SphereGeometry(0.062, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.65)),
           matBrass,
         );
-        brassWool.position.set(0.02, 0.045, 0.06);
+        brassWool.position.set(sx + 0.14, baseY + 0.04, sz + 0.05);
 
-        const springStand = new THREE.Mesh(this.trackGeo(new THREE.CylinderGeometry(0.042, 0.055, 0.18, 14)), matChrome);
+        const springStand = new THREE.Mesh(this.trackGeo(new THREE.CylinderGeometry(0.034, 0.045, 0.16, 12)), matChrome);
         springStand.rotation.x = 0.55;
-        springStand.position.set(0.02, 0.12, -0.09);
+        springStand.position.set(sx + 0.14, baseY + 0.1, sz - 0.08);
 
-        const ironGrip = new THREE.Mesh(this.trackGeo(new THREE.CylinderGeometry(0.032, 0.03, 0.24, 14)), matBlue);
+        const ironGrip = new THREE.Mesh(this.trackGeo(new THREE.CylinderGeometry(0.028, 0.026, 0.22, 12)), matBlue);
         ironGrip.rotation.x = 0.55;
-        ironGrip.position.set(0.02, 0.2, -0.15);
-        const barrel = new THREE.Mesh(this.trackGeo(new THREE.CylinderGeometry(0.016, 0.016, 0.16, 12)), matChrome);
+        ironGrip.position.set(0.14, 0.18, -0.14);
+        const barrel = new THREE.Mesh(this.trackGeo(new THREE.CylinderGeometry(0.014, 0.014, 0.14, 10)), matChrome);
         barrel.rotation.x = 0.55;
-        barrel.position.set(0.02, 0.095, -0.07);
-        const ironTip = new THREE.Mesh(this.trackGeo(new THREE.ConeGeometry(0.012, 0.065, 10)), this.solderTipGlowMat);
+        barrel.position.set(0.14, 0.085, -0.06);
+        const ironTip = new THREE.Mesh(this.trackGeo(new THREE.ConeGeometry(0.01, 0.058, 10)), this.solderTipGlowMat);
         ironTip.rotation.x = 0.55 + Math.PI;
-        ironTip.position.set(0.02, 0.035, -0.02);
+        ironTip.position.set(0.14, 0.03, -0.01);
 
-        // 0.8mm Tin Solder Spool on right
-        const spoolFlangeTop = new THREE.Mesh(this.trackGeo(new THREE.CylinderGeometry(0.11, 0.11, 0.016, 18)), matBlue);
-        spoolFlangeTop.position.set(0.38, 0.14, -0.04);
-        const spoolFlangeBot = new THREE.Mesh(this.trackGeo(new THREE.CylinderGeometry(0.11, 0.11, 0.016, 18)), matBlue);
-        spoolFlangeBot.position.set(0.38, 0.02, -0.04);
-        const spoolTin = new THREE.Mesh(this.trackGeo(new THREE.CylinderGeometry(0.088, 0.088, 0.105, 18)), matChrome);
-        spoolTin.position.set(0.38, 0.08, -0.04);
-
-        // Keep static station/spool in root (does not float up), only let iron prop lift if desired
-        this.root.add(station, stationFace, tempKnob, spongeCup, brassWool, springStand, spoolFlangeTop, spoolFlangeBot, spoolTin);
+        this.root.add(station, stationFace, spongeCup, brassWool, springStand);
         propGroup.add(ironGrip, barrel, ironTip);
+      } else if (def.toolId === 'hot_air') {
+        // 858D Hot Air Blower Station + Digital Readout + Side Cradle Gun
+        const stationBox = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.25, 0.16, 0.28)), matDarkSteel);
+        stationBox.position.set(sx - 0.13, baseY + 0.08, sz - 0.04);
+        const stationFace = new THREE.Mesh(
+          this.trackGeo(new THREE.PlaneGeometry(0.22, 0.12)),
+          this.trackMat(
+            new THREE.MeshStandardMaterial({
+              map: this.trackTex(makeHotAirDisplayTexture(maxAniso)),
+              roughness: 0.28,
+            }),
+          ),
+        );
+        stationFace.position.set(sx - 0.13, baseY + 0.085, sz + 0.102);
+
+        const airKnob = new THREE.Mesh(this.trackGeo(new THREE.CylinderGeometry(0.024, 0.026, 0.024, 12)), matOrange);
+        airKnob.rotation.x = Math.PI / 2;
+        airKnob.position.set(sx - 0.04, baseY + 0.055, sz + 0.112);
+
+        const cradle = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.12, 0.03, 0.18)), matChrome);
+        cradle.position.set(sx + 0.14, baseY + 0.02, sz - 0.04);
+        this.root.add(stationBox, stationFace, airKnob, cradle);
+
+        // Resting hot air gun prop inside propGroup (lifts when selected!)
+        const gunHandle = new THREE.Mesh(this.trackGeo(new THREE.CylinderGeometry(0.036, 0.032, 0.24, 14)), matRubber);
+        gunHandle.rotation.x = Math.PI / 2 - 0.18;
+        gunHandle.position.set(0.14, 0.08, -0.04);
+        const gunCollar = new THREE.Mesh(this.trackGeo(new THREE.CylinderGeometry(0.04, 0.04, 0.04, 14)), matOrange);
+        gunCollar.rotation.x = Math.PI / 2 - 0.18;
+        gunCollar.position.set(0.14, 0.06, 0.08);
+        const gunNozzle = new THREE.Mesh(this.trackGeo(new THREE.CylinderGeometry(0.018, 0.028, 0.1, 12)), matChrome);
+        gunNozzle.rotation.x = Math.PI / 2 - 0.18;
+        gunNozzle.position.set(0.14, 0.045, 0.14);
+        propGroup.add(gunHandle, gunCollar, gunNozzle);
       }
 
       this.root.add(propGroup);

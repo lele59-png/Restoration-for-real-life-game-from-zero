@@ -70,6 +70,20 @@ export function SettingsModal({
     });
   };
 
+  const applyPresetUltraReal = () => {
+    onChange({
+      ...settings,
+      graphicsQuality: 'ultra',
+      fpsLimit: 60,
+      shadowsEnabled: true,
+      particlesEnabled: true,
+      renderScale: 1.5,
+    });
+  };
+
+  const ultraPresetLabel =
+    lang === 'en' ? 'Ultra Real-Life' : lang === 'ms' ? 'Ultra Realistik' : 'Ultra Realistis';
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-2.5 @[640px]:p-4"
@@ -139,12 +153,20 @@ export function SettingsModal({
                 {telemetry.fps} FPS · {telemetry.frameMs} ms/frame
               </div>
             </div>
-            <button
-              onClick={applyPresetAntiLag}
-              className="rounded-lg border border-amber-500/40 bg-amber-500/15 px-3 py-2 text-xs font-semibold text-amber-300 hover:bg-amber-500/25 transition-colors whitespace-nowrap shrink-0"
-            >
-              Anti-Lag (30 FPS)
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={applyPresetAntiLag}
+                className="rounded-lg border border-amber-500/40 bg-amber-500/15 px-3 py-2 text-xs font-semibold text-amber-300 hover:bg-amber-500/25 transition-colors whitespace-nowrap shrink-0"
+              >
+                Anti-Lag (30 FPS)
+              </button>
+              <button
+                onClick={applyPresetUltraReal}
+                className="rounded-lg border border-sky-500/45 bg-sky-500/15 px-3 py-2 text-xs font-semibold text-sky-200 hover:bg-sky-500/25 transition-colors whitespace-nowrap shrink-0"
+              >
+                {ultraPresetLabel}
+              </button>
+            </div>
           </div>
 
           {/* FPS Limit */}
@@ -180,7 +202,7 @@ export function SettingsModal({
               <Sliders className="h-4 w-4 text-sky-400" />
               <span>{sText.graphicsLabel}</span>
             </div>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-2 @[640px]:grid-cols-4 gap-2">
               {sText.graphicsOptions.map((opt) => {
                 const active = settings.graphicsQuality === opt.id;
                 const val: GraphicsQuality = opt.id;
@@ -193,12 +215,21 @@ export function SettingsModal({
                         graphicsQuality: val,
                         shadowsEnabled: val !== 'low',
                         particlesEnabled: val !== 'low',
-                        renderScale: val === 'low' ? 0.75 : val === 'medium' ? 1.0 : 1.25,
+                        renderScale:
+                          val === 'low'
+                            ? 0.75
+                            : val === 'medium'
+                              ? 1.0
+                              : val === 'high'
+                                ? 1.25
+                                : 1.5,
                       })
                     }
                     className={`rounded-lg border px-3 py-2.5 text-left transition-colors ${
                       active
-                        ? 'border-sky-500 bg-sky-500/15 text-sky-100'
+                        ? val === 'ultra'
+                          ? 'border-amber-400 bg-amber-500/15 text-amber-100'
+                          : 'border-sky-500 bg-sky-500/15 text-sky-100'
                         : 'border-slate-800 bg-[#0d131d] text-slate-300 hover:border-slate-700'
                     }`}
                   >

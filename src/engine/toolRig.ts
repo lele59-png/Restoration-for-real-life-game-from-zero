@@ -81,6 +81,14 @@ export class WorkbenchToolRig {
   private syringePasteCore!: THREE.Mesh;
   private thermalSubMode: 'clean' | 'paste' = 'clean';
 
+  // Hot Air Blower sub-parts
+  private hotAirCoilMat!: THREE.MeshStandardMaterial;
+  private hotAirConeMesh!: THREE.Mesh;
+  private hotAirConeMat!: THREE.MeshBasicMaterial;
+  private hotAirTempC = 350;
+  private hotAirAirflow = 60;
+  private hotAirBlowing = false;
+
   private reticleGroup: THREE.Group;
   private reticleMat: THREE.MeshBasicMaterial;
   private actionLight: THREE.PointLight;
@@ -631,12 +639,71 @@ export class WorkbenchToolRig {
     camGroup.rotation.x = 0.55;
     camGroup.add(camHead, camBumper, irBarrel, germaniumLens, laserDiode, camScreen, camGrip, camTrigger);
 
+    // 8. HOT AIR BLOWER (858D REWORK GUN)
+    const hotAirGroup = new THREE.Group();
+    const hotHandle = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.068, 0.058, 0.56, 16)), matDarkGrip);
+    hotHandle.position.set(0, 0.58, 0.06);
+    const hotRearHoseBoot = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.036, 0.048, 0.14, 14)), matDarkGrip);
+    hotRearHoseBoot.position.set(0, 0.9, 0.11);
+    hotRearHoseBoot.rotation.x = 0.25;
+    const hotCollar = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.076, 0.076, 0.08, 16)), matOrangeAccent);
+    hotCollar.position.set(0, 0.34, 0.02);
+    const hotBarrel = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.056, 0.064, 0.22, 16)), matChrome);
+    hotBarrel.position.set(0, 0.22, 0.0);
+    const hotNozzle = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.032, 0.052, 0.16, 16)), matDarkSteel);
+    hotNozzle.position.set(0, 0.08, -0.01);
+    const hotTipRing = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.034, 0.034, 0.025, 16)), matChrome);
+    hotTipRing.position.set(0, 0.01, -0.01);
+
+    this.hotAirCoilMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0xff7b22,
+        emissive: 0xff4500,
+        emissiveIntensity: 0.75,
+        metalness: 0.4,
+        roughness: 0.3,
+      }),
+    );
+    const hotCoil = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.02, 0.006, 8, 16)), this.hotAirCoilMat);
+    hotCoil.rotation.x = Math.PI / 2;
+    hotCoil.position.set(0, 0.015, -0.01);
+
+    this.hotAirConeMat = trackMat(
+      new THREE.MeshBasicMaterial({
+        color: 0xfb923c,
+        transparent: true,
+        opacity: 0.22,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+    );
+    this.hotAirConeMesh = new THREE.Mesh(
+      trackGeo(new THREE.ConeGeometry(0.095, 0.22, 16, 1, true)),
+      this.hotAirConeMat,
+    );
+    this.hotAirConeMesh.position.set(0, -0.1, -0.01);
+    this.hotAirConeMesh.visible = false;
+
+    hotAirGroup.rotation.z = -0.22;
+    hotAirGroup.rotation.x = 0.18;
+    hotAirGroup.add(
+      hotHandle,
+      hotRearHoseBoot,
+      hotCollar,
+      hotBarrel,
+      hotNozzle,
+      hotTipRing,
+      hotCoil,
+      this.hotAirConeMesh,
+    );
+
     this.toolGroups = {
       inspect: inspectGroup,
       screwdriver: screwGroup,
       safety: safetyGroup,
       multimeter: mmGroup,
       solder: solderGroup,
+      hot_air: hotAirGroup,
       thermal: thermalGroup,
       thermal_cam: camGroup,
     };
@@ -712,10 +779,18 @@ export class WorkbenchToolRig {
       safety: 0x10b981,
       multimeter: 0xfacc15,
       solder: 0xef4444,
+      hot_air: 0xfb923c,
       thermal: 0x22d3ee,
       thermal_cam: 0xf97316,
     };
     this.reticleMat.color.setHex(colors[tool]);
+  }
+
+  public setHotAirSettings(tempC: number, airflow: number): void {
+    this.hotAirTempC = Math.max(100, Math.min(480, tempC));
+    this.hotAirAirflow = Math.max(10, Math.min(100, airflow));
+    const heatNorm = (this.hotAirTempC - 100) / 380;
+    this.hotAirCoilMat.emissiveIntensity = 0.25 + heatNorm * 1.65;
   }
 
   public setHoverPoint(point: THREE.Vector3 | null): void {
@@ -937,6 +1012,7 @@ export class WorkbenchToolRig {
       return;
     }
     this.setTool('solder');
+    this.hotAirBlowing = false;
     this.scriptedMode = true;
     this.dualProbeScriptActive = false;
     const liftY = isTouching ? 0.032 : 0.24;
@@ -946,6 +1022,37 @@ export class WorkbenchToolRig {
     if (isTouching && heat01 > 0.1) {
       this.actionLight.color.setHex(heat01 > 0.85 ? 0xff2a00 : 0xff6b1a);
       this.flashIntensity = 0.7 + heat01 * 1.9;
+    } else {
+      this.flashIntensity = 0;
+    }
+  }
+
+  public setInteractiveHotAirHold(
+    worldPos: THREE.Vector3 | null,
+    heat01: number,
+    airflow01: number,
+    isBlowing: boolean,
+  ): void {
+    if (!worldPos) {
+      this.hotAirBlowing = false;
+      this.hotAirConeMesh.visible = false;
+      if (this.scriptedMode) this.endScriptedMode();
+      return;
+    }
+    this.setTool('hot_air');
+    this.hotAirBlowing = isBlowing;
+    this.scriptedMode = true;
+    this.dualProbeScriptActive = false;
+    const liftY = isBlowing ? 0.14 : 0.28;
+    this.scriptedWorldPos.set(worldPos.x, worldPos.y + liftY, worldPos.z);
+    this.scriptedMoltenHeat = heat01;
+    this.hotAirConeMesh.visible = isBlowing;
+    const coneScale = 0.65 + airflow01 * 0.75;
+    this.hotAirConeMesh.scale.set(coneScale, 0.7 + airflow01 * 0.65, coneScale);
+    this.hotAirConeMat.opacity = isBlowing ? 0.16 + heat01 * 0.24 : 0;
+    if (isBlowing) {
+      this.actionLight.color.setHex(heat01 > 0.85 ? 0xff2a00 : 0xfb923c);
+      this.flashIntensity = 0.65 + heat01 * 1.6;
     } else {
       this.flashIntensity = 0;
     }
@@ -1113,6 +1220,23 @@ export class WorkbenchToolRig {
           } else {
             this.toolGroups.thermal.position.set(this.scriptedBrushSweep * 0.12, 0, 0);
           }
+        } else if (this.activeTool === 'hot_air') {
+          const heatNorm = (this.hotAirTempC - 100) / 380;
+          this.hotAirCoilMat.emissiveIntensity = 0.55 + heatNorm * 1.65;
+          this.hotAirConeMesh.visible = this.hotAirBlowing;
+          if (this.hotAirBlowing) {
+            const pulse = 1 + Math.sin(elapsed * 26) * 0.08;
+            const airScale = (0.65 + (this.hotAirAirflow / 100) * 0.75) * pulse;
+            this.hotAirConeMesh.scale.set(airScale, 0.75 + (this.hotAirAirflow / 100) * 0.65, airScale);
+            // Gentle circular SMD rework swirl
+            this.toolGroups.hot_air.position.set(
+              Math.cos(elapsed * 7) * 0.018,
+              0,
+              Math.sin(elapsed * 7) * 0.018,
+            );
+          } else {
+            this.toolGroups.hot_air.position.set(0, 0, 0);
+          }
         }
       }
 
@@ -1123,6 +1247,7 @@ export class WorkbenchToolRig {
     }
 
     if (!showTool) {
+      this.hotAirConeMesh.visible = false;
       this.updateCableSegments(this.blackLeadSegs, this.blackProbePivot, this.blackJackAnchor, false);
       this.updateCableSegments(this.redLeadSegs, this.redProbePivot, this.redJackAnchor, false);
       return;
@@ -1142,12 +1267,21 @@ export class WorkbenchToolRig {
       this.reticleGroup.scale.set(s, 1, s);
     }
 
-    // Soldering iron tip thermal glow
+    // Soldering iron & Hot Air thermal glow
     if (this.activeTool === 'solder') {
       this.solderTipMat.emissiveIntensity =
         this.actionKind === 'solder' && this.actionTimer > 0
           ? 1.45
           : 0.4 + Math.sin(elapsed * 5) * 0.1;
+    } else if (this.activeTool === 'hot_air') {
+      const heatNorm = (this.hotAirTempC - 100) / 380;
+      this.hotAirCoilMat.emissiveIntensity = 0.45 + heatNorm * 1.45 + Math.sin(elapsed * 8) * 0.1;
+      this.hotAirConeMesh.visible = this.isOverDevice;
+      const airScale = 0.55 + (this.hotAirAirflow / 100) * 0.65;
+      this.hotAirConeMesh.scale.set(airScale, 0.65 + (this.hotAirAirflow / 100) * 0.55, airScale);
+      this.hotAirConeMat.opacity = 0.14 + heatNorm * 0.14;
+    } else {
+      this.hotAirConeMesh.visible = false;
     }
 
     // Action light decay

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
-import { DeviceId } from '../types/repair';
+import { DeviceId, PhoneFaultType, PhoneModelId } from '../types/repair';
 import { DEVICE_CASES } from '../data/devices';
+import { getDefaultPhoneModelForDevice, PHONE_MODELS } from '../data/phoneModels';
 import {
   createAmpFaceplateTexture,
   createBatteryTexture,
@@ -10,6 +11,7 @@ import {
   createMonitorDiffuserTexture,
   createPcbRoughnessMap,
   createPcbTexture,
+  createPhoneBackCoverTexture,
   createPhoneScreenTexture,
   createPsuSpecLabelTexture,
   createThermalPasteTexture,
@@ -79,7 +81,11 @@ export function buildDeviceModel(
   deviceId: DeviceId,
   maxAnisotropy: number,
   isSoftwareGl: boolean,
+  phoneModelId?: PhoneModelId,
+  phoneFault?: PhoneFaultType,
 ): BuiltDeviceAssembly {
+  const resolvedPhoneId = phoneModelId ?? getDefaultPhoneModelForDevice(deviceId);
+  const phoneSpec = resolvedPhoneId ? PHONE_MODELS[resolvedPhoneId] : null;
   const root = new THREE.Group();
   const parts = new Map<string, InteractivePartNode>();
   const interactiveMeshes: THREE.Object3D[] = [];
@@ -207,8 +213,9 @@ export function buildDeviceModel(
       map: brushedTitaniumTex,
       roughnessMap: brushedRoughMap,
       metalness: 0.9,
-      roughness: 0.32,
-      clearcoat: 0.15,
+      roughness: 0.3,
+      clearcoat: 0.2,
+      anisotropy: isSoftwareGl ? 0 : 0.45,
     }),
   );
   const makePcbMat = (map: THREE.CanvasTexture) =>
@@ -263,29 +270,75 @@ export function buildDeviceModel(
   };
 
   if (deviceId === 'smartphone_android') {
-    // 1. CNC Anodized Aluminum Unibody Frame + Antenna Bands + Vapor Chamber + Rear Camera Visor
+    const modelId: PhoneModelId =
+      resolvedPhoneId === 'galaxy_a54' || resolvedPhoneId === 'oppo_a57'
+        ? resolvedPhoneId
+        : 'redmi_note_11';
+    const frameColorHex = phoneSpec?.frameHex ?? 0x3b5c85;
+
+    // 1. Model-Specific Unibody Chassis Frame + Interior Heat Spreader + Camera Array
     const frameGroup = new THREE.Group();
+    const frameMat = trackMat(
+      new THREE.MeshPhysicalMaterial({
+        color: frameColorHex,
+        map: brushedSilverTex,
+        roughnessMap: brushedRoughMap,
+        metalness: 0.82,
+        roughness: 0.34,
+        clearcoat: 0.28,
+        anisotropy: isSoftwareGl ? 0 : 0.35,
+      }),
+    );
     const frameBase = new THREE.Mesh(
       trackGeo(createRoundedSlabGeo(1.76, 0.115, 3.3, 0.19, 0.016, curveSeg)),
-      trackMat(matAluminum.clone()),
+      frameMat,
     );
     frameBase.position.y = 0.058;
     frameGroup.add(frameBase);
 
-    // Front AMOLED Display peeking underneath chassis rim (visible from angle)
-    const amoledFrontTex = trackTex(createPhoneScreenTexture('android', maxAnisotropy));
+    // Front Display peeking underneath chassis rim (registered as sm_lcd interactive module)
+    const isLcdFault = phoneFault === 'lcd_broken';
+    const amoledFrontTex = trackTex(createPhoneScreenTexture(modelId, maxAnisotropy, isLcdFault));
+    const amoledCleanTex = isLcdFault
+      ? trackTex(createPhoneScreenTexture(modelId, maxAnisotropy, false))
+      : amoledFrontTex;
+    const lcdMat = trackMat(
+      new THREE.MeshPhysicalMaterial({
+        map: amoledFrontTex,
+        roughness: isLcdFault ? 0.24 : 0.08,
+        clearcoat: 1.0,
+      }),
+    );
+    const lcdGroup = new THREE.Group();
     const amoledUnder = new THREE.Mesh(
       trackGeo(createRoundedSlabGeo(1.66, 0.012, 3.18, 0.16, 0.002, curveSeg)),
-      trackMat(
-        new THREE.MeshPhysicalMaterial({
-          map: amoledFrontTex,
-          roughness: 0.08,
-          clearcoat: 1.0,
-        }),
-      ),
+      lcdMat,
     );
     amoledUnder.position.y = 0.002;
-    frameGroup.add(amoledUnder);
+    // Internal display FPC ribbon curling up onto chassis rim so player can inspect/clean/solder it
+    const lcdFlex = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.18, 0.014, 0.34)),
+      trackMat(new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.36, metalness: 0.3 })),
+    );
+    lcdFlex.position.set(-0.68, 0.142, 0.55);
+    const lcdB2bPlug = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.1, 0.02, 0.16)),
+      trackMat(matGold.clone()),
+    );
+    lcdB2bPlug.position.set(-0.68, 0.152, 0.55);
+    const lcdEdgeStrip = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.05, 0.09, 2.75)),
+      trackMat(new THREE.MeshStandardMaterial({ color: isLcdFault ? 0x334155 : 0x0f172a, roughness: 0.4 })),
+    );
+    lcdEdgeStrip.position.set(-0.84, 0.06, 0);
+    lcdGroup.add(amoledUnder, lcdFlex, lcdB2bPlug, lcdEdgeStrip);
+    registerPart('sm_lcd', lcdGroup, [0, 0, 0], undefined, (stage) => {
+      if (stage === 'repaired') {
+        lcdMat.map = amoledCleanTex;
+        lcdMat.roughness = 0.08;
+        lcdMat.needsUpdate = true;
+      }
+    });
 
     // Subtle plastic antenna split bands on frame sides
     for (const az of [-1.25, 1.25]) {
@@ -299,14 +352,25 @@ export function buildDeviceModel(
       }
     }
 
-    // Copper Vapor Chamber & Black Graphite thermal foil inside battery bay
+    // Top IR Blaster & Stereo Speaker Port on Redmi Note 11
+    if (modelId === 'redmi_note_11') {
+      const irDot = new THREE.Mesh(
+        trackGeo(new THREE.CylinderGeometry(0.024, 0.024, 0.02, 12)),
+        trackMat(matChipPackage.clone()),
+      );
+      irDot.rotation.x = Math.PI / 2;
+      irDot.position.set(-0.32, 0.06, -1.65);
+      frameGroup.add(irDot);
+    }
+
+    // Internal Thermal Cooling: Vapor Chamber (Galaxy A54) vs Graphite & Copper Foil
     const vaporChamber = new THREE.Mesh(
       trackGeo(new THREE.BoxGeometry(0.92, 0.01, 1.98)),
       trackMat(
         new THREE.MeshStandardMaterial({
-          color: 0x161b24,
-          roughness: 0.45,
-          metalness: 0.4,
+          color: modelId === 'galaxy_a54' ? 0x7c4727 : 0x161b24,
+          roughness: modelId === 'galaxy_a54' ? 0.34 : 0.45,
+          metalness: modelId === 'galaxy_a54' ? 0.85 : 0.4,
         }),
       ),
     );
@@ -318,18 +382,58 @@ export function buildDeviceModel(
     copperHeatStrip.position.set(0.08, 0.117, -0.05);
     frameGroup.add(vaporChamber, copperHeatStrip);
 
-    // Side Volume & Power buttons + SIM tray
-    for (const [bz, blen] of [
-      [-0.64, 0.3],
-      [-0.24, 0.17],
-    ]) {
-      const btn = new THREE.Mesh(
-        trackGeo(new THREE.BoxGeometry(0.038, 0.038, blen)),
-        trackMat(matDarkMetal.clone()),
-      );
-      btn.position.set(0.89, 0.06, bz);
-      frameGroup.add(btn);
-    }
+    // Side Volume button + interactive Power Button & Tactile Flex (sm_power_btn)
+    const volBtn = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.038, 0.038, 0.3)),
+      trackMat(matDarkMetal.clone()),
+    );
+    volBtn.position.set(0.89, 0.06, -0.64);
+    frameGroup.add(volBtn);
+
+    const pwrBtnGroup = new THREE.Group();
+    const isPwrFault = phoneFault === 'power_button';
+    const pwrOuterBtnMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: isPwrFault ? 0x64748b : 0x475569,
+        roughness: isPwrFault ? 0.72 : 0.35,
+        metalness: 0.78,
+      }),
+    );
+    const pwrOuterBtn = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.044, 0.042, 0.2)),
+      pwrOuterBtnMat,
+    );
+    pwrOuterBtn.position.set(0.89, 0.064, -0.32);
+    const pwrTactileFlex = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.09, 0.022, 0.24)),
+      trackMat(new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.36, metalness: 0.3 })),
+    );
+    pwrTactileFlex.position.set(0.85, 0.144, -0.32);
+    const pwrDomeSwitch = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.032, 0.032, 0.018, 12)),
+      trackMat(matChrome.clone()),
+    );
+    pwrDomeSwitch.position.set(0.85, 0.16, -0.32);
+    const pwrOxide = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.075, 0.016, 0.15)),
+      trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0x65a30d,
+          roughness: 0.9,
+          transparent: true,
+          opacity: 0.9,
+        }),
+      ),
+    );
+    pwrOxide.position.set(0.85, 0.165, -0.32);
+    pwrOxide.visible = isPwrFault;
+    pwrBtnGroup.add(pwrOuterBtn, pwrTactileFlex, pwrDomeSwitch, pwrOxide);
+    registerPart('sm_power_btn', pwrBtnGroup, [0, 0, 0], undefined, (stage) => {
+      if (stage === 'clean' || stage === 'repaired') {
+        pwrOxide.visible = false;
+        pwrOuterBtnMat.roughness = 0.32;
+      }
+    });
     const simTray = new THREE.Mesh(
       trackGeo(new THREE.BoxGeometry(0.028, 0.036, 0.34)),
       trackMat(matDarkMetal.clone()),
@@ -337,48 +441,117 @@ export function buildDeviceModel(
     simTray.position.set(-0.89, 0.06, 0.56);
     frameGroup.add(simTray);
 
-    // Optical Sapphire Triple-Camera Assembly + LED Flash + Laser AF
-    const camBump = new THREE.Mesh(
-      trackGeo(createRoundedSlabGeo(0.68, 0.048, 0.78, 0.11, 0.008, curveSeg)),
-      trackMat(matDarkMetal.clone()),
-    );
-    camBump.position.set(-0.46, 0.125, -1.16);
-    frameGroup.add(camBump);
-
+    // Model-Specific Optical Sapphire Camera Layout
     const lensGlassMat = trackMat(
       new THREE.MeshPhysicalMaterial({
         color: 0x060b16,
-        metalness: 0.15,
-        roughness: 0.04,
+        metalness: 0.18,
+        roughness: 0.03,
         clearcoat: 1.0,
-        clearcoatRoughness: 0.03,
+        clearcoatRoughness: 0.02,
+        iridescence: isSoftwareGl ? 0 : 0.65,
+        iridescenceIOR: 1.45,
         emissive: 0x1d4ed8,
-        emissiveIntensity: 0.22,
+        emissiveIntensity: 0.24,
       }),
     );
-    for (const [cx, cz, rad] of [
-      [-0.58, -1.34, 0.102],
-      [-0.58, -1.02, 0.095],
-      [-0.28, -1.2, 0.09],
-    ]) {
-      const camHousing = new THREE.Mesh(
-        trackGeo(new THREE.CylinderGeometry(rad, rad * 1.04, 0.042, 18)),
-        trackMat(matChipPackage.clone()),
+
+    if (modelId === 'redmi_note_11') {
+      // Redmi Note 11: Iconic two-tier silver/black vertical Quad 50MP Camera Island
+      const camIsland = new THREE.Mesh(
+        trackGeo(createRoundedSlabGeo(0.46, 0.048, 0.98, 0.09, 0.008, curveSeg)),
+        trackMat(matDarkMetal.clone()),
       );
-      camHousing.position.set(cx, 0.15, cz);
-      const camGlass = new THREE.Mesh(
-        trackGeo(new THREE.CylinderGeometry(rad * 0.68, rad * 0.68, 0.046, 18)),
-        lensGlassMat,
+      camIsland.position.set(-0.52, 0.125, -1.04);
+      const silverTopDeck = new THREE.Mesh(
+        trackGeo(createRoundedSlabGeo(0.42, 0.016, 0.36, 0.07, 0.004, curveSeg)),
+        trackMat(matAluminum.clone()),
       );
-      camGlass.position.set(cx, 0.154, cz);
-      frameGroup.add(camHousing, camGlass);
+      silverTopDeck.position.set(-0.52, 0.152, -1.32);
+      frameGroup.add(camIsland, silverTopDeck);
+
+      // Large 50MP main lens on silver top + 3 smaller sub-lenses below
+      const lenses: Array<[number, number, number]> = [
+        [-0.52, -1.32, 0.122],
+        [-0.6, -0.96, 0.068],
+        [-0.43, -0.96, 0.068],
+        [-0.6, -0.74, 0.068],
+      ];
+      for (const [cx, cz, rad] of lenses) {
+        const housing = new THREE.Mesh(
+          trackGeo(new THREE.CylinderGeometry(rad, rad * 1.04, 0.04, 18)),
+          trackMat(matChipPackage.clone()),
+        );
+        housing.position.set(cx, 0.154, cz);
+        const glass = new THREE.Mesh(
+          trackGeo(new THREE.CylinderGeometry(rad * 0.68, rad * 0.68, 0.044, 18)),
+          lensGlassMat,
+        );
+        glass.position.set(cx, 0.158, cz);
+        frameGroup.add(housing, glass);
+      }
+      const ledFlash = new THREE.Mesh(
+        trackGeo(new THREE.CylinderGeometry(0.032, 0.032, 0.025, 14)),
+        trackMat(new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.25 })),
+      );
+      ledFlash.position.set(-0.43, 0.154, -0.74);
+      frameGroup.add(ledFlash);
+    } else if (modelId === 'galaxy_a54') {
+      // Samsung Galaxy A54 5G: 3 Floating Vertical Chrome Rings (no camera island!)
+      for (const [cx, cz, rad] of [
+        [-0.56, -1.36, 0.105],
+        [-0.56, -1.08, 0.105],
+        [-0.56, -0.8, 0.095],
+      ]) {
+        const chromeRing = new THREE.Mesh(
+          trackGeo(new THREE.CylinderGeometry(rad, rad * 1.04, 0.052, 20)),
+          trackMat(matChrome.clone()),
+        );
+        chromeRing.position.set(cx, 0.145, cz);
+        const glass = new THREE.Mesh(
+          trackGeo(new THREE.CylinderGeometry(rad * 0.72, rad * 0.72, 0.056, 20)),
+          lensGlassMat,
+        );
+        glass.position.set(cx, 0.147, cz);
+        frameGroup.add(chromeRing, glass);
+      }
+      const ledFlash = new THREE.Mesh(
+        trackGeo(new THREE.CylinderGeometry(0.035, 0.035, 0.024, 14)),
+        trackMat(new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.25 })),
+      );
+      ledFlash.position.set(-0.32, 0.142, -1.22);
+      frameGroup.add(ledFlash);
+    } else {
+      // OPPO A57: Flat Rectangular Island with 2 Large Stacked Halo Camera Rings
+      const camBump = new THREE.Mesh(
+        trackGeo(createRoundedSlabGeo(0.52, 0.044, 0.84, 0.1, 0.008, curveSeg)),
+        trackMat(matDarkMetal.clone()),
+      );
+      camBump.position.set(-0.52, 0.125, -1.12);
+      frameGroup.add(camBump);
+      for (const [cx, cz, rad] of [
+        [-0.56, -1.32, 0.125],
+        [-0.56, -0.96, 0.125],
+      ]) {
+        const ring = new THREE.Mesh(
+          trackGeo(new THREE.CylinderGeometry(rad, rad * 1.03, 0.042, 20)),
+          trackMat(matGold.clone()),
+        );
+        ring.position.set(cx, 0.15, cz);
+        const glass = new THREE.Mesh(
+          trackGeo(new THREE.CylinderGeometry(rad * 0.72, rad * 0.72, 0.046, 20)),
+          lensGlassMat,
+        );
+        glass.position.set(cx, 0.153, cz);
+        frameGroup.add(ring, glass);
+      }
+      const ledFlash = new THREE.Mesh(
+        trackGeo(new THREE.CylinderGeometry(0.036, 0.036, 0.025, 14)),
+        trackMat(new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.25 })),
+      );
+      ledFlash.position.set(-0.34, 0.15, -1.14);
+      frameGroup.add(ledFlash);
     }
-    const ledFlash = new THREE.Mesh(
-      trackGeo(new THREE.CylinderGeometry(0.038, 0.038, 0.025, 14)),
-      trackMat(new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.25 })),
-    );
-    ledFlash.position.set(-0.28, 0.152, -0.96);
-    frameGroup.add(ledFlash);
 
     // Dual Coaxial RF Antenna Cables (Blue & Black) routed neatly along right channel
     for (const [col, xOff] of [
@@ -399,21 +572,21 @@ export function buildDeviceModel(
     }
     root.add(frameGroup);
 
-    // 2. Android Main Logic Board (Dark matte PCB + stamped steel EMI cans + PMIC + Chokes)
+    // 2. Android Main Logic Board (Model-Specific Chipsets & PCB Mask)
     const pcbGroup = new THREE.Group();
+    const pcbChips =
+      modelId === 'galaxy_a54'
+        ? ['EXYNOS1380', 'UFS3.1', 'S2MPU14', 'SUB_PMIC', 'VPH_PWR', 'NFC_IC', 'TP_VBAT', 'TP_VBUS']
+        : modelId === 'oppo_a57'
+          ? ['HELIO-G35', 'EMMC5.1', 'MT6357', 'CHG_IC', 'VSYS', 'AUDIO_PA', 'TP_VBAT', 'TP_VBUS']
+          : ['SD680-4G', 'UFS2.2', 'PM6225', 'PMI632', 'L1_VPH', 'IR_DRV', 'TP_VBAT', 'TP_VBUS'];
     const smPcbTex = trackTex(
-      createPcbTexture('dark', '5G-FLAGSHIP MB REV3.4', maxAnisotropy, [
-        'SD8-GEN3',
-        'UFS4.0',
-        'PM8550',
-        'SMB1396',
-        'L1_VPH',
-        'L2_BUCK',
-        'NFC_IC',
-        'TP_VBAT',
-        'TP_VBUS',
-        'GND_SHLD',
-      ]),
+      createPcbTexture(
+        phoneSpec?.pcbVariant ?? 'dark',
+        `${phoneSpec?.name?.toUpperCase() ?? 'ANDROID'} MB`,
+        maxAnisotropy,
+        pcbChips,
+      ),
     );
     const pcb = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.76, 0.03, 1.56)), makePcbMat(smPcbTex));
     pcb.position.set(0.36, 0.128, -0.58);
@@ -480,11 +653,32 @@ export function buildDeviceModel(
     powerLedMaterials.push(powerLed.material as THREE.MeshStandardMaterial);
     pcbGroup.add(powerLed);
 
-    registerPart('sm_mainboard', pcbGroup, [0, 0, 0]);
+    const pmicScorch = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.14, 0.16, 0.01, 14)),
+      trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0x1c1917,
+          emissive: 0x7c2d12,
+          emissiveIntensity: phoneFault === 'mainboard_short' ? 0.35 : 0,
+          roughness: 0.95,
+          transparent: true,
+          opacity: 0.88,
+        }),
+      ),
+    );
+    pmicScorch.position.set(0.22, 0.168, -0.94);
+    pmicScorch.visible = phoneFault === 'mainboard_short';
+    pcbGroup.add(pmicScorch);
 
-    // 3. Li-Po Pouch Battery + BMS Kapton + Pull Tab + Articulated FPC
+    registerPart('sm_mainboard', pcbGroup, [0, 0, 0], undefined, (stage) => {
+      if (stage === 'clean' || stage === 'repaired') {
+        pmicScorch.visible = false;
+      }
+    });
+
+    // 3. Model-Specific Li-Po Pouch Battery (BN5D / EB-BA546 / BLP923)
     const batGroup = new THREE.Group();
-    const batLabel = trackTex(createBatteryTexture('android', maxAnisotropy));
+    const batLabel = trackTex(createBatteryTexture('android', maxAnisotropy, modelId));
     const batMat = trackMat(
       new THREE.MeshStandardMaterial({ map: batLabel, roughness: 0.48, metalness: 0.18 }),
     );
@@ -492,7 +686,9 @@ export function buildDeviceModel(
       trackGeo(createRoundedSlabGeo(0.86, 0.088, 1.82, 0.06, 0.01, curveSeg)),
       batMat,
     );
-    batBody.position.set(-0.34, 0.154, 0.12);
+    const isSwollenSm = phoneFault === 'swollen_battery';
+    batBody.scale.set(1, isSwollenSm ? 1.95 : 1, 1);
+    batBody.position.set(-0.34, isSwollenSm ? 0.196 : 0.154, 0.12);
     batGroup.add(batBody);
 
     const pullTab = new THREE.Mesh(
@@ -538,15 +734,17 @@ export function buildDeviceModel(
       } else if (stage === 'repaired') {
         fpcFlex.position.y = 0.172;
         fpcFlex.rotation.z = 0;
+        batBody.scale.set(1, 1, 1);
+        batBody.position.y = 0.154;
         batMat.color.setHex(0xffffff);
         kaptonStrip.material.color.setHex(0xf59e0b);
       }
     });
 
-    // 4. USB-C Daughterboard + Speaker Acoustic Chamber + Green Oxidation Crust
+    // 4. USB-C Daughterboard + Speaker Chamber + 3.5mm Jack (Redmi Note 11 / OPPO A57) + Corrosion
     const usbGroup = new THREE.Group();
     const usbPcbTex = trackTex(
-      createPcbTexture('green', 'USB-C VBUS SUB-BOARD', maxAnisotropy, [
+      createPcbTexture('green', `${phoneSpec?.name?.toUpperCase() ?? 'USB-C'} SUB`, maxAnisotropy, [
         'USB_C1',
         'VBUS_5V',
         'ESD_D1',
@@ -575,6 +773,15 @@ export function buildDeviceModel(
     );
     usbTongue.position.set(0, 0.15, 1.59);
     usbGroup.add(usbTongue);
+
+    if (modelId === 'oppo_a57') {
+      const jackBlock = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(0.22, 0.075, 0.3)),
+        trackMat(matDarkPlastic.clone()),
+      );
+      jackBlock.position.set(0.38, 0.154, 1.44);
+      usbGroup.add(jackBlock);
+    }
 
     const speakerBox = new THREE.Mesh(
       trackGeo(new THREE.BoxGeometry(0.44, 0.064, 0.34)),
@@ -626,17 +833,19 @@ export function buildDeviceModel(
     });
     registerPart('sm_screws', screwGroup, [-1.95, 0, -1.1], screws);
 
-    // 6. Tempered Glass Back Panel + Qi Wireless Charging Coil + Camera Bezel Rings
+    // 6. Model-Specific Back Panel Texture + Finish + Camera Bezel Rings
     const coverGroup = new THREE.Group();
+    const backCoverTex = trackTex(createPhoneBackCoverTexture(modelId, maxAnisotropy));
+    const isMatteAg = modelId === 'redmi_note_11' || modelId === 'oppo_a57';
     const backGlassMat = trackMat(
       new THREE.MeshPhysicalMaterial({
-        color: 0x1a2434,
-        metalness: 0.12,
-        roughness: 0.08,
-        clearcoat: 1.0,
-        clearcoatRoughness: 0.04,
+        map: backCoverTex,
+        metalness: isMatteAg ? 0.18 : 0.1,
+        roughness: isMatteAg ? 0.28 : 0.07,
+        clearcoat: isMatteAg ? 0.45 : 1.0,
+        clearcoatRoughness: isMatteAg ? 0.18 : 0.03,
         transparent: true,
-        opacity: 0.91,
+        opacity: 0.94,
       }),
     );
     const backGlass = new THREE.Mesh(
@@ -646,122 +855,214 @@ export function buildDeviceModel(
     backGlass.position.y = 0.235;
     coverGroup.add(backGlass);
 
-    const qiCoil = new THREE.Mesh(
-      trackGeo(new THREE.TorusGeometry(0.42, 0.024, 8, seg + 6)),
-      trackMat(matCopper.clone()),
-    );
-    qiCoil.rotation.x = Math.PI / 2;
-    qiCoil.position.set(0, 0.216, 0.12);
-    coverGroup.add(qiCoil);
-
-    for (const [cx, cz, rad] of [
-      [-0.58, -1.34, 0.104],
-      [-0.58, -1.02, 0.097],
-      [-0.28, -1.2, 0.092],
-    ]) {
-      const ring = new THREE.Mesh(
-        trackGeo(new THREE.TorusGeometry(rad, 0.018, 8, 18)),
-        trackMat(matDarkMetal.clone()),
+    if (modelId === 'galaxy_a54') {
+      const nfcCoil = new THREE.Mesh(
+        trackGeo(new THREE.TorusGeometry(0.4, 0.022, 8, seg + 6)),
+        trackMat(matCopper.clone()),
       );
-      ring.rotation.x = Math.PI / 2;
-      ring.position.set(cx, 0.26, cz);
-      coverGroup.add(ring);
+      nfcCoil.rotation.x = Math.PI / 2;
+      nfcCoil.position.set(0, 0.216, 0.1);
+      coverGroup.add(nfcCoil);
+
+      for (const [cx, cz, rad] of [
+        [-0.56, -1.36, 0.107],
+        [-0.56, -1.08, 0.107],
+        [-0.56, -0.8, 0.097],
+      ]) {
+        const ring = new THREE.Mesh(
+          trackGeo(new THREE.TorusGeometry(rad, 0.018, 8, 18)),
+          trackMat(matChrome.clone()),
+        );
+        ring.rotation.x = Math.PI / 2;
+        ring.position.set(cx, 0.26, cz);
+        coverGroup.add(ring);
+      }
+    } else if (modelId === 'oppo_a57') {
+      for (const [cx, cz, rad] of [
+        [-0.56, -1.32, 0.127],
+        [-0.56, -0.96, 0.127],
+      ]) {
+        const ring = new THREE.Mesh(
+          trackGeo(new THREE.TorusGeometry(rad, 0.018, 8, 18)),
+          trackMat(matGold.clone()),
+        );
+        ring.rotation.x = Math.PI / 2;
+        ring.position.set(cx, 0.26, cz);
+        coverGroup.add(ring);
+      }
+    } else {
+      // Redmi Note 11 silver surround ring on 50MP main lens
+      const mainRing = new THREE.Mesh(
+        trackGeo(new THREE.TorusGeometry(0.124, 0.018, 8, 20)),
+        trackMat(matChrome.clone()),
+      );
+      mainRing.rotation.x = Math.PI / 2;
+      mainRing.position.set(-0.52, 0.26, -1.32);
+      coverGroup.add(mainRing);
     }
     registerPart('sm_backcover', coverGroup, [2.35, -0.18, 0]);
   } else if (deviceId === 'smartphone_4g') {
-    // 1. Matte Slate Polycarbonate Chassis + Aluminum Side Trim + Waterdrop LCD + 3.5mm Audio Jack
+    const modelId: PhoneModelId = 'realme_c15';
+    // 1. Realme C15 Matte Polycarbonate Chassis + Mini-Drop LCD + 3.5mm Audio Jack + 2x2 Matrix Camera
     const frameGroup = new THREE.Group();
     const slatePlasticMat = trackMat(
-      new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.14, roughness: 0.62 }),
+      new THREE.MeshStandardMaterial({
+        color: phoneSpec?.frameHex ?? 0x1e293b,
+        metalness: 0.14,
+        roughness: 0.62,
+      }),
     );
     const frameBase = new THREE.Mesh(
-      trackGeo(createRoundedSlabGeo(1.74, 0.128, 3.34, 0.18, 0.015, curveSeg)),
+      trackGeo(createRoundedSlabGeo(1.76, 0.136, 3.36, 0.18, 0.015, curveSeg)),
       slatePlasticMat,
     );
-    frameBase.position.y = 0.062;
+    frameBase.position.y = 0.064;
     frameGroup.add(frameBase);
 
-    // Front IPS LCD Display with Waterdrop U-Notch & thicker bottom chin bezel peeking underneath
-    const lcdFrontTex = trackTex(createPhoneScreenTexture('android_4g', maxAnisotropy));
+    // Front IPS LCD Display (registered as s4g_lcd interactive module)
+    const is4gLcdFault = phoneFault === 'lcd_broken';
+    const lcdFrontTex = trackTex(createPhoneScreenTexture(modelId, maxAnisotropy, is4gLcdFault));
+    const lcdCleanTex = is4gLcdFault
+      ? trackTex(createPhoneScreenTexture(modelId, maxAnisotropy, false))
+      : lcdFrontTex;
+    const lcd4gMat = trackMat(
+      new THREE.MeshPhysicalMaterial({
+        map: lcdFrontTex,
+        roughness: is4gLcdFault ? 0.26 : 0.1,
+        clearcoat: 0.9,
+      }),
+    );
+    const lcd4gGroup = new THREE.Group();
     const lcdUnder = new THREE.Mesh(
-      trackGeo(createRoundedSlabGeo(1.64, 0.012, 3.2, 0.14, 0.002, curveSeg)),
-      trackMat(
-        new THREE.MeshPhysicalMaterial({
-          map: lcdFrontTex,
-          roughness: 0.1,
-          clearcoat: 0.9,
-        }),
-      ),
+      trackGeo(createRoundedSlabGeo(1.66, 0.012, 3.22, 0.14, 0.002, curveSeg)),
+      lcd4gMat,
     );
     lcdUnder.position.y = 0.002;
-    frameGroup.add(lcdUnder);
+    const lcd4gFlex = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.18, 0.014, 0.34)),
+      trackMat(new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.36, metalness: 0.3 })),
+    );
+    lcd4gFlex.position.set(-0.68, 0.156, 0.55);
+    const lcd4gB2b = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.1, 0.02, 0.16)),
+      trackMat(matGold.clone()),
+    );
+    lcd4gB2b.position.set(-0.68, 0.166, 0.55);
+    const lcd4gEdge = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.05, 0.095, 2.75)),
+      trackMat(new THREE.MeshStandardMaterial({ color: is4gLcdFault ? 0x334155 : 0x0f172a, roughness: 0.45 })),
+    );
+    lcd4gEdge.position.set(-0.84, 0.068, 0);
+    lcd4gGroup.add(lcdUnder, lcd4gFlex, lcd4gB2b, lcd4gEdge);
+    registerPart('s4g_lcd', lcd4gGroup, [0, 0, 0], undefined, (stage) => {
+      if (stage === 'repaired') {
+        lcd4gMat.map = lcdCleanTex;
+        lcd4gMat.roughness = 0.1;
+        lcd4gMat.needsUpdate = true;
+      }
+    });
 
     // Copper heat-spreader tape inside midframe battery bay
     const copperSpread = new THREE.Mesh(
       trackGeo(new THREE.BoxGeometry(0.92, 0.01, 1.88)),
       trackMat(matCopper.clone()),
     );
-    copperSpread.position.set(-0.32, 0.127, 0.1);
+    copperSpread.position.set(-0.32, 0.132, 0.1);
     frameGroup.add(copperSpread);
 
-    // Side Volume & Power buttons + Triple-Slot Dual-SIM + microSD tray
-    for (const [bz, blen] of [
-      [-0.66, 0.34],
-      [-0.22, 0.18],
-    ]) {
-      const btn = new THREE.Mesh(
-        trackGeo(new THREE.BoxGeometry(0.04, 0.04, blen)),
-        trackMat(matDarkPlastic.clone()),
-      );
-      btn.position.set(0.88, 0.064, bz);
-      frameGroup.add(btn);
-    }
+    // Side Volume button + interactive Power Button Flex (s4g_power_btn)
+    const volBtn4g = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.04, 0.04, 0.34)),
+      trackMat(matDarkPlastic.clone()),
+    );
+    volBtn4g.position.set(0.89, 0.068, -0.66);
+    frameGroup.add(volBtn4g);
+
+    const pwr4gGroup = new THREE.Group();
+    const is4gPwrFault = phoneFault === 'power_button';
+    const pwr4gOuter = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.044, 0.042, 0.2)),
+      trackMat(matDarkPlastic.clone()),
+    );
+    pwr4gOuter.position.set(0.89, 0.07, -0.32);
+    const pwr4gFlex = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.09, 0.022, 0.24)),
+      trackMat(new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.36, metalness: 0.3 })),
+    );
+    pwr4gFlex.position.set(0.85, 0.156, -0.32);
+    const pwr4gDome = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.032, 0.032, 0.018, 12)),
+      trackMat(matChrome.clone()),
+    );
+    pwr4gDome.position.set(0.85, 0.172, -0.32);
+    const pwr4gOxide = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.075, 0.016, 0.15)),
+      trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0x65a30d,
+          roughness: 0.9,
+          transparent: true,
+          opacity: 0.9,
+        }),
+      ),
+    );
+    pwr4gOxide.position.set(0.85, 0.178, -0.32);
+    pwr4gOxide.visible = is4gPwrFault;
+    pwr4gGroup.add(pwr4gOuter, pwr4gFlex, pwr4gDome, pwr4gOxide);
+    registerPart('s4g_power_btn', pwr4gGroup, [0, 0, 0], undefined, (stage) => {
+      if (stage === 'clean' || stage === 'repaired') {
+        pwr4gOxide.visible = false;
+      }
+    });
     const hybridSimTray = new THREE.Mesh(
       trackGeo(new THREE.BoxGeometry(0.03, 0.038, 0.46)),
       trackMat(matDarkMetal.clone()),
     );
-    hybridSimTray.position.set(-0.88, 0.064, 0.52);
+    hybridSimTray.position.set(-0.89, 0.068, 0.52);
     frameGroup.add(hybridSimTray);
 
-    // Vertical Dual-Camera Module (48MP + 2MP Depth + Dual-Tone Flash)
+    // Realme C15 Square 2x2 Matrix Quad-Camera Island + LED Flash
     const camBump = new THREE.Mesh(
-      trackGeo(createRoundedSlabGeo(0.38, 0.042, 0.78, 0.12, 0.008, curveSeg)),
-      trackMat(matDarkMetal.clone()),
+      trackGeo(createRoundedSlabGeo(0.58, 0.044, 0.6, 0.1, 0.008, curveSeg)),
+      trackMat(matChipPackage.clone()),
     );
-    camBump.position.set(-0.56, 0.135, -1.16);
+    camBump.position.set(-0.5, 0.142, -1.16);
     frameGroup.add(camBump);
 
     const lensGlassMat4g = trackMat(
       new THREE.MeshPhysicalMaterial({
         color: 0x060b16,
-        metalness: 0.15,
-        roughness: 0.05,
+        metalness: 0.16,
+        roughness: 0.04,
         clearcoat: 1.0,
+        iridescence: isSoftwareGl ? 0 : 0.55,
         emissive: 0x0284c7,
         emissiveIntensity: 0.18,
       }),
     );
     for (const [cx, cz, rad] of [
-      [-0.56, -1.34, 0.098],
-      [-0.56, -1.04, 0.088],
+      [-0.62, -1.29, 0.088],
+      [-0.38, -1.29, 0.082],
+      [-0.62, -1.03, 0.082],
+      [-0.38, -1.03, 0.082],
     ]) {
       const housing = new THREE.Mesh(
         trackGeo(new THREE.CylinderGeometry(rad, rad * 1.04, 0.038, 16)),
-        trackMat(matChipPackage.clone()),
+        trackMat(matDarkMetal.clone()),
       );
-      housing.position.set(cx, 0.158, cz);
+      housing.position.set(cx, 0.164, cz);
       const glass = new THREE.Mesh(
         trackGeo(new THREE.CylinderGeometry(rad * 0.66, rad * 0.66, 0.042, 16)),
         lensGlassMat4g,
       );
-      glass.position.set(cx, 0.161, cz);
+      glass.position.set(cx, 0.167, cz);
       frameGroup.add(housing, glass);
     }
     const ledFlash4g = new THREE.Mesh(
       trackGeo(new THREE.CylinderGeometry(0.034, 0.034, 0.024, 14)),
       trackMat(new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.25 })),
     );
-    ledFlash4g.position.set(-0.56, 0.158, -0.84);
+    ledFlash4g.position.set(-0.5, 0.164, -1.16);
     frameGroup.add(ledFlash4g);
 
     // White 4G LTE Coaxial RF Cable routed from mainboard down to bottom sub-board
@@ -778,14 +1079,14 @@ export function buildDeviceModel(
     frameGroup.add(coax4gCable);
     root.add(frameGroup);
 
-    // 2. Classic Green 4G LTE Logic Board (Helio SoC + eMMC 5.1 + 4G PA Shield + PMIC)
+    // 2. Classic Green Helio G35 4G LTE Logic Board
     const pcbGroup = new THREE.Group();
     const pcb4gTex = trackTex(
-      createPcbTexture('green', '4G-LTE-MB REV1.8', maxAnisotropy, [
-        'HELIO-G85',
+      createPcbTexture('green', 'REALME C15 · RMX2180', maxAnisotropy, [
+        'HELIO-G35',
         'eMMC5.1',
         'RF_PA_4G',
-        'PM6358',
+        'MT6357',
         'VSYS',
         'ANT_4G',
         'TP_VBAT',
@@ -793,34 +1094,34 @@ export function buildDeviceModel(
       ]),
     );
     const pcb4g = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.76, 0.03, 1.54)), makePcbMat(pcb4gTex));
-    pcb4g.position.set(0.34, 0.142, -0.58);
+    pcb4g.position.set(0.34, 0.144, -0.58);
     pcbGroup.add(pcb4g);
 
     const socShield4g = new THREE.Mesh(
       trackGeo(new THREE.BoxGeometry(0.42, 0.042, 0.52)),
       trackMat(matAluminum.clone()),
     );
-    socShield4g.position.set(0.34, 0.17, -0.46);
+    socShield4g.position.set(0.34, 0.172, -0.46);
     const rfPaShield = new THREE.Mesh(
       trackGeo(new THREE.BoxGeometry(0.32, 0.036, 0.32)),
       trackMat(matDarkMetal.clone()),
     );
-    rfPaShield.position.set(0.36, 0.166, 0.0);
+    rfPaShield.position.set(0.36, 0.168, 0.0);
     const pmic4g = new THREE.Mesh(
       trackGeo(new THREE.BoxGeometry(0.2, 0.025, 0.2)),
       trackMat(matChipPackage.clone()),
     );
-    pmic4g.position.set(0.34, 0.165, -0.92);
+    pmic4g.position.set(0.34, 0.167, -0.92);
     const coaxPad = new THREE.Mesh(
       trackGeo(new THREE.CylinderGeometry(0.03, 0.03, 0.024, 12)),
       trackMat(matGold.clone()),
     );
-    coaxPad.position.set(0.66, 0.165, -0.32);
+    coaxPad.position.set(0.66, 0.167, -0.32);
     const b2bSocket4g = new THREE.Mesh(
       trackGeo(new THREE.BoxGeometry(0.11, 0.022, 0.16)),
       trackMat(matGold.clone()),
     );
-    b2bSocket4g.position.set(0.14, 0.162, -0.68);
+    b2bSocket4g.position.set(0.14, 0.164, -0.68);
 
     const powerLed4g = new THREE.Mesh(
       trackGeo(new THREE.SphereGeometry(0.032, 12, 12)),
@@ -833,31 +1134,52 @@ export function buildDeviceModel(
         }),
       ),
     );
-    powerLed4g.position.set(0.1, 0.168, -1.18);
+    powerLed4g.position.set(0.1, 0.17, -1.18);
     powerLedMaterials.push(powerLed4g.material as THREE.MeshStandardMaterial);
-    pcbGroup.add(socShield4g, rfPaShield, pmic4g, coaxPad, b2bSocket4g, powerLed4g);
-    registerPart('s4g_mainboard', pcbGroup, [0, 0, 0]);
+    const pmic4gScorch = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.13, 0.15, 0.01, 14)),
+      trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0x1c1917,
+          emissive: 0x7c2d12,
+          emissiveIntensity: phoneFault === 'mainboard_short' ? 0.35 : 0,
+          roughness: 0.95,
+          transparent: true,
+          opacity: 0.88,
+        }),
+      ),
+    );
+    pmic4gScorch.position.set(0.22, 0.18, -0.94);
+    pmic4gScorch.visible = phoneFault === 'mainboard_short';
+    pcbGroup.add(socShield4g, rfPaShield, pmic4g, coaxPad, b2bSocket4g, powerLed4g, pmic4gScorch);
+    registerPart('s4g_mainboard', pcbGroup, [0, 0, 0], undefined, (stage) => {
+      if (stage === 'clean' || stage === 'repaired') {
+        pmic4gScorch.visible = false;
+      }
+    });
 
-    // 3. Li-Ion 4000mAh 3.8V Battery + Kapton BMS Strip + Articulated FPC
+    // 3. Thick 6000mAh BLP793 Mega Battery + Pull Tab + Articulated FPC
     const batGroup = new THREE.Group();
-    const bat4gLabel = trackTex(createBatteryTexture('android_4g', maxAnisotropy));
+    const bat4gLabel = trackTex(createBatteryTexture('android_4g', maxAnisotropy, modelId));
     const bat4gMat = trackMat(
       new THREE.MeshStandardMaterial({ map: bat4gLabel, roughness: 0.48, metalness: 0.16 }),
     );
     const bat4gBody = new THREE.Mesh(
-      trackGeo(createRoundedSlabGeo(0.84, 0.09, 1.78, 0.055, 0.01, curveSeg)),
+      trackGeo(createRoundedSlabGeo(0.88, 0.1, 1.82, 0.055, 0.01, curveSeg)),
       bat4gMat,
     );
-    bat4gBody.position.set(-0.32, 0.168, 0.12);
+    const isSwollen4g = phoneFault === 'swollen_battery';
+    bat4gBody.scale.set(1, isSwollen4g ? 1.9 : 1, 1);
+    bat4gBody.position.set(-0.32, isSwollen4g ? 0.215 : 0.174, 0.12);
     batGroup.add(bat4gBody);
 
     const pullTab4g = new THREE.Mesh(
       trackGeo(new THREE.BoxGeometry(0.28, 0.008, 0.14)),
-      trackMat(new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.5 })),
+      trackMat(new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.5 })),
     );
-    pullTab4g.position.set(-0.32, 0.138, 1.05);
+    pullTab4g.position.set(-0.32, 0.14, 1.06);
     const kapton4g = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.85, 0.016, 0.16)),
+      trackGeo(new THREE.BoxGeometry(0.89, 0.016, 0.16)),
       trackMat(
         new THREE.MeshStandardMaterial({
           color: 0xd97706,
@@ -867,11 +1189,11 @@ export function buildDeviceModel(
         }),
       ),
     );
-    kapton4g.position.set(-0.32, 0.216, -0.68);
+    kapton4g.position.set(-0.32, 0.226, -0.68);
     batGroup.add(pullTab4g, kapton4g);
 
     const fpc4g = new THREE.Group();
-    fpc4g.position.set(0.06, 0.184, -0.68);
+    fpc4g.position.set(0.06, 0.186, -0.68);
     const flexRibbon4g = new THREE.Mesh(
       trackGeo(new THREE.BoxGeometry(0.24, 0.01, 0.1)),
       trackMat(new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.38, metalness: 0.3 })),
@@ -886,11 +1208,13 @@ export function buildDeviceModel(
 
     registerPart('s4g_battery', batGroup, [0, 0, 0], undefined, (stage) => {
       if (stage === 'clean') {
-        fpc4g.position.y = 0.255;
+        fpc4g.position.y = 0.258;
         fpc4g.rotation.z = 0.22;
       } else if (stage === 'repaired') {
-        fpc4g.position.y = 0.184;
+        fpc4g.position.y = 0.186;
         fpc4g.rotation.z = 0;
+        bat4gBody.scale.set(1, 1, 1);
+        bat4gBody.position.y = 0.174;
         bat4gMat.color.setHex(0xffffff);
         kapton4g.material.color.setHex(0xf59e0b);
       }
@@ -899,7 +1223,7 @@ export function buildDeviceModel(
     // 4. Micro-USB Sub-Board + 3.5mm Audio Jack + Speaker Box + Green Corrosion Crust
     const usbGroup = new THREE.Group();
     const usb4gTex = trackTex(
-      createPcbTexture('green', 'MICRO-USB 4G SUB-BD', maxAnisotropy, [
+      createPcbTexture('green', 'MICRO-USB C15 SUB-BD', maxAnisotropy, [
         'MICRO_USB',
         'JACK_3.5',
         'VBUS_5V',
@@ -912,46 +1236,44 @@ export function buildDeviceModel(
       trackGeo(new THREE.BoxGeometry(1.18, 0.032, 0.42)),
       makePcbMat(usb4gTex),
     );
-    usbBoard4g.position.set(0.02, 0.142, 1.32);
+    usbBoard4g.position.set(0.02, 0.144, 1.32);
     usbGroup.add(usbBoard4g);
 
-    // Micro-USB trapezoidal chrome shell
     const microUsbShell = new THREE.Mesh(
       trackGeo(new THREE.BoxGeometry(0.26, 0.056, 0.22)),
       trackMat(matChrome.clone()),
     );
-    microUsbShell.position.set(0, 0.16, 1.53);
+    microUsbShell.position.set(0, 0.162, 1.53);
     const microUsbCore = new THREE.Mesh(
       trackGeo(new THREE.BoxGeometry(0.18, 0.022, 0.14)),
       trackMat(matDarkPlastic.clone()),
     );
-    microUsbCore.position.set(0, 0.16, 1.59);
+    microUsbCore.position.set(0, 0.162, 1.59);
     usbGroup.add(microUsbShell, microUsbCore);
 
-    // 3.5mm Headphone Jack Socket Block + Bore
     const jackBlock = new THREE.Mesh(
       trackGeo(new THREE.BoxGeometry(0.22, 0.082, 0.32)),
       trackMat(matDarkPlastic.clone()),
     );
-    jackBlock.position.set(0.4, 0.168, 1.45);
+    jackBlock.position.set(0.4, 0.17, 1.45);
     const jackRing = new THREE.Mesh(
       trackGeo(new THREE.CylinderGeometry(0.044, 0.044, 0.02, 14)),
       trackMat(matChrome.clone()),
     );
     jackRing.rotation.x = Math.PI / 2;
-    jackRing.position.set(0.4, 0.168, 1.61);
+    jackRing.position.set(0.4, 0.17, 1.61);
     usbGroup.add(jackBlock, jackRing);
 
     const speakerBox4g = new THREE.Mesh(
       trackGeo(new THREE.BoxGeometry(0.42, 0.064, 0.34)),
       trackMat(matDarkPlastic.clone()),
     );
-    speakerBox4g.position.set(-0.46, 0.166, 1.32);
+    speakerBox4g.position.set(-0.46, 0.168, 1.32);
     const speakerMagnet4g = new THREE.Mesh(
       trackGeo(new THREE.CylinderGeometry(0.095, 0.095, 0.02, 14)),
       trackMat(matChrome.clone()),
     );
-    speakerMagnet4g.position.set(-0.46, 0.2, 1.32);
+    speakerMagnet4g.position.set(-0.46, 0.202, 1.32);
     usbGroup.add(speakerBox4g, speakerMagnet4g);
 
     const corrosion4g = new THREE.Mesh(
@@ -966,7 +1288,7 @@ export function buildDeviceModel(
         }),
       ),
     );
-    corrosion4g.position.set(0, 0.182, 1.38);
+    corrosion4g.position.set(0, 0.184, 1.38);
     usbGroup.add(corrosion4g);
 
     registerPart('s4g_usb_board', usbGroup, [0, 0, 0], undefined, (stage) => {
@@ -978,14 +1300,14 @@ export function buildDeviceModel(
     // 5. 8 Midframe Phillips #000 Screws
     const screwGroup = new THREE.Group();
     const screwCoords4g: Array<[number, number, number]> = [
-      [-0.72, 0.228, -1.44],
-      [0.72, 0.228, -1.44],
-      [-0.72, 0.228, -0.48],
-      [0.72, 0.228, -0.48],
-      [-0.72, 0.228, 0.48],
-      [0.72, 0.228, 0.48],
-      [-0.72, 0.228, 1.44],
-      [0.72, 0.228, 1.44],
+      [-0.72, 0.234, -1.44],
+      [0.72, 0.234, -1.44],
+      [-0.72, 0.234, -0.48],
+      [0.72, 0.234, -0.48],
+      [-0.72, 0.234, 0.48],
+      [0.72, 0.234, 0.48],
+      [-0.72, 0.234, 1.44],
+      [0.72, 0.234, 1.44],
     ];
     const screws4g = screwCoords4g.map(([x, y, z]) => {
       const s = createScrew(x, y, z);
@@ -994,63 +1316,104 @@ export function buildDeviceModel(
     });
     registerPart('s4g_screws', screwGroup, [-1.95, 0, -1.1], screws4g);
 
-    // 6. Matte Polycarbonate Snap-On Backcover + Rear Capacitive Fingerprint Sensor Ring + Camera Bezel
+    // 6. Realme C15 Geometric Marine-Blue Polycarbonate Backcover + Rear Fingerprint Sensor
     const coverGroup = new THREE.Group();
+    const c15CoverTex = trackTex(createPhoneBackCoverTexture(modelId, maxAnisotropy));
     const polyShellMat = trackMat(
       new THREE.MeshStandardMaterial({
-        color: 0x1e3a5f,
-        metalness: 0.1,
-        roughness: 0.48,
+        map: c15CoverTex,
+        metalness: 0.08,
+        roughness: 0.46,
       }),
     );
     const backShell = new THREE.Mesh(
-      trackGeo(createRoundedSlabGeo(1.72, 0.044, 3.28, 0.17, 0.01, curveSeg)),
+      trackGeo(createRoundedSlabGeo(1.74, 0.044, 3.3, 0.17, 0.01, curveSeg)),
       polyShellMat,
     );
-    backShell.position.y = 0.25;
+    backShell.position.y = 0.256;
     coverGroup.add(backShell);
 
-    // Rear capacitive fingerprint sensor recess & metallic ring
     const fpRing = new THREE.Mesh(
       trackGeo(new THREE.TorusGeometry(0.145, 0.018, 8, 22)),
       trackMat(matChrome.clone()),
     );
     fpRing.rotation.x = Math.PI / 2;
-    fpRing.position.set(0, 0.274, -0.58);
+    fpRing.position.set(0, 0.28, -0.58);
     const fpPad = new THREE.Mesh(
       trackGeo(new THREE.CylinderGeometry(0.132, 0.132, 0.012, 20)),
       trackMat(matChipPackage.clone()),
     );
-    fpPad.position.set(0, 0.27, -0.58);
+    fpPad.position.set(0, 0.276, -0.58);
     coverGroup.add(fpRing, fpPad);
 
-    // Camera Island Outer Trim on Polycarbonate Backcover
     const camTrim = new THREE.Mesh(
-      trackGeo(createRoundedSlabGeo(0.4, 0.018, 0.8, 0.12, 0.004, curveSeg)),
+      trackGeo(createRoundedSlabGeo(0.6, 0.018, 0.62, 0.1, 0.004, curveSeg)),
       trackMat(matDarkMetal.clone()),
     );
-    camTrim.position.set(-0.56, 0.274, -1.16);
+    camTrim.position.set(-0.5, 0.28, -1.16);
     coverGroup.add(camTrim);
     registerPart('s4g_backcover', coverGroup, [2.35, -0.18, 0]);
   } else if (deviceId === 'smartphone_ios') {
-    // 1. iPhone Pro Natural Titanium Unibody Chassis (Front-Opening Architecture)
+    const modelId: PhoneModelId =
+      resolvedPhoneId === 'iphone_15_pro' ? 'iphone_15_pro' : 'iphone_xr';
+    const isXr = modelId === 'iphone_xr';
+
+    // 1. iPhone XR Coral Aluminum Frame vs iPhone 15 Pro Natural Titanium Chassis
     const frameGroup = new THREE.Group();
+    const iosChassisMat = trackMat(
+      isXr
+        ? new THREE.MeshPhysicalMaterial({
+            color: phoneSpec?.frameHex ?? 0xd94e3f,
+            map: brushedSilverTex,
+            roughnessMap: brushedRoughMap,
+            metalness: 0.78,
+            roughness: 0.24,
+            clearcoat: 0.55,
+            anisotropy: isSoftwareGl ? 0 : 0.3,
+          })
+        : matTitanium.clone(),
+    );
     const chassis = new THREE.Mesh(
-      trackGeo(createRoundedSlabGeo(1.72, 0.12, 3.22, 0.24, 0.016, curveSeg)),
-      trackMat(matTitanium.clone()),
+      trackGeo(createRoundedSlabGeo(1.72, isXr ? 0.128 : 0.12, 3.22, isXr ? 0.28 : 0.24, 0.016, curveSeg)),
+      iosChassisMat,
     );
     chassis.position.y = 0.06;
     frameGroup.add(chassis);
 
-    // Subtle matte textured rear glass + diagonal Pro camera array peeking underneath
-    const rearBump = new THREE.Mesh(
-      trackGeo(createRoundedSlabGeo(0.76, 0.04, 0.78, 0.15, 0.008, curveSeg)),
-      trackMat(matTitanium.clone()),
+    // Underside Rear Glass Color (Coral Glossy Glass on XR vs Frosted Titanium on 15 Pro)
+    const iosBackTex = trackTex(createPhoneBackCoverTexture(modelId, maxAnisotropy));
+    const rearGlassPlate = new THREE.Mesh(
+      trackGeo(createRoundedSlabGeo(1.62, 0.014, 3.1, isXr ? 0.24 : 0.2, 0.003, curveSeg)),
+      trackMat(
+        new THREE.MeshPhysicalMaterial({
+          map: iosBackTex,
+          roughness: isXr ? 0.06 : 0.34,
+          metalness: 0.08,
+          clearcoat: isXr ? 1.0 : 0.35,
+        }),
+      ),
     );
-    rearBump.position.set(-0.42, 0.0, -1.14);
-    frameGroup.add(rearBump);
+    rearGlassPlate.position.y = -0.004;
+    frameGroup.add(rearGlassPlate);
 
-    // Titanium frame antenna lines + Action/Volume/Side buttons
+    if (isXr) {
+      // iPhone XR Single 12MP Wide Camera Module + Flash underneath rear glass
+      const xrCamRing = new THREE.Mesh(
+        trackGeo(new THREE.CylinderGeometry(0.145, 0.145, 0.036, 20)),
+        trackMat(iosChassisMat),
+      );
+      xrCamRing.position.set(-0.56, -0.014, -1.24);
+      frameGroup.add(xrCamRing);
+    } else {
+      const rearBump = new THREE.Mesh(
+        trackGeo(createRoundedSlabGeo(0.76, 0.04, 0.78, 0.15, 0.008, curveSeg)),
+        trackMat(matTitanium.clone()),
+      );
+      rearBump.position.set(-0.42, 0.0, -1.14);
+      frameGroup.add(rearBump);
+    }
+
+    // Antenna lines + Side buttons
     for (const az of [-1.22, 1.22]) {
       for (const ax of [-0.86, 0.86]) {
         const ant = new THREE.Mesh(
@@ -1062,25 +1425,55 @@ export function buildDeviceModel(
       }
     }
     for (const [bz, blen] of [
-      [-0.86, 0.12], // Action button
-      [-0.56, 0.21], // Vol +
-      [-0.26, 0.21], // Vol -
+      [-0.86, isXr ? 0.11 : 0.12],
+      [-0.56, 0.21],
+      [-0.26, 0.21],
     ]) {
       const btn = new THREE.Mesh(
         trackGeo(new THREE.BoxGeometry(0.032, 0.042, blen)),
-        trackMat(matTitanium.clone()),
+        trackMat(isXr ? iosChassisMat : matTitanium.clone()),
       );
       btn.position.set(-0.87, 0.06, bz);
       frameGroup.add(btn);
     }
+    const iosPwrGroup = new THREE.Group();
+    const isIosPwrFault = phoneFault === 'power_button';
     const sideBtn = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.032, 0.042, 0.34)),
-      trackMat(matTitanium.clone()),
+      trackGeo(new THREE.BoxGeometry(0.036, 0.044, 0.34)),
+      trackMat(isXr ? iosChassisMat : matTitanium.clone()),
     );
-    sideBtn.position.set(0.87, 0.06, -0.45);
-    frameGroup.add(sideBtn);
+    sideBtn.position.set(0.87, 0.06, -0.34);
+    const iosPwrFlex = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.085, 0.02, 0.24)),
+      trackMat(new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.36, metalness: 0.3 })),
+    );
+    iosPwrFlex.position.set(0.82, 0.155, -0.34);
+    const iosPwrDome = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.03, 0.03, 0.018, 12)),
+      trackMat(matChrome.clone()),
+    );
+    iosPwrDome.position.set(0.82, 0.17, -0.34);
+    const iosPwrOxide = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.07, 0.016, 0.15)),
+      trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0x65a30d,
+          roughness: 0.9,
+          transparent: true,
+          opacity: 0.9,
+        }),
+      ),
+    );
+    iosPwrOxide.position.set(0.82, 0.176, -0.34);
+    iosPwrOxide.visible = isIosPwrFault;
+    iosPwrGroup.add(sideBtn, iosPwrFlex, iosPwrDome, iosPwrOxide);
+    registerPart('ios_power_btn', iosPwrGroup, [0, 0, 0], undefined, (stage) => {
+      if (stage === 'clean' || stage === 'repaired') {
+        iosPwrOxide.visible = false;
+      }
+    });
 
-    // Internal recessed cavity floor + MagSafe Copper Ring & Radial Alignment Magnet Array
+    // Internal recessed cavity floor + Qi/MagSafe Copper Ring
     const innerTray = new THREE.Mesh(
       trackGeo(createRoundedSlabGeo(1.56, 0.016, 3.04, 0.18, 0.002, curveSeg)),
       trackMat(new THREE.MeshStandardMaterial({ color: 0x0b0e14, roughness: 0.65, metalness: 0.2 })),
@@ -1089,40 +1482,54 @@ export function buildDeviceModel(
     frameGroup.add(innerTray);
 
     const magSafeRing = new THREE.Mesh(
-      trackGeo(new THREE.TorusGeometry(0.46, 0.026, 8, seg + 8)),
+      trackGeo(new THREE.TorusGeometry(isXr ? 0.38 : 0.46, 0.024, 8, seg + 8)),
       trackMat(matCopper.clone()),
     );
     magSafeRing.rotation.x = Math.PI / 2;
     magSafeRing.position.set(-0.08, 0.122, 0.1);
     frameGroup.add(magSafeRing);
 
-    // Internal rear Triple Camera Sensor Modules + LiDAR Scanner visible from inside
-    const internalCamHousing = new THREE.Mesh(
-      trackGeo(createRoundedSlabGeo(0.68, 0.055, 0.72, 0.12, 0.006, curveSeg)),
-      trackMat(matChipPackage.clone()),
-    );
-    internalCamHousing.position.set(-0.42, 0.15, -1.1);
-    frameGroup.add(internalCamHousing);
-    for (const [cx, cz] of [
-      [-0.54, -1.24],
-      [-0.54, -0.94],
-      [-0.26, -1.09],
-    ]) {
-      const sensorCan = new THREE.Mesh(
-        trackGeo(new THREE.BoxGeometry(0.22, 0.062, 0.22)),
+    // Internal Camera Sensor Block (Single Wide on XR vs Triple OIS + LiDAR on 15 Pro)
+    if (isXr) {
+      const singleSensor = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(0.28, 0.058, 0.28)),
         trackMat(matDarkMetal.clone()),
       );
-      sensorCan.position.set(cx, 0.155, cz);
+      singleSensor.position.set(-0.52, 0.152, -1.16);
       const oisRing = new THREE.Mesh(
-        trackGeo(new THREE.TorusGeometry(0.062, 0.012, 8, 16)),
+        trackGeo(new THREE.TorusGeometry(0.08, 0.014, 8, 18)),
         trackMat(matCopper.clone()),
       );
       oisRing.rotation.x = Math.PI / 2;
-      oisRing.position.set(cx, 0.188, cz);
-      frameGroup.add(sensorCan, oisRing);
+      oisRing.position.set(-0.52, 0.184, -1.16);
+      frameGroup.add(singleSensor, oisRing);
+    } else {
+      const internalCamHousing = new THREE.Mesh(
+        trackGeo(createRoundedSlabGeo(0.68, 0.055, 0.72, 0.12, 0.006, curveSeg)),
+        trackMat(matChipPackage.clone()),
+      );
+      internalCamHousing.position.set(-0.42, 0.15, -1.1);
+      frameGroup.add(internalCamHousing);
+      for (const [cx, cz] of [
+        [-0.54, -1.24],
+        [-0.54, -0.94],
+        [-0.26, -1.09],
+      ]) {
+        const sensorCan = new THREE.Mesh(
+          trackGeo(new THREE.BoxGeometry(0.22, 0.062, 0.22)),
+          trackMat(matDarkMetal.clone()),
+        );
+        sensorCan.position.set(cx, 0.155, cz);
+        const oisRing = new THREE.Mesh(
+          trackGeo(new THREE.TorusGeometry(0.062, 0.012, 8, 16)),
+          trackMat(matCopper.clone()),
+        );
+        oisRing.rotation.x = Math.PI / 2;
+        oisRing.position.set(cx, 0.188, cz);
+        frameGroup.add(sensorCan, oisRing);
+      }
     }
 
-    // Bottom Speaker Grille CNC holes flanking USB-C/Lightning port
     for (const sx of [-0.52, -0.44, -0.36, 0.36, 0.44, 0.52]) {
       const hole = new THREE.Mesh(
         trackGeo(new THREE.CylinderGeometry(0.016, 0.016, 0.02, 8)),
@@ -1134,34 +1541,31 @@ export function buildDeviceModel(
     }
     root.add(frameGroup);
 
-    // 2. Stacked Dual-Layer iPhone Logic Board (Matte Black Apple Silicon Sandwich PCB)
+    // 2. Apple Silicon Logic Board (A12 Rectangular PCB on XR vs A17 Pro Stacked Sandwich on 15 Pro)
     const boardGroup = new THREE.Group();
     const iosPcbTex = trackTex(
-      createPcbTexture('matte_black', 'A17 PRO · SANDWICH PCB', maxAnisotropy, [
-        'A17_PRO',
-        'HYDRA_U2',
-        'PMIC_L1',
-        'NAND_256',
-        'PP_VDD_MAIN',
-        'PP_BATT',
-        'OLED_B2B',
-        'TP_VBUS',
-      ]),
+      createPcbTexture(
+        isXr ? 'dark' : 'matte_black',
+        isXr ? 'A12 BIONIC · XR PCB' : 'A17 PRO · SANDWICH PCB',
+        maxAnisotropy,
+        isXr
+          ? ['A12_BIONIC', 'SN2501', 'PMIC_A12', 'NAND_128', 'PP_VDD', 'PP_BATT', 'LCD_B2B', 'TP_VBUS']
+          : ['A17_PRO', 'HYDRA_U2', 'PMIC_L1', 'NAND_256', 'PP_VDD_MAIN', 'PP_BATT', 'OLED_B2B', 'TP_VBUS'],
+      ),
     );
     const boardMat = makePcbMat(iosPcbTex);
     const upperBoard = new THREE.Mesh(
-      trackGeo(createRoundedSlabGeo(0.72, 0.048, 1.48, 0.06, 0.004, curveSeg)),
+      trackGeo(createRoundedSlabGeo(isXr ? 0.62 : 0.72, 0.046, isXr ? 1.62 : 1.48, 0.06, 0.004, curveSeg)),
       boardMat,
     );
-    upperBoard.position.set(0.38, 0.152, -0.58);
+    upperBoard.position.set(0.38, 0.152, -0.52);
     boardGroup.add(upperBoard);
 
-    // Matte black EMI shield + A17 Pro Silicon Package + NAND + Hydra U2 IC
-    const a17Shield = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.46, 0.026, 0.58)),
-      trackMat(matChipPackage.clone()),
+    const socShield = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.42, 0.026, 0.56)),
+      trackMat(isXr ? matDarkMetal.clone() : matChipPackage.clone()),
     );
-    a17Shield.position.set(0.38, 0.184, -0.52);
+    socShield.position.set(0.38, 0.184, -0.52);
     const hydraIc = new THREE.Mesh(
       trackGeo(new THREE.BoxGeometry(0.18, 0.022, 0.18)),
       trackMat(matChipPackage.clone()),
@@ -1177,7 +1581,7 @@ export function buildDeviceModel(
       trackMat(matGold.clone()),
     );
     b2bOledSocket.position.set(0.12, 0.182, -0.56);
-    boardGroup.add(a17Shield, hydraIc, b2bBattSocket, b2bOledSocket);
+    boardGroup.add(socShield, hydraIc, b2bBattSocket, b2bOledSocket);
 
     const iosPowerLed = new THREE.Mesh(
       trackGeo(new THREE.SphereGeometry(0.032, 12, 12)),
@@ -1194,27 +1598,55 @@ export function buildDeviceModel(
     powerLedMaterials.push(iosPowerLed.material as THREE.MeshStandardMaterial);
     boardGroup.add(iosPowerLed);
 
-    registerPart('ios_mainboard', boardGroup, [0, 0, 0]);
+    const iosScorch = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.12, 0.14, 0.01, 14)),
+      trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0x1c1917,
+          emissive: 0x7c2d12,
+          emissiveIntensity: phoneFault === 'mainboard_short' ? 0.35 : 0,
+          roughness: 0.95,
+          transparent: true,
+          opacity: 0.88,
+        }),
+      ),
+    );
+    iosScorch.position.set(0.3, 0.186, -0.72);
+    iosScorch.visible = phoneFault === 'mainboard_short';
+    boardGroup.add(iosScorch);
 
-    // 3. Signature L-Shaped Li-Ion Battery (2 Joined Cell Lobes + Stretch Pull Tabs + FPC)
+    registerPart('ios_mainboard', boardGroup, [0, 0, 0], undefined, (stage) => {
+      if (stage === 'clean' || stage === 'repaired') {
+        iosScorch.visible = false;
+      }
+    });
+
+    // 3. Rectangular 2942mAh Battery (iPhone XR) vs L-Shaped 4422mAh Dual-Cell Battery (iPhone 15 Pro)
     const iosBatGroup = new THREE.Group();
-    const iosBatTex = trackTex(createBatteryTexture('ios', maxAnisotropy));
+    const iosBatTex = trackTex(createBatteryTexture('ios', maxAnisotropy, modelId));
     const iosBatMat = trackMat(
       new THREE.MeshStandardMaterial({ map: iosBatTex, roughness: 0.5, metalness: 0.16 }),
     );
+    const isSwollenIos = phoneFault === 'swollen_battery';
     const mainCell = new THREE.Mesh(
-      trackGeo(createRoundedSlabGeo(0.76, 0.088, 1.88, 0.05, 0.008, curveSeg)),
+      trackGeo(createRoundedSlabGeo(isXr ? 0.84 : 0.76, 0.088, isXr ? 1.96 : 1.88, 0.05, 0.008, curveSeg)),
       iosBatMat,
     );
-    mainCell.position.set(-0.36, 0.162, 0.18);
-    const lowerFootCell = new THREE.Mesh(
-      trackGeo(createRoundedSlabGeo(0.68, 0.088, 0.86, 0.05, 0.008, curveSeg)),
-      iosBatMat,
-    );
-    lowerFootCell.position.set(0.28, 0.162, 0.68);
-    iosBatGroup.add(mainCell, lowerFootCell);
+    mainCell.scale.set(1, isSwollenIos ? 1.9 : 1, 1);
+    mainCell.position.set(-0.34, isSwollenIos ? 0.2 : 0.162, 0.16);
+    iosBatGroup.add(mainCell);
 
-    // Twin white stretch-release adhesive tabs
+    let lowerFootCell: THREE.Mesh | null = null;
+    if (!isXr) {
+      lowerFootCell = new THREE.Mesh(
+        trackGeo(createRoundedSlabGeo(0.68, 0.088, 0.86, 0.05, 0.008, curveSeg)),
+        iosBatMat,
+      );
+      lowerFootCell.scale.set(1, isSwollenIos ? 1.9 : 1, 1);
+      lowerFootCell.position.set(0.28, isSwollenIos ? 0.2 : 0.162, 0.68);
+      iosBatGroup.add(lowerFootCell);
+    }
+
     for (const tx of [-0.52, -0.2]) {
       const pull = new THREE.Mesh(
         trackGeo(new THREE.BoxGeometry(0.12, 0.008, 0.14)),
@@ -1224,7 +1656,6 @@ export function buildDeviceModel(
       iosBatGroup.add(pull);
     }
 
-    // Battery FPC connector arm reaching logic board B2B socket
     const iosFpcFlex = new THREE.Group();
     iosFpcFlex.position.set(0.05, 0.196, -0.18);
     const iosFlexRibbon = new THREE.Mesh(
@@ -1246,11 +1677,17 @@ export function buildDeviceModel(
       } else if (stage === 'repaired') {
         iosFpcFlex.position.y = 0.196;
         iosFpcFlex.rotation.z = 0;
+        mainCell.scale.set(1, 1, 1);
+        mainCell.position.y = 0.162;
+        if (lowerFootCell) {
+          lowerFootCell.scale.set(1, 1, 1);
+          lowerFootCell.position.y = 0.162;
+        }
         iosBatMat.color.setHex(0xffffff);
       }
     });
 
-    // 4. Lower Charging Port Flex + Taptic Engine Block + Green/White Oxidation Crust
+    // 4. Lower Charging Port Flex + Taptic Engine Block + Corrosion Crust
     const chargeGroup = new THREE.Group();
     const tapticBody = new THREE.Mesh(
       trackGeo(createRoundedSlabGeo(0.84, 0.062, 0.28, 0.03, 0.005, curveSeg)),
@@ -1292,7 +1729,7 @@ export function buildDeviceModel(
       }
     });
 
-    // 5. Stainless Steel EMI Connector Cowling Shield Plate + 4 Micro Tri-Point Screws
+    // 5. Stainless Steel EMI Connector Cowling Shield Plate + 4 Micro Screws
     const shieldGroup = new THREE.Group();
     const shieldPlate = new THREE.Mesh(
       trackGeo(createRoundedSlabGeo(0.28, 0.018, 0.76, 0.03, 0.003, curveSeg)),
@@ -1315,35 +1752,45 @@ export function buildDeviceModel(
     }
     registerPart('ios_shield', shieldGroup, [1.85, -0.18, -0.55]);
 
-    // 6. Hinged Front Super Retina XDR OLED Display Assembly (Ceramic Shield Glass + Dynamic Island + Copper Backplate)
+    // 6. Front Display Assembly (Wide Notch Liquid Retina on XR vs Dynamic Island XDR OLED on 15 Pro)
     const displayGroup = new THREE.Group();
-    const iosScreenTex = trackTex(createPhoneScreenTexture('ios', maxAnisotropy));
+    const isIosLcdFault = phoneFault === 'lcd_broken';
+    const iosScreenTex = trackTex(createPhoneScreenTexture(modelId, maxAnisotropy, isIosLcdFault));
+    const iosCleanScreenTex = isIosLcdFault
+      ? trackTex(createPhoneScreenTexture(modelId, maxAnisotropy, false))
+      : iosScreenTex;
+    const displayMat = trackMat(
+      new THREE.MeshPhysicalMaterial({
+        map: iosScreenTex,
+        roughness: isIosLcdFault ? 0.24 : 0.06,
+        metalness: 0.08,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.03,
+        transparent: true,
+        opacity: 0.94,
+      }),
+    );
     const displayCarrier = new THREE.Mesh(
-      trackGeo(createRoundedSlabGeo(1.66, 0.036, 3.16, 0.22, 0.006, curveSeg)),
-      trackMat(
-        new THREE.MeshPhysicalMaterial({
-          map: iosScreenTex,
-          roughness: 0.06,
-          metalness: 0.08,
-          clearcoat: 1.0,
-          clearcoatRoughness: 0.04,
-          transparent: true,
-          opacity: 0.94,
-        }),
-      ),
+      trackGeo(createRoundedSlabGeo(1.66, 0.036, 3.16, isXr ? 0.25 : 0.22, 0.006, curveSeg)),
+      displayMat,
     );
     displayCarrier.position.y = 0.244;
     displayGroup.add(displayCarrier);
 
-    // Subtle copper/graphite thermal plate & dual curved FPC ribbons visible on underside when lifted
-    const oledBackCopper = new THREE.Mesh(
+    const oledBackPlate = new THREE.Mesh(
       trackGeo(new THREE.BoxGeometry(1.42, 0.006, 2.75)),
-      trackMat(matCopper.clone()),
+      trackMat(isXr ? matAluminum.clone() : matCopper.clone()),
     );
-    oledBackCopper.position.y = 0.224;
-    displayGroup.add(oledBackCopper);
+    oledBackPlate.position.y = 0.224;
+    displayGroup.add(oledBackPlate);
 
-    registerPart('ios_display', displayGroup, [-2.22, -0.2, 0]);
+    registerPart('ios_display', displayGroup, [-2.22, -0.2, 0], undefined, (stage) => {
+      if (stage === 'repaired') {
+        displayMat.map = iosCleanScreenTex;
+        displayMat.roughness = 0.06;
+        displayMat.needsUpdate = true;
+      }
+    });
 
     // 7. 2 Bottom Pentalobe 0.8mm (P2) Security Screws flanking port
     const iosScrewGroup = new THREE.Group();

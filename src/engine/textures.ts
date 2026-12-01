@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { PhoneModelId } from '../types/repair';
+import { PHONE_MODELS } from '../data/phoneModels';
 
 function finalizeColorTexture(canvas: HTMLCanvasElement, anisotropy: number): THREE.CanvasTexture {
   const tex = new THREE.CanvasTexture(canvas);
@@ -318,13 +320,18 @@ export function createBrushedMetalTexture(baseHex: string, anisotropy: number): 
 export function createBatteryTexture(
   style: 'android' | 'android_4g' | 'ios' | 'laptop',
   anisotropy: number,
+  phoneModelId?: PhoneModelId,
 ): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
   canvas.height = 512;
   const ctx = canvas.getContext('2d')!;
+  const spec = phoneModelId ? PHONE_MODELS[phoneModelId] : null;
 
   if (style === 'ios') {
+    const mah = spec?.batteryMah ?? 4422;
+    const code = spec?.batteryCode ?? 'A2866';
+    const wh = ((mah * 3.85) / 1000).toFixed(2);
     // Sleek matte charcoal-black iPhone pouch wrap with crisp light-grey safety print
     ctx.fillStyle = '#111318';
     ctx.fillRect(0, 0, 512, 512);
@@ -333,11 +340,11 @@ export function createBatteryTexture(
     ctx.strokeRect(10, 10, 492, 492);
 
     ctx.fillStyle = '#d1d5db';
-    ctx.font = 'bold 26px "Plus Jakarta Sans", sans-serif';
-    ctx.fillText('Li-ion Battery · 3.87V 17.1Wh', 28, 72);
+    ctx.font = 'bold 25px "Plus Jakarta Sans", sans-serif';
+    ctx.fillText(`Li-ion Battery · 3.85V ${wh}Wh`, 28, 72);
     ctx.fillStyle = '#9ca3af';
     ctx.font = '18px "JetBrains Mono", monospace';
-    ctx.fillText('Model A2866 · 4422 mAh · Li-ion 00', 28, 106);
+    ctx.fillText(`${spec?.name ?? 'iPhone'} · ${code} · ${mah} mAh`, 28, 106);
 
     // Subtle warning strip & Authorized Service print
     ctx.fillStyle = '#1d222c';
@@ -356,20 +363,29 @@ export function createBatteryTexture(
     ctx.font = 'bold 18px "JetBrains Mono", monospace';
     ctx.fillText('PULL TABS ▼        CE · UKCA · UL2054', 28, 458);
   } else if (style === 'android') {
+    const mah = spec?.batteryMah ?? 5000;
+    const code = spec?.batteryCode ?? 'BN5D';
+    const wh = ((mah * 3.87) / 1000).toFixed(1);
+    const hdr =
+      phoneModelId === 'galaxy_a54'
+        ? '#7c3aed'
+        : phoneModelId === 'oppo_a57'
+          ? '#d97706'
+          : '#0284c7';
     ctx.fillStyle = '#1a212e';
     ctx.fillRect(0, 0, 512, 512);
-    ctx.fillStyle = '#f59e0b';
+    ctx.fillStyle = hdr;
     ctx.fillRect(0, 0, 512, 56);
-    ctx.fillStyle = '#090d14';
-    ctx.font = 'bold 26px "Chakra Petch", sans-serif';
-    ctx.fillText('LI-POLYMER · FLAGSHIP 5G CELL', 24, 38);
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = 'bold 24px "Chakra Petch", sans-serif';
+    ctx.fillText(`LI-POLYMER · ${spec?.name?.toUpperCase() ?? '5G CELL'}`, 24, 38);
 
     ctx.fillStyle = '#e2e8f0';
-    ctx.font = 'bold 24px "JetBrains Mono", monospace';
-    ctx.fillText('3.85V === 4500mAh / 17.3Wh', 24, 120);
+    ctx.font = 'bold 23px "JetBrains Mono", monospace';
+    ctx.fillText(`3.87V === ${mah}mAh / ${wh}Wh`, 24, 120);
     ctx.fillStyle = '#94a3b8';
     ctx.font = '18px "Plus Jakarta Sans", sans-serif';
-    ctx.fillText('Max Charge Voltage: 4.45V · Dual-Cell BMS', 24, 158);
+    ctx.fillText(`Model ${code} · Max 4.45V · Dual-Cell BMS`, 24, 158);
     ctx.fillText('Unplug B2B FPC connector before servicing', 24, 192);
 
     // Polarity + and - pad markings near top
@@ -379,20 +395,23 @@ export function createBatteryTexture(
     ctx.fillStyle = '#cbd5e1';
     ctx.fillText('- GND', 350, 294);
   } else if (style === 'android_4g') {
+    const mah = spec?.batteryMah ?? 6000;
+    const code = spec?.batteryCode ?? 'BLP793';
+    const wh = ((mah * 3.87) / 1000).toFixed(1);
     ctx.fillStyle = '#152033';
     ctx.fillRect(0, 0, 512, 512);
-    ctx.fillStyle = '#0ea5e9';
+    ctx.fillStyle = '#eab308';
     ctx.fillRect(0, 0, 512, 56);
     ctx.fillStyle = '#07101f';
-    ctx.font = 'bold 25px "Chakra Petch", sans-serif';
-    ctx.fillText('LI-ION · 4G LTE 4000mAh', 24, 38);
+    ctx.font = 'bold 24px "Chakra Petch", sans-serif';
+    ctx.fillText(`${spec?.name?.toUpperCase() ?? '4G MEGA'} · ${mah}mAh`, 24, 38);
 
     ctx.fillStyle = '#e2e8f0';
-    ctx.font = 'bold 24px "JetBrains Mono", monospace';
-    ctx.fillText('3.8V === 4000mAh / 15.2Wh', 24, 120);
+    ctx.font = 'bold 23px "JetBrains Mono", monospace';
+    ctx.fillText(`3.87V === ${mah}mAh / ${wh}Wh`, 24, 120);
     ctx.fillStyle = '#94a3b8';
     ctx.font = '18px "Plus Jakarta Sans", sans-serif';
-    ctx.fillText('Charge Limit: 4.35V · Model BN4G-40', 24, 158);
+    ctx.fillText(`Charge Limit: 4.40V · Model ${code}`, 24, 158);
     ctx.fillText('Unplug FPC before touching Micro-USB board', 24, 192);
 
     ctx.fillStyle = '#ef4444';
@@ -437,28 +456,112 @@ export function createBatteryTexture(
 }
 
 export function createPhoneScreenTexture(
-  os: 'android' | 'android_4g' | 'ios',
+  osOrModel: 'android' | 'android_4g' | 'ios' | PhoneModelId,
   anisotropy: number,
+  cracked = false,
 ): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
   canvas.height = 1024;
   const ctx = canvas.getContext('2d')!;
 
-  // Deep glossy OLED / IPS black screen panel
+  // Deep glossy OLED / IPS black screen panel with subtle ambient gradient reflection
   const grad = ctx.createLinearGradient(0, 0, 512, 1024);
   grad.addColorStop(0, '#070b12');
-  grad.addColorStop(0.5, '#0b101b');
+  grad.addColorStop(0.45, '#0d1422');
   grad.addColorStop(1, '#05080d');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 512, 1024);
 
+  // Subtle diagonal glass anti-reflective sheen
+  ctx.fillStyle = 'rgba(186, 230, 253, 0.035)';
+  ctx.beginPath();
+  ctx.moveTo(0, 140);
+  ctx.lineTo(512, 0);
+  ctx.lineTo(512, 240);
+  ctx.lineTo(0, 380);
+  ctx.closePath();
+  ctx.fill();
+
+  if (cracked) {
+    // Black-purple OLED/LCD ink bleed patches near bottom-right impact corner
+    const inkGrad = ctx.createRadialGradient(356, 680, 14, 356, 680, 210);
+    inkGrad.addColorStop(0, 'rgba(3, 5, 10, 0.96)');
+    inkGrad.addColorStop(0.42, 'rgba(59, 7, 100, 0.58)');
+    inkGrad.addColorStop(0.75, 'rgba(29, 78, 216, 0.28)');
+    inkGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = inkGrad;
+    ctx.fillRect(90, 420, 420, 540);
+
+    // Dead RGB vertical glitch strips
+    const glitchLines = [
+      { x: 332, w: 4, col: 'rgba(34, 211, 238, 0.65)' },
+      { x: 340, w: 3, col: 'rgba(244, 63, 94, 0.72)' },
+      { x: 352, w: 6, col: 'rgba(163, 230, 53, 0.6)' },
+      { x: 364, w: 2, col: 'rgba(255, 255, 255, 0.55)' },
+    ];
+    for (const gLine of glitchLines) {
+      ctx.fillStyle = gLine.col;
+      ctx.fillRect(gLine.x, 18, gLine.w, 988);
+    }
+
+    // Radial tempered-glass spiderweb shatter lines
+    const cx = 356;
+    const cy = 680;
+    ctx.strokeStyle = 'rgba(226, 232, 240, 0.78)';
+    ctx.lineWidth = 2.4;
+    const rayAngles = [0.2, 0.65, 1.15, 1.75, 2.25, 2.75, 3.3, 3.85, 4.35, 4.9, 5.45, 5.95];
+    rayAngles.forEach((ang, idx) => {
+      const len = 180 + ((idx * 97) % 340);
+      const midX = cx + Math.cos(ang + 0.08) * (len * 0.45);
+      const midY = cy + Math.sin(ang + 0.08) * (len * 0.45);
+      const endX = cx + Math.cos(ang) * len;
+      const endY = cy + Math.sin(ang) * len;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(midX, midY);
+      ctx.lineTo(endX, endY);
+      ctx.stroke();
+    });
+
+    // Concentric fracture rings
+    ctx.strokeStyle = 'rgba(241, 245, 249, 0.45)';
+    ctx.lineWidth = 1.6;
+    [32, 74, 128, 195].forEach((r) => {
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0.4, 5.7);
+      ctx.stroke();
+    });
+
+    // Crushed white glass dust at impact epicenter
+    ctx.fillStyle = 'rgba(248, 250, 252, 0.85)';
+    ctx.beginPath();
+    ctx.arc(cx, cy, 9, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
   // Subtle ceramic bezel line
+  const isThickBezel =
+    osOrModel === 'android_4g' || osOrModel === 'realme_c15' || osOrModel === 'iphone_xr';
   ctx.strokeStyle = '#1e293b';
-  ctx.lineWidth = os === 'android_4g' ? 16 : 10;
+  ctx.lineWidth = isThickBezel ? 18 : 10;
   ctx.strokeRect(10, 10, 492, 1004);
 
-  if (os === 'ios') {
+  if (osOrModel === 'iphone_xr') {
+    // Classic wide iPhone XR Face ID notch + Liquid Retina chin
+    ctx.fillStyle = '#020408';
+    ctx.beginPath();
+    ctx.roundRect(126, 8, 260, 58, [0, 0, 26, 26]);
+    ctx.fill();
+    // Earpiece mesh
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(216, 24, 80, 7);
+    // TrueDepth selfie lens
+    ctx.fillStyle = '#1e3a8a';
+    ctx.beginPath();
+    ctx.arc(322, 34, 9, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (osOrModel === 'ios' || osOrModel === 'iphone_15_pro') {
     // Dynamic Island pill & subtle TrueDepth optical glass reflections
     ctx.fillStyle = '#020408';
     ctx.beginPath();
@@ -468,8 +571,8 @@ export function createPhoneScreenTexture(
     ctx.beginPath();
     ctx.arc(308, 59, 9, 0, Math.PI * 2);
     ctx.fill();
-  } else if (os === 'android_4g') {
-    // Classic 4G waterdrop U-notch + thicker chin bezel
+  } else if (osOrModel === 'android_4g' || osOrModel === 'realme_c15' || osOrModel === 'oppo_a57') {
+    // Mini-drop / Waterdrop U-notch + bottom chin bezel
     ctx.fillStyle = '#020408';
     ctx.fillRect(10, 962, 492, 52);
     ctx.beginPath();
@@ -482,15 +585,155 @@ export function createPhoneScreenTexture(
     ctx.arc(256, 36, 9, 0, Math.PI * 2);
     ctx.fill();
   } else {
-    // Centered AMOLED punch-hole camera
+    // Centered AMOLED punch-hole camera (Redmi Note 11 / Galaxy A54)
     ctx.fillStyle = '#020408';
     ctx.beginPath();
-    ctx.arc(256, 46, 16, 0, Math.PI * 2);
+    ctx.arc(256, 46, 15, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = '#1e40af';
     ctx.beginPath();
-    ctx.arc(256, 46, 8, 0, Math.PI * 2);
+    ctx.arc(256, 46, 7.5, 0, Math.PI * 2);
     ctx.fill();
+  }
+
+  return finalizeColorTexture(canvas, anisotropy);
+}
+
+export function createPhoneBackCoverTexture(
+  phoneModelId: PhoneModelId,
+  anisotropy: number,
+): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 1024;
+  const ctx = canvas.getContext('2d')!;
+
+  if (phoneModelId === 'redmi_note_11') {
+    // Twilight Blue AG frosted matte glass gradient
+    const g = ctx.createLinearGradient(0, 0, 512, 1024);
+    g.addColorStop(0, '#2c5588');
+    g.addColorStop(0.55, '#1e3d66');
+    g.addColorStop(1, '#162b4a');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 512, 1024);
+    // Frosted micro-sparkle grain
+    for (let i = 0; i < 1600; i++) {
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.04)';
+      ctx.fillRect((i * 173) % 512, (i * 257) % 1024, 2, 2);
+    }
+    ctx.save();
+    ctx.translate(82, 875);
+    ctx.rotate(-Math.PI / 2);
+    ctx.fillStyle = 'rgba(226, 232, 240, 0.72)';
+    ctx.font = 'bold 34px "Chakra Petch", sans-serif';
+    ctx.fillText('Redmi', 0, 0);
+    ctx.restore();
+    ctx.fillStyle = 'rgba(203, 213, 225, 0.45)';
+    ctx.font = 'bold 14px "JetBrains Mono", monospace';
+    ctx.fillText('50MP AI QUAD CAMERA', 44, 412);
+  } else if (phoneModelId === 'realme_c15') {
+    // Iconic Realme C15 Geometric Split Marine Blue Polycarbonate shell
+    ctx.fillStyle = '#183b66';
+    ctx.fillRect(0, 0, 512, 1024);
+    // 3 sharp geometric diagonal facets radiating from sensor area
+    ctx.fillStyle = '#1f4f87';
+    ctx.beginPath();
+    ctx.moveTo(0, 290);
+    ctx.lineTo(512, 120);
+    ctx.lineTo(512, 680);
+    ctx.lineTo(0, 520);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = '#132d4f';
+    ctx.beginPath();
+    ctx.moveTo(0, 520);
+    ctx.lineTo(512, 680);
+    ctx.lineTo(512, 1024);
+    ctx.lineTo(0, 1024);
+    ctx.closePath();
+    ctx.fill();
+
+    // Subtle diagonal grip micro-lines
+    ctx.strokeStyle = 'rgba(148, 197, 255, 0.08)';
+    ctx.lineWidth = 2;
+    for (let y = -200; y < 1200; y += 14) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(512, y + 180);
+      ctx.stroke();
+    }
+
+    ctx.save();
+    ctx.translate(86, 865);
+    ctx.rotate(-Math.PI / 2);
+    ctx.fillStyle = 'rgba(241, 245, 249, 0.8)';
+    ctx.font = 'bold 34px "Plus Jakarta Sans", sans-serif';
+    ctx.fillText('realme', 0, 0);
+    ctx.restore();
+  } else if (phoneModelId === 'galaxy_a54') {
+    // Awesome Violet glossy glass sheen
+    const g = ctx.createLinearGradient(0, 0, 512, 1024);
+    g.addColorStop(0, '#7c6fc2');
+    g.addColorStop(0.5, '#6457a6');
+    g.addColorStop(1, '#50458c');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 512, 1024);
+    ctx.fillStyle = 'rgba(248, 250, 252, 0.65)';
+    ctx.font = 'bold 28px "Plus Jakarta Sans", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('SAMSUNG', 256, 845);
+    ctx.textAlign = 'left';
+  } else if (phoneModelId === 'oppo_a57') {
+    // Sunset Glowing Gold OPPO Glow crystal texture
+    const g = ctx.createLinearGradient(0, 0, 512, 1024);
+    g.addColorStop(0, '#d8a662');
+    g.addColorStop(0.5, '#c18744');
+    g.addColorStop(1, '#9c662e');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 512, 1024);
+    for (let i = 0; i < 1400; i++) {
+      ctx.fillStyle = 'rgba(255, 248, 220, 0.045)';
+      ctx.fillRect((i * 131) % 512, (i * 223) % 1024, 2, 2);
+    }
+    ctx.save();
+    ctx.translate(428, 865);
+    ctx.rotate(-Math.PI / 2);
+    ctx.fillStyle = 'rgba(255, 250, 240, 0.78)';
+    ctx.font = 'bold 32px "Plus Jakarta Sans", sans-serif';
+    ctx.fillText('OPPO', 0, 0);
+    ctx.restore();
+  } else if (phoneModelId === 'iphone_xr') {
+    // Glossy Coral Red iPhone XR back glass
+    const g = ctx.createLinearGradient(0, 0, 512, 1024);
+    g.addColorStop(0, '#ee6554');
+    g.addColorStop(0.5, '#e25141');
+    g.addColorStop(1, '#cc4133');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 512, 1024);
+    ctx.strokeStyle = 'rgba(255,255,255,0.32)';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(256, 400, 34, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
+    ctx.font = 'bold 24px "Plus Jakarta Sans", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('iPhone', 256, 840);
+    ctx.textAlign = 'left';
+  } else {
+    // Natural Titanium frosted matte glass (iPhone 15 Pro)
+    const g = ctx.createLinearGradient(0, 0, 512, 1024);
+    g.addColorStop(0, '#7c7870');
+    g.addColorStop(0.5, '#68655e');
+    g.addColorStop(1, '#58554f');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 512, 1024);
+    ctx.strokeStyle = 'rgba(226, 232, 240, 0.14)';
+    ctx.lineWidth = 14;
+    ctx.beginPath();
+    ctx.arc(256, 512, 118, 0, Math.PI * 2);
+    ctx.stroke();
   }
 
   return finalizeColorTexture(canvas, anisotropy);

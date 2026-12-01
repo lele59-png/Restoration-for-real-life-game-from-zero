@@ -76,6 +76,13 @@ const TOOL_INFO_BY_LANG: Record<AppLanguage, LocalizedToolItem[]> = {
       shortName: 'Kamera IR',
       desc: 'Imbas taburan haba PCB untuk mengesan komponen litar pintas, kebocoran arus, atau lampau panas.',
     },
+    {
+      id: 'hot_air',
+      key: '8',
+      name: 'Hot Air Blower (858D)',
+      shortName: 'Hot Air',
+      desc: 'Penyejat haba SMD boleh laras suhu (100–480°C) & angin (10–100%) untuk rework IC, port cas & pelekat skrin.',
+    },
   ],
   id: [
     {
@@ -127,6 +134,13 @@ const TOOL_INFO_BY_LANG: Record<AppLanguage, LocalizedToolItem[]> = {
       shortName: 'Kamera IR',
       desc: 'Pindai distribusi panas PCB untuk menemukan komponen short, bocor arus, atau overheat secara real-time.',
     },
+    {
+      id: 'hot_air',
+      key: '8',
+      name: 'Hot Air Blower (858D)',
+      shortName: 'Hot Air',
+      desc: 'Blower udara panas SMD pengatur suhu (100–480°C) & angin (10–100%) untuk lepas/pasang IC, port & lem layar.',
+    },
   ],
   en: [
     {
@@ -177,6 +191,13 @@ const TOOL_INFO_BY_LANG: Record<AppLanguage, LocalizedToolItem[]> = {
       name: 'IR Thermal Camera (FLIR)',
       shortName: 'IR Camera',
       desc: 'Scan board heat distribution in real time to pinpoint short circuits, current leaks, or overheating.',
+    },
+    {
+      id: 'hot_air',
+      key: '8',
+      name: 'Hot Air Blower (858D)',
+      shortName: 'Hot Air',
+      desc: 'Adjustable SMD hot air gun (100–480°C) & airflow (10–100%) for IC rework, charging ports & screen adhesive.',
     },
   ],
 };
@@ -547,7 +568,7 @@ export interface UiTextDictionary {
     languageLabel: string;
     languageHint: string;
     graphicsLabel: string;
-    graphicsOptions: Array<{ id: 'low' | 'medium' | 'high'; label: string; desc: string }>;
+    graphicsOptions: Array<{ id: 'low' | 'medium' | 'high' | 'ultra'; label: string; desc: string }>;
     fpsLabel: string;
     fpsUnlimited: string;
     renderScaleLabel: string;
@@ -886,7 +907,8 @@ export const UI_TEXT: Record<AppLanguage, UiTextDictionary> = {
       graphicsOptions: [
         { id: 'low', label: 'Rendah (Anti-Lag)', desc: 'MSAA mati, poli ringkas, paling ringan' },
         { id: 'medium', label: 'Sederhana', desc: 'Seimbang, cahaya lembut & anti-alias' },
-        { id: 'high', label: 'Tinggi (Realistik)', desc: 'Pencahayaan bengkel penuh & bayang tajam' },
+        { id: 'high', label: 'Tinggi (Realistik)', desc: 'Cahaya studio softbox & bayang 2K tajam' },
+        { id: 'ultra', label: 'Ultra (Real-Life)', desc: 'Bayang 4K, pantulan HDR & bloom halus' },
       ],
       fpsLabel: 'Had Sasaran FPS',
       fpsUnlimited: 'Tanpa Had',
@@ -936,7 +958,7 @@ export const UI_TEXT: Record<AppLanguage, UiTextDictionary> = {
       subtitle: 'Beli stok komponen sebelum servis — pembaikan menggunakan alat ganti secara nyata',
       balanceLabel: 'Baki Dana Bengkel',
       grantBtn: '+ Dana Kecemasan',
-      grantTooltip: 'Dana Bantuan Kecemasan (+Ƶ120)',
+      grantTooltip: 'Dana Bantuan Kecemasan (+Ƶ120 zer)',
       totalStockLabel: 'Jumlah Unit Stok',
       lowStockLabel: 'Item Stok Rendah',
       requiredPartsTitle: 'Alat Ganti Diperlukan:',
@@ -1124,6 +1146,7 @@ export const UI_TEXT: Record<AppLanguage, UiTextDictionary> = {
         safety: 'Safety K3',
         multimeter: 'Multimeter',
         solder: 'Solder & Fluks',
+        hot_air: 'Hot Air Blower',
         thermal: 'Berus IPA / Pes Termal',
         thermal_cam: 'Kamera Termal IR',
       },
@@ -1259,7 +1282,8 @@ export const UI_TEXT: Record<AppLanguage, UiTextDictionary> = {
       graphicsOptions: [
         { id: 'low', label: 'Rendah (Anti-Lag)', desc: 'MSAA mati, poli sederhana, paling ringan' },
         { id: 'medium', label: 'Sedang', desc: 'Seimbang, cahaya lembut & anti-alias' },
-        { id: 'high', label: 'Tinggi (Realistis)', desc: 'Pencahayaan bengkel penuh & bayangan tajam' },
+        { id: 'high', label: 'Tinggi (Realistis)', desc: 'Cahaya studio softbox & bayangan 2K tajam' },
+        { id: 'ultra', label: 'Ultra (Real-Life)', desc: 'Bayangan 4K, pantulan HDR & bloom halus' },
       ],
       fpsLabel: 'Batas Target FPS',
       fpsUnlimited: 'Tanpa Batas',
@@ -1309,7 +1333,7 @@ export const UI_TEXT: Record<AppLanguage, UiTextDictionary> = {
       subtitle: 'Beli stok komponen sebelum servis — perbaikan mengonsumsi sparepart secara nyata',
       balanceLabel: 'Saldo Bengkel',
       grantBtn: '+ Dana Darurat',
-      grantTooltip: 'Dana Bantuan Darurat (+Ƶ120)',
+      grantTooltip: 'Dana Bantuan Darurat (+Ƶ120 zer)',
       totalStockLabel: 'Total Unit Stok',
       lowStockLabel: 'Item Stok Menipis',
       requiredPartsTitle: 'Kebutuhan Part:',
@@ -1497,6 +1521,7 @@ export const UI_TEXT: Record<AppLanguage, UiTextDictionary> = {
         safety: 'Safety K3',
         multimeter: 'Multimeter',
         solder: 'Solder & Flux',
+        hot_air: 'Hot Air Blower',
         thermal: 'Kuas IPA / Pasta Termal',
         thermal_cam: 'Kamera Termal IR',
       },
@@ -1632,7 +1657,8 @@ export const UI_TEXT: Record<AppLanguage, UiTextDictionary> = {
       graphicsOptions: [
         { id: 'low', label: 'Low (Anti-Lag)', desc: 'MSAA off, lightweight geometry & lights' },
         { id: 'medium', label: 'Medium', desc: 'Balanced soft shadows & anti-aliasing' },
-        { id: 'high', label: 'High (Realistic)', desc: 'Full studio bench lighting & crisp shadows' },
+        { id: 'high', label: 'High (Realistic)', desc: 'Studio softbox lights & 2K crisp shadows' },
+        { id: 'ultra', label: 'Ultra (Real-Life)', desc: '4K shadows, HDR reflections & subtle bloom' },
       ],
       fpsLabel: 'Target FPS Cap',
       fpsUnlimited: 'Unlimited',
@@ -1682,7 +1708,7 @@ export const UI_TEXT: Record<AppLanguage, UiTextDictionary> = {
       subtitle: 'Purchase replacement stock before servicing — repairs consume parts realistically',
       balanceLabel: 'Workshop Balance',
       grantBtn: '+ Emergency Grant',
-      grantTooltip: 'Emergency Workshop Grant (+Ƶ120)',
+      grantTooltip: 'Emergency Workshop Grant (+Ƶ120 zer)',
       totalStockLabel: 'Total Units in Stock',
       lowStockLabel: 'Low Stock Items',
       requiredPartsTitle: 'Required Parts:',
@@ -1870,6 +1896,7 @@ export const UI_TEXT: Record<AppLanguage, UiTextDictionary> = {
         safety: 'Safety Tool',
         multimeter: 'Multimeter',
         solder: 'Solder & Flux',
+        hot_air: 'Hot Air Blower',
         thermal: 'IPA Brush / Paste',
         thermal_cam: 'IR Thermal Camera',
       },

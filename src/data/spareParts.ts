@@ -1,14 +1,19 @@
 import { DEVICE_CASES } from './devices';
 import {
   DeviceId,
+  PhoneFaultType,
   RepairDifficulty,
   ServicePayoutSummary,
   SparePartCatalogItem,
   SparePartCategory,
   SparePartId,
   SparePartsInventoryState,
+  SparePartStockEntry,
   StepActionKind,
+  SupplySection,
 } from '../types/repair';
+
+export const SUPPLY_SECTIONS: SupplySection[] = ['soldering', 'cleaning', 'components'];
 
 export const SPARE_PART_CATEGORIES: SparePartCategory[] = [
   'Kapasitor & Fuse',
@@ -22,6 +27,7 @@ export const SPARE_PART_CATALOG: SparePartCatalogItem[] = [
     id: 'part_elco_cap',
     sku: 'CAP-2200U-16V',
     name: 'Kapasitor Elco Low-ESR 2200µF 16V',
+    supplySection: 'components',
     category: 'Kapasitor & Fuse',
     specs: '105°C · Radial · Filter Rail +12V / +5V',
     unitPrice: 18,
@@ -36,6 +42,7 @@ export const SPARE_PART_CATALOG: SparePartCatalogItem[] = [
     id: 'part_hv_cap',
     sku: 'CAP-470U-400V',
     name: 'Kapasitor Elco Primer 400V 470µF',
+    supplySection: 'components',
     category: 'Kapasitor & Fuse',
     specs: 'Snap-In · Bulk Bus 310V DC · 105°C',
     unitPrice: 42,
@@ -50,6 +57,7 @@ export const SPARE_PART_CATALOG: SparePartCatalogItem[] = [
     id: 'part_glass_fuse',
     sku: 'FUSE-T5A-250V',
     name: 'Sekring Kaca T5A 250V AC (Slow-Blow)',
+    supplySection: 'components',
     category: 'Kapasitor & Fuse',
     specs: '5×20mm · Kaca Transparan · Proteksi Primer',
     unitPrice: 8,
@@ -64,6 +72,7 @@ export const SPARE_PART_CATALOG: SparePartCatalogItem[] = [
     id: 'part_resistor_ceramic',
     sku: 'RES-5W-2K2-0R22',
     name: 'Resistor Keramik Semen 5W (2.2kΩ / 0.22Ω)',
+    supplySection: 'components',
     category: 'Resistor & SMD',
     specs: 'Wirewound ±5% · Tahan Panas Tinggi',
     unitPrice: 12,
@@ -78,6 +87,7 @@ export const SPARE_PART_CATALOG: SparePartCatalogItem[] = [
     id: 'part_resistor_smd',
     sku: 'RES-SMD-0603-KIT',
     name: 'Kit Resistor SMD 0603 & Metal-Film 1/4W',
+    supplySection: 'components',
     category: 'Resistor & SMD',
     specs: '10Ω – 100kΩ · Toleransi ±1% (Strip 20 pcs)',
     unitPrice: 22,
@@ -98,6 +108,7 @@ export const SPARE_PART_CATALOG: SparePartCatalogItem[] = [
     id: 'part_lipo_battery',
     sku: 'BAT-LIPO-4500',
     name: 'Baterai Li-Po Android 3.85V 4500mAh',
+    supplySection: 'components',
     category: 'Baterai & Display',
     specs: '17.3Wh · Konektor FPC B2B & IC BMS',
     unitPrice: 95,
@@ -112,6 +123,7 @@ export const SPARE_PART_CATALOG: SparePartCatalogItem[] = [
     id: 'part_4g_battery',
     sku: 'BAT-LIION-4000-4G',
     name: 'Baterai Li-Ion 4G LTE 3.8V 4000mAh',
+    supplySection: 'components',
     category: 'Baterai & Display',
     specs: '15.2Wh · Pouch BMS & Konektor FPC',
     unitPrice: 78,
@@ -126,6 +138,7 @@ export const SPARE_PART_CATALOG: SparePartCatalogItem[] = [
     id: 'part_ios_battery',
     sku: 'BAT-IOS-L4422',
     name: 'Baterai Li-Ion L-Shape iPhone 3.87V 4422mAh',
+    supplySection: 'components',
     category: 'Baterai & Display',
     specs: '17.1Wh · Desain L-Shape & Strip Stretch-Release',
     unitPrice: 118,
@@ -140,6 +153,7 @@ export const SPARE_PART_CATALOG: SparePartCatalogItem[] = [
     id: 'part_led_strip',
     sku: 'LED-BAR-6X3V',
     name: 'Strip Backlight SMD LED 3V (6-LED Bar)',
+    supplySection: 'components',
     category: 'Baterai & Display',
     specs: 'PCB Aluminium · 18V Seri · Lensa Diffuser',
     unitPrice: 65,
@@ -154,6 +168,7 @@ export const SPARE_PART_CATALOG: SparePartCatalogItem[] = [
     id: 'part_thermal_paste',
     sku: 'THM-PASTE-85W',
     name: 'Suntikan Pasta Termal 4g (8.5 W/m·K)',
+    supplySection: 'soldering',
     category: 'Termal & Solder',
     specs: 'Non-Konduktif · Viskositas Tinggi · CPU/GPU',
     unitPrice: 45,
@@ -168,6 +183,7 @@ export const SPARE_PART_CATALOG: SparePartCatalogItem[] = [
     id: 'part_ipa_cleaner',
     sku: 'CHM-IPA99-CLN',
     name: 'Cairan IPA 99% & Contact Cleaner',
+    supplySection: 'cleaning',
     category: 'Termal & Solder',
     specs: 'Cepat Menguap · Tanpa Residu · ESD Safe',
     unitPrice: 28,
@@ -179,9 +195,32 @@ export const SPARE_PART_CATALOG: SparePartCatalogItem[] = [
     usageSummary: 'Membersihkan kerak oksidasi USB-C/Micro-USB/Lightning, debu kipas/die, dan oksidasi potensio.',
   },
   {
+    id: 'part_esd_brush_swab',
+    sku: 'CLN-ESD-BRUSH-KIT',
+    name: 'Berus ESD Anti-Statik & Kapas Bebas Habuk',
+    supplySection: 'cleaning',
+    category: 'Termal & Solder',
+    specs: 'Set 2 Berus ESD + 50 Cotton Swab · Anti-Static',
+    unitPrice: 16,
+    bulkQty: 4,
+    bulkPrice: 56,
+    defaultStock: 3,
+    defaultMinStock: 2,
+    compatibleDevices: [
+      'smartphone_android',
+      'smartphone_4g',
+      'smartphone_ios',
+      'laptop',
+      'amplifier',
+      'psu',
+    ],
+    usageSummary: 'Menggosok & menyapu habuk PCB, port pengecasan, dan sisa pasta termal kering tanpa statik.',
+  },
+  {
     id: 'part_solder_flux',
     sku: 'SLD-SN63-FLUX',
     name: 'Timah Solder 0.8mm + Flux Rosin No-Clean',
+    supplySection: 'soldering',
     category: 'Termal & Solder',
     specs: 'Sn63/Pb37 Eutektik · Titik Leleh 183°C',
     unitPrice: 32,
@@ -199,7 +238,105 @@ export const SPARE_PART_CATALOG: SparePartCatalogItem[] = [
     ],
     usageSummary: 'Menyolder ulang kaki IC audio retak (cold solder joint) dengan hasil mengilap.',
   },
+  {
+    id: 'part_solder_wick',
+    sku: 'SLD-WICK-25MM',
+    name: 'Dawai Serap Timah (Solder Wick 2.5mm) + Tip Brass',
+    supplySection: 'soldering',
+    category: 'Termal & Solder',
+    specs: 'Anyaman Kuprum Berfluks 1.5m · Span Tembaga Pembersih Mata',
+    unitPrice: 20,
+    bulkQty: 4,
+    bulkPrice: 70,
+    defaultStock: 2,
+    defaultMinStock: 1,
+    compatibleDevices: ['psu', 'monitor', 'amplifier', 'smartphone_android', 'smartphone_4g', 'smartphone_ios'],
+    usageSummary: 'Menyedut timah lama ketika menanggalkan kaki komponen & menjaga kebersihan mata besi solder.',
+  },
+  {
+    id: 'part_charging_port',
+    sku: 'PORT-CHG-UNI',
+    name: 'Modul Port Charger (USB-C / Micro-USB / Lightning)',
+    supplySection: 'components',
+    category: 'Resistor & SMD',
+    specs: 'Sub-Board & Pin Kuprum VBUS 5V/9V · Jalur Data CC',
+    unitPrice: 18,
+    bulkQty: 4,
+    bulkPrice: 64,
+    defaultStock: 3,
+    defaultMinStock: 1,
+    compatibleDevices: ['smartphone_android', 'smartphone_4g', 'smartphone_ios'],
+    usageSummary: 'Menggantikan soket/port pengecasan yang patah, longgar, atau terbakar.',
+  },
+  {
+    id: 'part_lcd_screen',
+    sku: 'DSP-LCD-AMOLED',
+    name: 'Panel Skrin LCD / OLED & Digitizer Touch',
+    supplySection: 'components',
+    category: 'Baterai & Display',
+    specs: 'Full Assembly + Kaca Pelindung & Kabel Flex B2B',
+    unitPrice: 55,
+    bulkQty: 3,
+    bulkPrice: 150,
+    defaultStock: 2,
+    defaultMinStock: 1,
+    compatibleDevices: ['smartphone_android', 'smartphone_4g', 'smartphone_ios'],
+    usageSummary: 'Menggantikan skrin telefon yang retak, gelap, bergaris, atau sentuhan mati.',
+  },
+  {
+    id: 'part_power_flex',
+    sku: 'BTN-PWR-FLEX',
+    name: 'Flex Suis Butang On/Off (Power Key Tactile)',
+    supplySection: 'components',
+    category: 'Resistor & SMD',
+    specs: 'Suis Mikro Kubah Logam + Pita Kuprum FPC',
+    unitPrice: 16,
+    bulkQty: 5,
+    bulkPrice: 68,
+    defaultStock: 3,
+    defaultMinStock: 1,
+    compatibleDevices: ['smartphone_android', 'smartphone_4g', 'smartphone_ios'],
+    usageSummary: 'Menggantikan butang kuasa telefon yang tenggelam, teroksida, atau sangkut bootloop.',
+  },
+  {
+    id: 'part_pmic_ic',
+    sku: 'IC-PMIC-VCC',
+    name: 'Cip PMIC & Kapasitor Penapis SMD VCC_MAIN',
+    supplySection: 'components',
+    category: 'Resistor & SMD',
+    specs: 'IC Pengurusan Kuasa BGA/QFN + Kit Kapasitor 0402',
+    unitPrice: 28,
+    bulkQty: 4,
+    bulkPrice: 98,
+    defaultStock: 2,
+    defaultMinStock: 1,
+    compatibleDevices: ['smartphone_android', 'smartphone_4g', 'smartphone_ios'],
+    usageSummary: 'Menggantikan cip PMIC dan kapasitor SMD yang menyebabkan litar pintas papan induk.',
+  },
 ];
+
+export function getSupplySectionSummary(
+  stock: Record<SparePartId, SparePartStockEntry>,
+  section: SupplySection | 'all',
+): { totalItems: number; totalUnits: number; lowCount: number; outCount: number } {
+  let totalItems = 0;
+  let totalUnits = 0;
+  let lowCount = 0;
+  let outCount = 0;
+
+  for (const item of SPARE_PART_CATALOG) {
+    if (section !== 'all' && item.supplySection !== section) continue;
+    totalItems++;
+    const entry = stock[item.id];
+    const qty = entry?.quantity ?? item.defaultStock;
+    const min = entry?.minThreshold ?? item.defaultMinStock;
+    totalUnits += qty;
+    if (qty === 0) outCount++;
+    else if (qty < min) lowCount++;
+  }
+
+  return { totalItems, totalUnits, lowCount, outCount };
+}
 
 export const SPARE_PART_MAP: Record<SparePartId, SparePartCatalogItem> = Object.fromEntries(
   SPARE_PART_CATALOG.map((item) => [item.id, item]),
@@ -221,7 +358,7 @@ export const DEVICE_REPAIR_REWARDS: Record<DeviceId, number> = {
 export function formatZDollar(amount: number): string {
   const abs = Math.round(Math.abs(amount));
   const formatted = abs.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-  return amount < 0 ? `-Ƶ${formatted}` : `Ƶ${formatted}`;
+  return amount < 0 ? `-Ƶ${formatted} zer` : `Ƶ${formatted} zer`;
 }
 
 export function formatRupiah(amount: number): string {
@@ -246,6 +383,30 @@ export function getRequiredSparePartForStep(
     if (targetPartId === 'sm_battery') return 'part_lipo_battery';
     if (targetPartId === 's4g_battery') return 'part_4g_battery';
     if (targetPartId === 'ios_battery') return 'part_ios_battery';
+    if (
+      targetPartId === 'sm_usbc_board' ||
+      targetPartId === 's4g_usb_board' ||
+      targetPartId === 'ios_charge_flex'
+    ) {
+      return 'part_charging_port';
+    }
+    if (targetPartId === 'sm_lcd' || targetPartId === 's4g_lcd' || targetPartId === 'ios_display') {
+      return 'part_lcd_screen';
+    }
+    if (
+      targetPartId === 'sm_power_btn' ||
+      targetPartId === 's4g_power_btn' ||
+      targetPartId === 'ios_power_btn'
+    ) {
+      return 'part_power_flex';
+    }
+    if (
+      targetPartId === 'sm_mainboard' ||
+      targetPartId === 's4g_mainboard' ||
+      targetPartId === 'ios_mainboard'
+    ) {
+      return 'part_pmic_ic';
+    }
     if (targetPartId === 'psu_fuse') return 'part_glass_fuse';
     if (targetPartId === 'psu_out_caps') return 'part_elco_cap';
     if (targetPartId === 'mon_led_strip') return 'part_led_strip';
@@ -255,7 +416,33 @@ export function getRequiredSparePartForStep(
 
 export function getDeviceRequiredSpareParts(
   deviceId: DeviceId,
+  phoneFault?: PhoneFaultType,
 ): Array<{ part: SparePartCatalogItem; qtyNeeded: number }> {
+  if (
+    phoneFault &&
+    (deviceId === 'smartphone_android' ||
+      deviceId === 'smartphone_4g' ||
+      deviceId === 'smartphone_ios')
+  ) {
+    const batId: SparePartId =
+      deviceId === 'smartphone_ios'
+        ? 'part_ios_battery'
+        : deviceId === 'smartphone_4g'
+          ? 'part_4g_battery'
+          : 'part_lipo_battery';
+    const faultPartMap: Record<PhoneFaultType, SparePartId> = {
+      swollen_battery: batId,
+      charging_port: 'part_charging_port',
+      lcd_broken: 'part_lcd_screen',
+      power_button: 'part_power_flex',
+      mainboard_short: 'part_pmic_ic',
+    };
+    return [
+      { part: SPARE_PART_MAP.part_ipa_cleaner, qtyNeeded: 1 },
+      { part: SPARE_PART_MAP[faultPartMap[phoneFault]], qtyNeeded: 1 },
+    ];
+  }
+
   const deviceCase = DEVICE_CASES[deviceId];
   const counts = new Map<SparePartId, number>();
 
@@ -285,8 +472,9 @@ export function getDeviceRequiredSpareParts(
 export function getDeviceMissingPartsCount(
   deviceId: DeviceId,
   stock: Record<SparePartId, { quantity: number }>,
+  phoneFault?: PhoneFaultType,
 ): number {
-  const reqs = getDeviceRequiredSpareParts(deviceId);
+  const reqs = getDeviceRequiredSpareParts(deviceId, phoneFault);
   let missing = 0;
   for (const req of reqs) {
     if ((stock[req.part.id]?.quantity ?? 0) < req.qtyNeeded) {

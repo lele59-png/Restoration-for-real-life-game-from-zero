@@ -15,6 +15,7 @@ export type ToolId =
   | 'safety'
   | 'multimeter'
   | 'solder'
+  | 'hot_air'
   | 'thermal'
   | 'thermal_cam';
 
@@ -28,8 +29,34 @@ export type MultimeterMode =
 
 export type CameraPreset = 'overview' | 'top' | 'macro' | 'angle';
 
-export type GraphicsQuality = 'low' | 'medium' | 'high';
+export type GraphicsQuality = 'low' | 'medium' | 'high' | 'ultra';
 export type FpsLimitOption = 30 | 60 | 120 | 0; // 0 = Unlimited
+
+export type PhoneModelId =
+  | 'redmi_note_11'
+  | 'galaxy_a54'
+  | 'oppo_a57'
+  | 'realme_c15'
+  | 'iphone_xr'
+  | 'iphone_15_pro';
+
+export interface PhoneModelSpec {
+  id: PhoneModelId;
+  baseDeviceId: 'smartphone_android' | 'smartphone_4g' | 'smartphone_ios';
+  brand: string;
+  name: string;
+  year: string;
+  socChip: string;
+  batteryCode: string;
+  batteryMah: number;
+  pcbVariant: 'dark' | 'green' | 'matte_black';
+  backFinishHex: number;
+  frameHex: number;
+  accentHex: number;
+  exteriorSummary: Record<AppLanguage, string>;
+  interiorSummary: Record<AppLanguage, string>;
+  complaints: Record<AppLanguage, string[]>;
+}
 
 export interface RepairSettings {
   language: AppLanguage;
@@ -315,16 +342,29 @@ export interface RepairJournalSession {
   entries: RepairJournalEntry[];
 }
 
+export type SupplySection = 'soldering' | 'cleaning' | 'components';
+
 export type SparePartCategory =
   | 'Kapasitor & Fuse'
   | 'Resistor & SMD'
   | 'Baterai & Display'
   | 'Termal & Solder';
 
+export type PhoneFaultType =
+  | 'charging_port'
+  | 'swollen_battery'
+  | 'lcd_broken'
+  | 'power_button'
+  | 'mainboard_short';
+
 export type SparePartId =
   | 'part_lipo_battery'
   | 'part_4g_battery'
   | 'part_ios_battery'
+  | 'part_charging_port'
+  | 'part_lcd_screen'
+  | 'part_power_flex'
+  | 'part_pmic_ic'
   | 'part_led_strip'
   | 'part_elco_cap'
   | 'part_hv_cap'
@@ -333,12 +373,15 @@ export type SparePartId =
   | 'part_resistor_smd'
   | 'part_thermal_paste'
   | 'part_ipa_cleaner'
-  | 'part_solder_flux';
+  | 'part_solder_flux'
+  | 'part_solder_wick'
+  | 'part_esd_brush_swab';
 
 export interface SparePartCatalogItem {
   id: SparePartId;
   sku: string;
   name: string;
+  supplySection: SupplySection;
   category: SparePartCategory;
   specs: string;
   unitPrice: number;
@@ -421,6 +464,8 @@ export interface CustomerOrder {
   customerName: string;
   appearance: CustomerAppearance;
   deviceId: DeviceId;
+  phoneModelId?: PhoneModelId;
+  phoneFault?: PhoneFaultType;
   difficulty: RepairDifficulty;
   serviceTag: string;
   complaint: string;
@@ -429,6 +474,19 @@ export interface CustomerOrder {
   qrReference: string;
   arrivedAt: number;
   status: 'waiting' | 'active' | 'ready_to_pay';
+}
+
+export interface CustomerSpeechBubble {
+  orderId: string;
+  customerName: string;
+  deviceName: string;
+  faultLabel: string;
+  complaint: string;
+  paymentMethod: PaymentMethod;
+  xPct: number;
+  yPct: number;
+  distance: number;
+  status: CustomerOrder['status'];
 }
 
 export interface SolderThermalState {
@@ -454,3 +512,26 @@ export interface ScrubCleanState {
   progress: number;
   isMoving: boolean;
 }
+
+export interface HotAirSettings {
+  tempC: number; // 100..480 °C
+  airflow: number; // 10..100 %
+}
+
+export type ToolMaintenanceKind = 'battery' | 'hardware';
+export type ToolMaintenanceCondition = 'good' | 'low' | 'broken';
+
+export interface SingleToolMaintenanceState {
+  toolId: ToolId;
+  kind: ToolMaintenanceKind;
+  level: number; // 0..100 (% battery or tip/element health)
+  condition: ToolMaintenanceCondition;
+  repairCount: number;
+  replaceCount: number;
+}
+
+export interface ToolMaintenanceState {
+  tools: Record<ToolId, SingleToolMaintenanceState>;
+  lastUpdatedAt: string;
+}
+

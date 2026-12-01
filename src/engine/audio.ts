@@ -25,6 +25,15 @@ interface FanLoopNodes {
   busGain: GainNode;
 }
 
+interface HotAirLoopNodes {
+  airSource: AudioBufferSourceNode;
+  airFilter: BiquadFilterNode;
+  airGain: GainNode;
+  motorOsc: OscillatorNode;
+  motorGain: GainNode;
+  busGain: GainNode;
+}
+
 export interface MultimeterAudioContext {
   mode: MultimeterMode;
   reading: MultimeterReading;
@@ -43,6 +52,9 @@ class RepairAudioEngine {
   private hoverCategory: PartSpec['category'] | null = null;
   private solderHum: SolderHumNodes | null = null;
   private fanLoop: FanLoopNodes | null = null;
+  private hotAirLoop: HotAirLoopNodes | null = null;
+  private hotAirAirflow = 60;
+  private hotAirTempC = 350;
   private poweredFanDevice: DeviceId | null = null;
 
   public setEnabled(enabled: boolean): void {
@@ -61,6 +73,8 @@ class RepairAudioEngine {
     } else {
       if (this.activeTool === 'solder') {
         this.startSolderHum();
+      } else if (this.activeTool === 'hot_air') {
+        this.startHotAirLoop(this.hotAirAirflow, this.hotAirTempC);
       }
       if (this.poweredFanDevice) {
         this.startFanLoop(this.poweredFanDevice);
@@ -125,11 +139,49 @@ class RepairAudioEngine {
 
   public setActiveToolLoop(tool: ToolId): void {
     this.activeTool = tool;
-    if (!this.enabled || tool !== 'solder') {
+    if (!this.enabled) {
       this.stopSolderHum();
+      this.stopHotAirLoop();
       return;
     }
-    this.startSolderHum();
+    if (tool === 'solder') {
+      this.stopHotAirLoop();
+      this.startSolderHum();
+    } else if (tool === 'hot_air') {
+      this.stopSolderHum();
+      this.startHotAirLoop(this.hotAirAirflow, this.hotAirTempC);
+    } else {
+      this.stopSolderHum();
+      this.stopHotAirLoop();
+    }
+  }
+
+  public setHotAirParams(airflowPct: number, tempC: number, isBlowingOnBoard = false): void {
+    this.hotAirAirflow = Math.max(10, Math.min(100, airflowPct));
+    this.hotAirTempC = Math.max(100, Math.min(480, tempC));
+    if (!this.ctx || !this.hotAirLoop || !this.enabled) return;
+
+    const now = this.ctx.currentTime;
+    const airNorm = (this.hotAirAirflow - 10) / 90; // 0..1
+    const tempNorm = (this.hotAirTempC - 100) / 380; // 0..1
+    const boost = isBlowingOnBoard ? 1.35 : 0.72;
+
+    this.hotAirLoop.airFilter.frequency.setTargetAtTime(
+      520 + airNorm * 1450 + tempNorm * 280,
+      now,
+      0.06,
+    );
+    this.hotAirLoop.airGain.gain.setTargetAtTime(
+      (0.01 + airNorm * 0.032) * boost,
+      now,
+      0.06,
+    );
+    this.hotAirLoop.motorOsc.frequency.setTargetAtTime(115 + airNorm * 165, now, 0.06);
+    this.hotAirLoop.motorGain.gain.setTargetAtTime(
+      (0.004 + airNorm * 0.008) * boost,
+      now,
+      0.06,
+    );
   }
 
   public setToolHoverActive(hovering: boolean, category: PartSpec['category'] | null = null): void {
@@ -334,10 +386,91 @@ class RepairAudioEngine {
     }
   }
 
+  private startHotAirLoop(airflowPct: number, tempC: number): void {
+    if (this.hotAirLoop || !this.enabled) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const out = this.getOutputNode(ctx);
+    const airNorm = Math.max(0, Math.min(1, (airflowPct - 10) / 90));
+    const tempNorm = Math.max(0, Math.min(1, (tempC - 100) / 380));
+
+    const busGain = ctx.createGain();
+    busGain.gain.setValueAtTime(0.0001, now);
+    busGain.gain.linearRampToValueAtTime(1.0, now + 0.25);
+    busGain.connect(out);
+
+    const airSource = ctx.createBufferSource();
+    airSource.buffer = this.getNoiseBuffer(ctx);
+    airSource.loop = true;
+
+    const airFilter = ctx.createBiquadFilter();
+    airFilter.type = 'bandpass';
+    airFilter.frequency.setValueAtTime(520 + airNorm * 1450 + tempNorm * 280, now);
+    airFilter.Q.setValueAtTime(1.25, now);
+
+    const airGain = ctx.createGain();
+    airGain.gain.setValueAtTime((0.01 + airNorm * 0.032) * 0.72, now);
+
+    airSource.connect(airFilter);
+    airFilter.connect(airGain);
+    airGain.connect(busGain);
+
+    const motorOsc = ctx.createOscillator();
+    motorOsc.type = 'triangle';
+    motorOsc.frequency.setValueAtTime(115 + airNorm * 165, now);
+
+    const motorFilter = ctx.createBiquadFilter();
+    motorFilter.type = 'lowpass';
+    motorFilter.frequency.setValueAtTime(340, now);
+
+    const motorGain = ctx.createGain();
+    motorGain.gain.setValueAtTime((0.004 + airNorm * 0.008) * 0.72, now);
+
+    motorOsc.connect(motorFilter);
+    motorFilter.connect(motorGain);
+    motorGain.connect(busGain);
+
+    airSource.start(now);
+    motorOsc.start(now);
+
+    this.hotAirLoop = { airSource, airFilter, airGain, motorOsc, motorGain, busGain };
+  }
+
+  private stopHotAirLoop(): void {
+    const nodes = this.hotAirLoop;
+    if (!nodes) return;
+    this.hotAirLoop = null;
+
+    const ctx = this.ctx;
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    try {
+      nodes.busGain.gain.cancelScheduledValues(now);
+      nodes.busGain.gain.setValueAtTime(nodes.busGain.gain.value, now);
+      nodes.busGain.gain.linearRampToValueAtTime(0.0001, now + 0.12);
+      const stopAt = now + 0.14;
+      nodes.airSource.stop(stopAt);
+      nodes.motorOsc.stop(stopAt);
+      window.setTimeout(() => {
+        try {
+          nodes.busGain.disconnect();
+        } catch {
+          // ignore
+        }
+      }, 180);
+    } catch {
+      // ignore cleanup race
+    }
+  }
+
   public stopAllLoops(): void {
     this.poweredFanDevice = null;
     this.stopSolderHum();
     this.stopFanLoop();
+    this.stopHotAirLoop();
   }
 
   // ==========================================
@@ -357,6 +490,25 @@ class RepairAudioEngine {
 
     if (tool === 'multimeter') {
       this.playMultimeterDialClick();
+      return;
+    }
+
+    if (tool === 'hot_air') {
+      const src = ctx.createBufferSource();
+      src.buffer = this.getNoiseBuffer(ctx);
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(680, now);
+      filter.frequency.exponentialRampToValueAtTime(1480, now + 0.11);
+      filter.Q.setValueAtTime(1.3, now);
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.045, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+      src.connect(filter);
+      filter.connect(gain);
+      gain.connect(out);
+      src.start(now);
+      src.stop(now + 0.13);
       return;
     }
 
@@ -1468,6 +1620,57 @@ class RepairAudioEngine {
     filter.connect(gain);
     gain.connect(out);
     src.start(now);
+  }
+
+  public playMaintenanceAction(kind: 'battery' | 'repair' | 'buy'): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const out = this.getOutputNode(ctx);
+
+    if (kind === 'battery') {
+      [587.33, 880, 1174.66].forEach((hz, idx) => {
+        const t = now + idx * 0.055;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(hz, t);
+        gain.gain.setValueAtTime(0.055, t);
+        gain.gain.exponentialRampToValueAtTime(0.0008, t + 0.16);
+        osc.connect(gain);
+        gain.connect(out);
+        osc.start(t);
+        osc.stop(t + 0.17);
+      });
+    } else if (kind === 'repair') {
+      [440, 659.25].forEach((hz, idx) => {
+        const t = now + idx * 0.07;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(hz, t);
+        gain.gain.setValueAtTime(0.06, t);
+        gain.gain.exponentialRampToValueAtTime(0.0008, t + 0.18);
+        osc.connect(gain);
+        gain.connect(out);
+        osc.start(t);
+        osc.stop(t + 0.19);
+      });
+    } else {
+      [523.25, 783.99, 1046.5, 1318.5].forEach((hz, idx) => {
+        const t = now + idx * 0.05;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(hz, t);
+        gain.gain.setValueAtTime(0.062, t);
+        gain.gain.exponentialRampToValueAtTime(0.0008, t + 0.22);
+        osc.connect(gain);
+        gain.connect(out);
+        osc.start(t);
+        osc.stop(t + 0.24);
+      });
+    }
   }
 }
 

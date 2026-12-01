@@ -23,15 +23,18 @@ import {
   ShieldCheck,
   ShoppingBag,
   Thermometer,
+  Wind,
   Wrench,
   X,
   Zap,
 } from 'lucide-react';
+import { getPhoneModelSpec } from '../data/phoneModels';
 import {
   formatRupiah,
   getRequiredSparePartForStep,
   SPARE_PART_MAP,
 } from '../data/spareParts';
+import { countToolsNeedingMaintenance } from '../data/toolMaintenance';
 import {
   getLocalizedPartCategory,
   getLocalizedSparePart,
@@ -49,10 +52,12 @@ import {
   DeviceCase,
   DevicePowerState,
   DeviceTechnicianNotebook,
+  HotAirSettings,
   MultimeterMode,
   MultimeterProbeState,
   PartSpec,
   PerformanceTelemetry,
+  PhoneModelId,
   RepairDifficulty,
   RepairHint,
   RepairSettings,
@@ -65,8 +70,10 @@ import {
   ThermalPalette,
   ThermalProbeState,
   ToolId,
+  ToolMaintenanceState,
 } from '../types/repair';
 import { BatteryHealthWidget } from './BatteryHealthWidget';
+import { HotAirWidget } from './HotAirWidget';
 import { MultimeterWidget } from './MultimeterWidget';
 import { SolderThermalWidget } from './SolderThermalWidget';
 import { ThermalCameraWidget } from './ThermalCameraWidget';
@@ -75,6 +82,7 @@ import { ZAmount } from './ZCurrency';
 
 interface WorkbenchHudProps {
   deviceCase: DeviceCase;
+  phoneModelId?: PhoneModelId;
   currentStepIndex: number;
   currentTool: ToolId;
   multimeterMode: MultimeterMode;
@@ -108,6 +116,10 @@ interface WorkbenchHudProps {
   solderThermalState?: SolderThermalState | null;
   scrubState?: ScrubCleanState | null;
   activeCustomerOrder?: CustomerOrder | null;
+  hotAirSettings: HotAirSettings;
+  toolMaintenance: ToolMaintenanceState;
+  onHotAirSettingsChange: (next: HotAirSettings) => void;
+  onOpenMaintenance: (focusToolId?: ToolId) => void;
   onRequestHint: (level?: 'subtle' | 'detailed') => void;
   onDismissHint: () => void;
   onOpenJournal: () => void;
@@ -139,6 +151,7 @@ const TOOL_ICONS: Record<ToolId, typeof Eye> = {
   safety: ShieldCheck,
   multimeter: Gauge,
   solder: Flame,
+  hot_air: Wind,
   thermal: Droplets,
   thermal_cam: Thermometer,
 };
@@ -175,6 +188,7 @@ const EXTRA_HUD_LABELS = {
     fpsBtnShort: 'FPS',
     replayBtn: 'Ulangi',
     failBadge: 'Litar Pintas / Kerosakan Berlaku',
+    maintenanceBtn: 'Servis Alat',
   },
   id: {
     stockEmpty: 'Habis',
@@ -192,6 +206,7 @@ const EXTRA_HUD_LABELS = {
     fpsBtnShort: 'FPS',
     replayBtn: 'Ulangi',
     failBadge: 'Korsleting / Kerusakan Terjadi',
+    maintenanceBtn: 'Servis Alat',
   },
   en: {
     stockEmpty: 'Out',
@@ -209,11 +224,13 @@ const EXTRA_HUD_LABELS = {
     fpsBtnShort: 'FPS',
     replayBtn: 'Retry',
     failBadge: 'Short Circuit / Fault Triggered',
+    maintenanceBtn: 'Tool Care',
   },
 } as const;
 
 export function WorkbenchHud({
   deviceCase,
+  phoneModelId,
   currentStepIndex,
   currentTool,
   multimeterMode,
@@ -247,6 +264,10 @@ export function WorkbenchHud({
   solderThermalState = null,
   scrubState = null,
   activeCustomerOrder = null,
+  hotAirSettings,
+  toolMaintenance,
+  onHotAirSettingsChange,
+  onOpenMaintenance,
   onRequestHint,
   onDismissHint,
   onOpenJournal,
@@ -278,6 +299,11 @@ export function WorkbenchHud({
   const diffProfiles = getDifficultyProfiles(lang);
   const extra = EXTRA_HUD_LABELS[lang] ?? EXTRA_HUD_LABELS.ms;
   const ctxText = CONTEXT_LOST_TEXT[lang] ?? CONTEXT_LOST_TEXT.ms;
+  const maintenanceSummary = countToolsNeedingMaintenance(toolMaintenance);
+  const phoneSpec = phoneModelId ? getPhoneModelSpec(phoneModelId, deviceCase.id) : null;
+  const displayDeviceTitle = phoneSpec
+    ? `${phoneSpec.name} · ${phoneSpec.socChip}`
+    : deviceCase.name;
 
   const totalNoteCount = notebook.faultyParts.length + notebook.repairSequence.length;
   const totalSteps = deviceCase.steps.length;
@@ -347,7 +373,7 @@ export function WorkbenchHud({
             </button>
             <div className="flex items-baseline gap-2 min-w-0">
               <div className="truncate font-display text-xs @[640px]:text-sm font-bold text-slate-100">
-                {deviceCase.name}
+                {displayDeviceTitle}
               </div>
               <div className="font-mono-tabular text-[11px] text-slate-400 whitespace-nowrap shrink-0 flex items-center gap-1.5">
                 <span>
@@ -416,6 +442,33 @@ export function WorkbenchHud({
                 <ZAmount amount={inventory.balance} iconClassName="h-3.5 w-3.5" />
               </span>
               <span className="@[768px]:hidden">{hud.partsBtn}</span>
+            </button>
+            <button
+              onClick={() => onOpenMaintenance()}
+              className={`flex items-center gap-1 rounded-lg border px-2 @[640px]:px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                maintenanceSummary.brokenCount > 0
+                  ? 'border-red-500/65 bg-red-500/20 text-red-100 hover:bg-red-500/30'
+                  : maintenanceSummary.lowCount > 0
+                    ? 'border-amber-500/55 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
+                    : 'border-slate-700 bg-slate-800/90 text-slate-200 hover:bg-slate-700'
+              }`}
+              title={`${extra.maintenanceBtn} (M)`}
+            >
+              <Wrench
+                className={`h-3.5 w-3.5 shrink-0 ${
+                  maintenanceSummary.brokenCount > 0
+                    ? 'text-red-400'
+                    : maintenanceSummary.lowCount > 0
+                      ? 'text-amber-400'
+                      : 'text-orange-300'
+                }`}
+              />
+              <span className="hidden @[860px]:inline">{extra.maintenanceBtn}</span>
+              {maintenanceSummary.totalIssues > 0 && (
+                <span className="rounded bg-red-500 px-1 py-0.2 font-mono-tabular text-[10px] font-bold text-white">
+                  {maintenanceSummary.totalIssues}
+                </span>
+              )}
             </button>
             <button
               onClick={onOpenJournal}
@@ -789,13 +842,19 @@ export function WorkbenchHud({
           </div>
         </div>
 
-        {/* Digital Multimeter, Thermal Camera IR, or Live Soldering Pin Thermal Panel */}
-        <div className={`ml-auto transition-transform ${notesOpen ? '@[768px]:mr-[388px]' : ''}`}>
+        {/* Digital Multimeter, Thermal Camera IR, Hot Air 858D, or Live Soldering Pin Thermal Panel */}
+        <div
+          className={`ml-auto flex flex-col items-end gap-2 transition-transform ${
+            notesOpen ? '@[768px]:mr-[388px]' : ''
+          }`}
+        >
           {currentTool === 'multimeter' && (
             <MultimeterWidget
               mode={multimeterMode}
               probe={multimeterProbe}
+              batteryLevel={toolMaintenance.tools.multimeter?.level ?? 100}
               onModeChange={onMultimeterModeChange}
+              onOpenMaintenance={() => onOpenMaintenance('multimeter')}
               language={lang}
             />
           )}
@@ -803,6 +862,15 @@ export function WorkbenchHud({
             <ThermalCameraWidget
               probe={thermalProbe}
               onPaletteChange={onThermalPaletteChange}
+              language={lang}
+            />
+          )}
+          {currentTool === 'hot_air' && (
+            <HotAirWidget
+              settings={hotAirSettings}
+              maintenance={toolMaintenance.tools.hot_air}
+              onChange={onHotAirSettingsChange}
+              onOpenMaintenance={() => onOpenMaintenance('hot_air')}
               language={lang}
             />
           )}
@@ -835,25 +903,30 @@ export function WorkbenchHud({
         </button>
 
         {!dockCollapsed && (
-          <div className="pointer-events-auto w-full max-w-[1040px] rounded-xl border border-slate-700/80 bg-[#0e141f]/96 p-1.5 @[640px]:p-2 shadow-2xl space-y-1">
-            {/* Row 1: All 7 Workbench Tools */}
-            <div className="grid grid-cols-7 gap-1 @[640px]:gap-1.5">
+          <div className="pointer-events-auto w-full max-w-[1080px] rounded-xl border border-slate-700/80 bg-[#0e141f]/96 p-1.5 @[640px]:p-2 shadow-2xl space-y-1">
+            {/* Row 1: All 8 Workbench Tools */}
+            <div className="grid grid-cols-4 @[520px]:grid-cols-8 gap-1 @[640px]:gap-1.5">
               {localizedTools.map((tool) => {
                 const Icon = TOOL_ICONS[tool.id];
                 const active = currentTool === tool.id;
                 const isSuggested = activeStep?.requiredTool === tool.id;
+                const maint = toolMaintenance.tools[tool.id];
+                const isBroken = maint?.condition === 'broken';
+                const isLow = maint?.condition === 'low';
                 return (
                   <button
                     key={tool.id}
                     onClick={() => onSelectTool(tool.id)}
                     disabled={Boolean(actionProgress)}
-                    title={`${tool.name} (${tool.key}) — ${tool.desc}`}
-                    className={`flex items-center justify-center @[640px]:justify-start gap-1 rounded-lg border px-1.5 @[640px]:px-2 py-1 @[640px]:py-1.5 text-left transition-colors disabled:opacity-65 disabled:cursor-not-allowed ${
-                      active
-                        ? 'border-amber-500 bg-amber-500/20 text-amber-200'
-                        : isSuggested
-                          ? 'border-sky-500/60 bg-sky-500/10 text-sky-100 hover:bg-sky-500/20'
-                          : 'border-slate-800 bg-[#141c2b] text-slate-300 hover:border-slate-700 hover:text-white'
+                    title={`${tool.name} (${tool.key}) — ${Math.round(maint?.level ?? 100)}% — ${tool.desc}`}
+                    className={`relative flex items-center justify-center @[640px]:justify-start gap-1 rounded-lg border px-1.5 @[640px]:px-2 py-1 @[640px]:py-1.5 text-left transition-colors disabled:opacity-65 disabled:cursor-not-allowed ${
+                      isBroken
+                        ? 'border-red-500/75 bg-red-950/35 text-red-200 hover:bg-red-950/50'
+                        : active
+                          ? 'border-amber-500 bg-amber-500/20 text-amber-200'
+                          : isSuggested
+                            ? 'border-sky-500/60 bg-sky-500/10 text-sky-100 hover:bg-sky-500/20'
+                            : 'border-slate-800 bg-[#141c2b] text-slate-300 hover:border-slate-700 hover:text-white'
                     }`}
                   >
                     <Icon className="h-3.5 w-3.5 @[640px]:h-4 @[640px]:w-4 shrink-0" />
@@ -862,9 +935,18 @@ export function WorkbenchHud({
                         {tool.shortName}
                       </div>
                       <div className="hidden @[860px]:block font-mono-tabular text-[9px] text-slate-400">
-                        [{tool.key}]
+                        [{tool.key}] · {Math.round(maint?.level ?? 100)}%
                       </div>
                     </div>
+                    {(isBroken || isLow) && (
+                      <span
+                        className={`absolute top-1 right-1 rounded px-1 font-mono-tabular text-[8px] font-bold leading-tight ${
+                          isBroken ? 'bg-red-500 text-white' : 'bg-amber-400 text-slate-950'
+                        }`}
+                      >
+                        {isBroken ? '!' : `${Math.round(maint.level)}%`}
+                      </span>
+                    )}
                   </button>
                 );
               })}

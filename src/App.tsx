@@ -9,9 +9,11 @@ import { JournalModal } from './components/JournalModal';
 import { RealLifeGuideModal } from './components/RealLifeGuideModal';
 import { SettingsModal } from './components/SettingsModal';
 import { SparePartsModal } from './components/SparePartsModal';
+import { ToolMaintenanceModal } from './components/ToolMaintenanceModal';
 import { WorkbenchHud } from './components/WorkbenchHud';
 import { WorkshopWalkthroughView } from './components/WorkshopWalkthroughView';
 import { generateRandomCustomerOrder } from './data/customers';
+import { getDefaultPhoneModelForDevice, getPhoneModelSpec } from './data/phoneModels';
 import {
   computeServicePayout,
   EMERGENCY_WORKSHOP_GRANT,
@@ -21,6 +23,14 @@ import {
   SPARE_PART_CATALOG,
   SPARE_PART_MAP,
 } from './data/spareParts';
+import {
+  applyToolWearToState,
+  computeToolCondition,
+  countToolsNeedingMaintenance,
+  sanitizeToolMaintenanceState,
+  TOOL_MAINTENANCE_SPECS,
+  TOOL_MAINTENANCE_STORAGE_KEY,
+} from './data/toolMaintenance';
 import {
   getLocalizedDeviceCase,
   getLocalizedSparePart,
@@ -37,10 +47,13 @@ import {
   DeviceId,
   DevicePowerState,
   DeviceTechnicianNotebook,
+  HotAirSettings,
   MultimeterMode,
   MultimeterProbeState,
   PartSpec,
   PerformanceTelemetry,
+  PhoneFaultType,
+  PhoneModelId,
   RepairDifficulty,
   RepairHint,
   RepairJournalEntry,
@@ -52,9 +65,11 @@ import {
   SparePartId,
   SparePartsInventoryState,
   SparePartTransaction,
+  SupplySection,
   ThermalPalette,
   ThermalProbeState,
   ToolId,
+  ToolMaintenanceState,
 } from './types/repair';
 
 const SETTINGS_STORAGE_KEY = 'bengkel_elektronika_settings_v1';
@@ -196,6 +211,24 @@ function loadInventory(): SparePartsInventoryState {
 function persistInventory(next: SparePartsInventoryState): void {
   try {
     localStorage.setItem(INVENTORY_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // ignore storage quota
+  }
+}
+
+function loadToolMaintenance(): ToolMaintenanceState {
+  try {
+    const raw = localStorage.getItem(TOOL_MAINTENANCE_STORAGE_KEY);
+    if (!raw) return sanitizeToolMaintenanceState(null);
+    return sanitizeToolMaintenanceState(JSON.parse(raw));
+  } catch {
+    return sanitizeToolMaintenanceState(null);
+  }
+}
+
+function persistToolMaintenance(next: ToolMaintenanceState): void {
+  try {
+    localStorage.setItem(TOOL_MAINTENANCE_STORAGE_KEY, JSON.stringify(next));
   } catch {
     // ignore storage quota
   }
@@ -355,8 +388,12 @@ export default function App() {
 
   const [inWorkbench, setInWorkbench] = useState(false);
   const [activeDeviceId, setActiveDeviceId] = useState<DeviceId>('smartphone_android');
+  const [activePhoneModelId, setActivePhoneModelId] = useState<PhoneModelId | undefined>('redmi_note_11');
+  const [activePhoneFault, setActivePhoneFault] = useState<PhoneFaultType | undefined>('swollen_battery');
   const [difficulty, setDifficulty] = useState<RepairDifficulty>(() => loadDifficulty());
   const [pendingDeviceId, setPendingDeviceId] = useState<DeviceId | null>(null);
+  const [pendingPhoneModelId, setPendingPhoneModelId] = useState<PhoneModelId | undefined>(undefined);
+  const [pendingPhoneFault, setPendingPhoneFault] = useState<PhoneFaultType | undefined>(undefined);
   const [settings, setSettings] = useState<RepairSettings>(() => loadSettings());
   const [career, setCareer] = useState<CareerProgress>(() => loadCareer());
   const [notebooks, setNotebooks] = useState<Partial<Record<DeviceId, DeviceTechnicianNotebook>>>(() =>
@@ -366,14 +403,24 @@ export default function App() {
     loadJournalSessions(),
   );
   const [inventory, setInventory] = useState<SparePartsInventoryState>(() => loadInventory());
+  const [toolMaintenance, setToolMaintenance] = useState<ToolMaintenanceState>(() =>
+    loadToolMaintenance(),
+  );
+  const [hotAirSettings, setHotAirSettings] = useState<HotAirSettings>({
+    tempC: 350,
+    airflow: 60,
+  });
   const [activeJournalSessionId, setActiveJournalSessionId] = useState<string | null>(null);
   const [journalFocusDevice, setJournalFocusDevice] = useState<DeviceId | null>(null);
 
   const [difficultyOpen, setDifficultyOpen] = useState(false);
   const [journalOpen, setJournalOpen] = useState(false);
   const [inventoryOpen, setInventoryOpen] = useState(false);
+  const [maintenanceOpen, setMaintenanceOpen] = useState(false);
+  const [maintenanceFocusTool, setMaintenanceFocusTool] = useState<ToolId | null>(null);
   const [inventoryFocusDevice, setInventoryFocusDevice] = useState<DeviceId | null>(null);
   const [inventoryHighlightPart, setInventoryHighlightPart] = useState<SparePartId | null>(null);
+  const [inventorySupplySection, setInventorySupplySection] = useState<SupplySection | 'all'>('all');
   const [shortageNotice, setShortageNotice] = useState<{
     partId: SparePartId;
     partName: string;
@@ -467,16 +514,24 @@ export default function App() {
   const toastTimerRef = useRef<number | null>(null);
   const sessionStartRef = useRef<number>(Date.now());
   const activeDeviceRef = useRef<DeviceId>(activeDeviceId);
+  const activePhoneModelRef = useRef<PhoneModelId | undefined>(activePhoneModelId);
+  const activePhoneFaultRef = useRef<PhoneFaultType | undefined>(activePhoneFault);
   const difficultyRef = useRef<RepairDifficulty>(difficulty);
   const activeJournalSessionIdRef = useRef<string | null>(null);
   const inventoryRef = useRef<SparePartsInventoryState>(inventory);
+  const toolMaintenanceRef = useRef<ToolMaintenanceState>(toolMaintenance);
+  const hotAirSettingsRef = useRef<HotAirSettings>(hotAirSettings);
   const settingsRef = useRef<RepairSettings>(settings);
   const actionProgressRef = useRef<ActionProgressState | null>(actionProgress);
   const activeCustomerOrderRef = useRef<CustomerOrder | null>(activeCustomerOrder);
 
   activeDeviceRef.current = activeDeviceId;
+  activePhoneModelRef.current = activePhoneModelId;
+  activePhoneFaultRef.current = activePhoneFault;
   difficultyRef.current = difficulty;
   inventoryRef.current = inventory;
+  toolMaintenanceRef.current = toolMaintenance;
+  hotAirSettingsRef.current = hotAirSettings;
   settingsRef.current = settings;
   actionProgressRef.current = actionProgress;
   activeCustomerOrderRef.current = activeCustomerOrder;
@@ -492,6 +547,19 @@ export default function App() {
       engineRef.current?.syncInventoryStock(inventory.stock);
     }
   }, [inventory.stock, inWorkbench]);
+
+  // Keep 3D engine synced with tool maintenance & Hot Air Blower settings
+  useEffect(() => {
+    if (inWorkbench) {
+      engineRef.current?.syncToolMaintenance(toolMaintenance);
+    }
+  }, [toolMaintenance, inWorkbench]);
+
+  useEffect(() => {
+    if (inWorkbench) {
+      engineRef.current?.setHotAirSettings(hotAirSettings);
+    }
+  }, [hotAirSettings, inWorkbench]);
 
   const updateInventory = useCallback(
     (updater: (prev: SparePartsInventoryState) => SparePartsInventoryState) => {
@@ -534,7 +602,10 @@ export default function App() {
       setCustomerQueue((prev) => (prev.length >= 2 ? prev : [...prev, nextCust]));
       repairAudio.unlock();
       repairAudio.playCustomerDoorbell();
-      const devName = getLocalizedDeviceCase(nextCust.deviceId, langCur).name;
+      const devName = nextCust.phoneModelId
+        ? (getPhoneModelSpec(nextCust.phoneModelId, nextCust.deviceId)?.name ??
+          getLocalizedDeviceCase(nextCust.deviceId, langCur).name)
+        : getLocalizedDeviceCase(nextCust.deviceId, langCur).name;
       const arrivalMsg =
         langCur === 'en'
           ? `New customer walked in: ${nextCust.customerName} (${devName})`
@@ -713,7 +784,12 @@ export default function App() {
   useEffect(() => {
     if (!inWorkbench || !canvasMountRef.current) return;
 
-    const engine = new RepairSceneEngine(canvasMountRef.current, activeDeviceId, settings, difficulty, {
+    const engine = new RepairSceneEngine(
+      canvasMountRef.current,
+      activeDeviceId,
+      settings,
+      difficulty,
+      {
       onTelemetry: (t) => setTelemetry(t),
       onPartHover: (part) => setHoveredPart(part),
       onPartSelected: (part) => setSelectedPart(part),
@@ -757,7 +833,12 @@ export default function App() {
         const elapsedSec = Math.max(1, Math.round((Date.now() - sessionStartRef.current) / 1000));
         const mistakes = engine.getSafetyMistakes();
         const completedDevice = activeDeviceRef.current;
-        const localizedCase = getLocalizedDeviceCase(completedDevice, lang);
+        const localizedCase = getLocalizedDeviceCase(
+          completedDevice,
+          lang,
+          activePhoneFaultRef.current,
+          activePhoneModelRef.current,
+        );
         const payout = computeServicePayout(
           completedDevice,
           difficultyRef.current,
@@ -892,7 +973,15 @@ export default function App() {
         const lang = settingsRef.current.language;
         const misc = APP_MISC_TEXT[lang] ?? APP_MISC_TEXT.ms;
         const currentDevice = activeDeviceRef.current;
-        const localizedCase = getLocalizedDeviceCase(currentDevice, lang);
+        const localizedCase = getLocalizedDeviceCase(
+          currentDevice,
+          lang,
+          activePhoneFaultRef.current,
+          activePhoneModelRef.current,
+        );
+        const sessionDisplayName = activePhoneModelRef.current
+          ? (getPhoneModelSpec(activePhoneModelRef.current, currentDevice)?.name ?? localizedCase.name)
+          : localizedCase.name;
         const currentDiff = difficultyRef.current;
         const elapsedSec = Math.max(0, Math.round((Date.now() - sessionStartRef.current) / 1000));
         const entry: RepairJournalEntry = {
@@ -908,7 +997,7 @@ export default function App() {
           const newSession: RepairJournalSession = {
             id: newSessionId,
             deviceId: currentDevice,
-            deviceName: localizedCase.name,
+            deviceName: sessionDisplayName,
             difficulty: currentDiff,
             startedAt: event.timestamp,
             completedAt: null,
@@ -939,7 +1028,7 @@ export default function App() {
               {
                 id: fallbackId,
                 deviceId: currentDevice,
-                deviceName: localizedCase.name,
+                deviceName: sessionDisplayName,
                 difficulty: currentDiff,
                 startedAt: event.timestamp,
                 completedAt:
@@ -988,10 +1077,25 @@ export default function App() {
         }
       },
       onContextLost: (lost) => setContextLost(lost),
-    });
+      onToolWear: (toolId, multiplier = 1) => {
+        const spec = TOOL_MAINTENANCE_SPECS[toolId];
+        if (!spec) return;
+        const drain = Math.max(0.5, spec.wearPerUse * multiplier);
+        const next = applyToolWearToState(toolMaintenanceRef.current, toolId, drain);
+        toolMaintenanceRef.current = next;
+        setToolMaintenance(next);
+        persistToolMaintenance(next);
+      },
+      onToolUnavailable: (toolId) => {
+        setMaintenanceFocusTool(toolId);
+        setMaintenanceOpen(true);
+      },
+    }, activePhoneModelId, activePhoneFault);
 
     engineRef.current = engine;
     engine.syncInventoryStock(inventoryRef.current.stock);
+    engine.syncToolMaintenance(toolMaintenanceRef.current);
+    engine.setHotAirSettings(hotAirSettingsRef.current);
     sessionStartRef.current = Date.now();
 
     return () => {
@@ -1001,11 +1105,11 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [inWorkbench]);
 
-  // Keyboard shortcuts in workbench (1-7 tools, H dock toggle, R reset camera, N notebook, P hint, J journal, I inventory)
+  // Keyboard shortcuts in workbench (1-8 tools, H dock toggle, R reset camera, N notebook, P hint, J journal, I inventory, M maintenance)
   useEffect(() => {
     if (!inWorkbench) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (settingsOpen || guideOpen || difficultyOpen || journalOpen || inventoryOpen) return;
+      if (settingsOpen || guideOpen || difficultyOpen || journalOpen || inventoryOpen || maintenanceOpen) return;
       const target = e.target as HTMLElement | null;
       if (
         target &&
@@ -1031,6 +1135,9 @@ export default function App() {
         setInventoryFocusDevice(activeDeviceRef.current);
         setInventoryHighlightPart(null);
         setInventoryOpen((v) => !v);
+      } else if (e.key === 'm' || e.key === 'M') {
+        setMaintenanceFocusTool(null);
+        setMaintenanceOpen((v) => !v);
       } else if (e.key === 'j' || e.key === 'J') {
         setJournalFocusDevice(activeDeviceRef.current);
         setJournalOpen((j) => !j);
@@ -1044,46 +1151,72 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [inWorkbench, settingsOpen, guideOpen, difficultyOpen, journalOpen, inventoryOpen]);
+  }, [inWorkbench, settingsOpen, guideOpen, difficultyOpen, journalOpen, inventoryOpen, maintenanceOpen]);
 
-  const startDeviceRepair = useCallback((id: DeviceId, targetDifficulty: RepairDifficulty) => {
-    activeDeviceRef.current = id;
-    difficultyRef.current = targetDifficulty;
-    setActiveDeviceId(id);
-    setCurrentStepIndex(0);
-    setCurrentTool('inspect');
-    setExplodedAmount(0);
-    setHoveredPart(null);
-    setSelectedPart(null);
-    setPowerTestOpen(false);
-    setMistakeCount(0);
-    setRepairFailed(false);
-    setFailureReason(null);
-    setActiveHint(null);
-    setCabinetPrompt(null);
-    setActionProgress(null);
-    setSolderThermalState(null);
-    setScrubState(null);
-    setShortageNotice(null);
-    setLastPayout(null);
-    setToast(null);
-    setMultimeterProbe({ mode: 'dc_volts', partName: null, reading: null, timestamp: 0 });
-    sessionStartRef.current = Date.now();
-    if (engineRef.current) {
-      engineRef.current.loadDevice(id, targetDifficulty);
-      engineRef.current.syncInventoryStock(inventoryRef.current.stock);
-      engineRef.current.setTool('inspect');
-    } else {
-      setInWorkbench(true);
-    }
-  }, []);
+  const startDeviceRepair = useCallback(
+    (
+      id: DeviceId,
+      targetDifficulty: RepairDifficulty,
+      phoneModelId?: PhoneModelId,
+      phoneFault?: PhoneFaultType,
+    ) => {
+      const resolvedModel = phoneModelId ?? getDefaultPhoneModelForDevice(id);
+      const resolvedFault = resolvedModel
+        ? (phoneFault ??
+            (id === 'smartphone_android'
+              ? 'swollen_battery'
+              : id === 'smartphone_4g'
+                ? 'charging_port'
+                : 'mainboard_short'))
+        : undefined;
+      activeDeviceRef.current = id;
+      activePhoneModelRef.current = resolvedModel;
+      activePhoneFaultRef.current = resolvedFault;
+      difficultyRef.current = targetDifficulty;
+      setActiveDeviceId(id);
+      setActivePhoneModelId(resolvedModel);
+      setActivePhoneFault(resolvedFault);
+      setCurrentStepIndex(0);
+      setCurrentTool('inspect');
+      setExplodedAmount(0);
+      setHoveredPart(null);
+      setSelectedPart(null);
+      setPowerTestOpen(false);
+      setMistakeCount(0);
+      setRepairFailed(false);
+      setFailureReason(null);
+      setActiveHint(null);
+      setCabinetPrompt(null);
+      setActionProgress(null);
+      setSolderThermalState(null);
+      setScrubState(null);
+      setShortageNotice(null);
+      setLastPayout(null);
+      setToast(null);
+      setMultimeterProbe({ mode: 'dc_volts', partName: null, reading: null, timestamp: 0 });
+      sessionStartRef.current = Date.now();
+      if (engineRef.current) {
+        engineRef.current.loadDevice(id, targetDifficulty, resolvedModel, resolvedFault);
+        engineRef.current.syncInventoryStock(inventoryRef.current.stock);
+        engineRef.current.setTool('inspect');
+      } else {
+        setInWorkbench(true);
+      }
+    },
+    [],
+  );
 
-  const handleRequestDeviceService = useCallback((id: DeviceId) => {
-    setActiveCustomerOrder(null);
-    setManualCatalogOpen(false);
-    setPendingDeviceId(id);
-    setDifficultyOpen(true);
-  }, []);
+  const handleRequestDeviceService = useCallback(
+    (id: DeviceId, phoneModelId?: PhoneModelId, phoneFault?: PhoneFaultType) => {
+      setActiveCustomerOrder(null);
+      setManualCatalogOpen(false);
+      setPendingDeviceId(id);
+      setPendingPhoneModelId(phoneModelId ?? getDefaultPhoneModelForDevice(id));
+      setPendingPhoneFault(phoneFault);
+      setDifficultyOpen(true);
+    },
+    [],
+  );
 
   const handleAcceptCustomerOrder = useCallback(
     (order: CustomerOrder) => {
@@ -1093,7 +1226,7 @@ export default function App() {
       );
       setActiveCustomerOrder({ ...order, status: 'active' });
       setDifficulty(order.difficulty);
-      startDeviceRepair(order.deviceId, order.difficulty);
+      startDeviceRepair(order.deviceId, order.difficulty, order.phoneModelId, order.phoneFault);
     },
     [startDeviceRepair],
   );
@@ -1161,20 +1294,24 @@ export default function App() {
         // ignore storage quota
       }
       if (inWorkbench && !pendingDeviceId) {
-        startDeviceRepair(activeDeviceId, next);
+        startDeviceRepair(activeDeviceId, next, activePhoneModelId, activePhoneFault);
       }
     },
-    [activeDeviceId, inWorkbench, pendingDeviceId, startDeviceRepair],
+    [activeDeviceId, activePhoneFault, activePhoneModelId, inWorkbench, pendingDeviceId, startDeviceRepair],
   );
 
   const handleConfirmDifficultyStart = useCallback(() => {
     setDifficultyOpen(false);
     if (pendingDeviceId) {
       const targetId = pendingDeviceId;
+      const targetModelId = pendingPhoneModelId;
+      const targetFault = pendingPhoneFault;
       setPendingDeviceId(null);
-      startDeviceRepair(targetId, difficulty);
+      setPendingPhoneModelId(undefined);
+      setPendingPhoneFault(undefined);
+      startDeviceRepair(targetId, difficulty, targetModelId, targetFault);
     }
-  }, [difficulty, pendingDeviceId, startDeviceRepair]);
+  }, [difficulty, pendingDeviceId, pendingPhoneFault, pendingPhoneModelId, startDeviceRepair]);
 
   const handleSelectTool = useCallback((tool: ToolId) => {
     if (actionProgressRef.current) return;
@@ -1247,13 +1384,18 @@ export default function App() {
   }, []);
 
   const handleRestartDevice = useCallback(() => {
-    startDeviceRepair(activeDeviceId, difficulty);
-  }, [activeDeviceId, difficulty, startDeviceRepair]);
+    startDeviceRepair(activeDeviceId, difficulty, activePhoneModelId, activePhoneFault);
+  }, [activeDeviceId, activePhoneFault, activePhoneModelId, difficulty, startDeviceRepair]);
 
   const handleOpenInventory = useCallback(
-    (focusDevice: DeviceId | null = null, highlightPartId: SparePartId | null = null) => {
+    (
+      focusDevice: DeviceId | null = null,
+      highlightPartId: SparePartId | null = null,
+      supplySection: SupplySection | 'all' = 'all',
+    ) => {
       setInventoryFocusDevice(focusDevice);
       setInventoryHighlightPart(highlightPartId);
+      setInventorySupplySection(supplySection);
       setInventoryOpen(true);
     },
     [],
@@ -1427,6 +1569,108 @@ export default function App() {
     showToast('success', ui.appToasts.emergencyGrantToast(formatRupiah(EMERGENCY_WORKSHOP_GRANT)));
   }, [showToast, updateInventory]);
 
+  const handleMaintainTool = useCallback(
+    (toolId: ToolId, action: 'battery' | 'repair' | 'buy') => {
+      const langCur = settingsRef.current.language;
+      const ui = getUiText(langCur);
+      const spec = TOOL_MAINTENANCE_SPECS[toolId];
+      if (!spec) return;
+      const cost =
+        action === 'battery'
+          ? spec.batteryCost
+          : action === 'repair'
+            ? spec.repairCost
+            : spec.buyNewCost;
+      if (cost <= 0) return;
+
+      if (inventoryRef.current.balance < cost) {
+        showToast('warning', ui.appToasts.insufficientFundsToast);
+        return;
+      }
+
+      const toolCopy = spec.localized[langCur] ?? spec.localized.ms;
+      const actionLabel =
+        action === 'battery'
+          ? (toolCopy.batteryActionLabel ?? 'Battery')
+          : action === 'repair'
+            ? toolCopy.repairActionLabel
+            : toolCopy.buyActionLabel;
+
+      updateInventory((prev) => {
+        const tx: SparePartTransaction = {
+          id: `tx_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          kind: 'purchase',
+          title: `${actionLabel} · ${toolCopy.name}`,
+          detail:
+            langCur === 'en'
+              ? 'Workbench tool maintenance'
+              : langCur === 'id'
+                ? 'Maintenance peralatan bengkel'
+                : 'Maintenance alatan bengkel',
+          amountDelta: -cost,
+          timestamp: new Date().toISOString(),
+        };
+        return {
+          ...prev,
+          balance: prev.balance - cost,
+          transactions: [tx, ...prev.transactions].slice(0, 60),
+        };
+      });
+
+      const curToolState = toolMaintenanceRef.current.tools[toolId];
+      const nextLevel =
+        action === 'repair' && curToolState.condition !== 'broken'
+          ? Math.min(100, Math.round(curToolState.level + 65))
+          : 100;
+
+      const nextMaint: ToolMaintenanceState = {
+        ...toolMaintenanceRef.current,
+        lastUpdatedAt: new Date().toISOString(),
+        tools: {
+          ...toolMaintenanceRef.current.tools,
+          [toolId]: {
+            ...curToolState,
+            level: nextLevel,
+            condition: computeToolCondition(nextLevel),
+            repairCount:
+              action === 'battery' || action === 'repair'
+                ? curToolState.repairCount + 1
+                : curToolState.repairCount,
+            replaceCount:
+              action === 'buy' ? curToolState.replaceCount + 1 : curToolState.replaceCount,
+          },
+        },
+      };
+      toolMaintenanceRef.current = nextMaint;
+      setToolMaintenance(nextMaint);
+      persistToolMaintenance(nextMaint);
+      engineRef.current?.syncToolMaintenance(nextMaint);
+
+      repairAudio.unlock();
+      repairAudio.playMaintenanceAction(action);
+
+      const doneMsg =
+        langCur === 'en'
+          ? `${toolCopy.name}: ${actionLabel} complete (${nextLevel}%).`
+          : langCur === 'id'
+            ? `${toolCopy.name}: ${actionLabel} selesai (${nextLevel}%).`
+            : `${toolCopy.name}: ${actionLabel} selesai (${nextLevel}%).`;
+      showToast('success', doneMsg);
+    },
+    [showToast, updateInventory],
+  );
+
+  const handleHotAirSettingsChange = useCallback((next: HotAirSettings) => {
+    setHotAirSettings(next);
+    hotAirSettingsRef.current = next;
+    engineRef.current?.setHotAirSettings(next);
+  }, []);
+
+  const handleOpenMaintenance = useCallback((focusToolId?: ToolId) => {
+    setMaintenanceFocusTool(focusToolId ?? null);
+    setMaintenanceOpen(true);
+  }, []);
+
   const handleUpdateNotebook = useCallback(
     (nextNotebook: DeviceTechnicianNotebook) => {
       setNotebooks((prev) => {
@@ -1444,7 +1688,13 @@ export default function App() {
 
   const lang = settings.language;
   const diffProfiles = getDifficultyProfiles(lang);
-  const activeDeviceCase = getLocalizedDeviceCase(activeDeviceId, lang);
+  const maintenanceSummary = countToolsNeedingMaintenance(toolMaintenance);
+  const activeDeviceCase = getLocalizedDeviceCase(
+    activeDeviceId,
+    lang,
+    activePhoneFault,
+    activePhoneModelId,
+  );
   const activeNotebook = notebooks[activeDeviceId] ?? createEmptyNotebook();
   const activeJournalSession =
     journalSessions.find((s) => s.id === activeJournalSessionId) ?? null;
@@ -1463,23 +1713,32 @@ export default function App() {
           customerQueue={customerQueue}
           activeCustomerOrder={activeCustomerOrder}
           journalCount={journalSessions.length}
+          maintenanceIssuesCount={maintenanceSummary.totalIssues}
           isFullscreen={isFullscreen}
           onChangeLanguage={(language) => handleSettingsChange({ ...settings, language })}
           onOpenManualCatalog={() => setManualCatalogOpen(true)}
           onEnterWorkbench={() => {
             if (activeCustomerOrder) {
-              startDeviceRepair(activeCustomerOrder.deviceId, activeCustomerOrder.difficulty);
+              startDeviceRepair(
+                activeCustomerOrder.deviceId,
+                activeCustomerOrder.difficulty,
+                activeCustomerOrder.phoneModelId,
+                activeCustomerOrder.phoneFault,
+              );
             } else {
-              startDeviceRepair(activeDeviceId, difficulty);
+              startDeviceRepair(activeDeviceId, difficulty, activePhoneModelId, activePhoneFault);
             }
           }}
           onOpenCustomerCounter={(order) => setCounterModalOrder(order)}
           onOpenDifficulty={() => {
             setPendingDeviceId(null);
+            setPendingPhoneModelId(undefined);
+            setPendingPhoneFault(undefined);
             setDifficultyOpen(true);
           }}
           onOpenJournal={(deviceId) => handleOpenJournal(deviceId)}
-          onOpenInventory={() => handleOpenInventory(null, null)}
+          onOpenInventory={(section) => handleOpenInventory(null, null, section ?? 'all')}
+          onOpenMaintenance={() => handleOpenMaintenance()}
           onOpenSettings={() => setSettingsOpen(true)}
           onOpenGuide={() => setGuideOpen(true)}
           onEnterFullscreenLandscape={() => handleEnterFullscreenLandscape(false)}
@@ -1534,6 +1793,7 @@ export default function App() {
       {inWorkbench && (
         <WorkbenchHud
           deviceCase={activeDeviceCase}
+          phoneModelId={activePhoneModelId}
           currentStepIndex={currentStepIndex}
           currentTool={currentTool}
           multimeterMode={multimeterMode}
@@ -1567,6 +1827,10 @@ export default function App() {
           solderThermalState={solderThermalState}
           scrubState={scrubState}
           activeCustomerOrder={activeCustomerOrder}
+          hotAirSettings={hotAirSettings}
+          toolMaintenance={toolMaintenance}
+          onHotAirSettingsChange={handleHotAirSettingsChange}
+          onOpenMaintenance={handleOpenMaintenance}
           onRequestHint={handleRequestHint}
           onDismissHint={handleDismissHint}
           onOpenJournal={() => handleOpenJournal(activeDeviceId)}
@@ -1652,7 +1916,12 @@ export default function App() {
         open={difficultyOpen}
         difficulty={difficulty}
         pendingDeviceName={
-          pendingDeviceId ? getLocalizedDeviceCase(pendingDeviceId, lang).name : null
+          pendingDeviceId
+            ? (pendingPhoneModelId
+                ? (getPhoneModelSpec(pendingPhoneModelId, pendingDeviceId)?.name ??
+                  getLocalizedDeviceCase(pendingDeviceId, lang).name)
+                : getLocalizedDeviceCase(pendingDeviceId, lang).name)
+            : null
         }
         inWorkbench={inWorkbench}
         language={lang}
@@ -1661,6 +1930,8 @@ export default function App() {
         onClose={() => {
           setDifficultyOpen(false);
           setPendingDeviceId(null);
+          setPendingPhoneModelId(undefined);
+          setPendingPhoneFault(undefined);
         }}
       />
 
@@ -1701,6 +1972,7 @@ export default function App() {
         inventory={inventory}
         focusDeviceId={inventoryFocusDevice ?? (inWorkbench ? activeDeviceId : null)}
         highlightedPartId={inventoryHighlightPart}
+        initialSupplySection={inventorySupplySection}
         language={lang}
         onBuyPart={handleBuySparePart}
         onRestockAllMinimum={handleRestockAllMinimum}
@@ -1710,6 +1982,22 @@ export default function App() {
         onClose={() => {
           setInventoryOpen(false);
           setInventoryHighlightPart(null);
+          setInventorySupplySection('all');
+        }}
+      />
+
+      {/* Workbench Tool Maintenance Modal (Battery Swap / Repair / Buy New) */}
+      <ToolMaintenanceModal
+        open={maintenanceOpen}
+        maintenance={toolMaintenance}
+        balance={inventory.balance}
+        focusToolId={maintenanceFocusTool}
+        language={lang}
+        onMaintainTool={handleMaintainTool}
+        onClaimEmergencyGrant={handleClaimEmergencyGrant}
+        onClose={() => {
+          setMaintenanceOpen(false);
+          setMaintenanceFocusTool(null);
         }}
       />
     </div>

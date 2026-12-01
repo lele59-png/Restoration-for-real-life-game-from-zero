@@ -1,3 +1,9 @@
+import { pickRandomPhoneModel } from './phoneModels';
+import {
+  getPhoneFaultComplaint,
+  PHONE_FAULT_META,
+  pickRandomPhoneFault,
+} from './phoneFaults';
 import { DEVICE_REPAIR_REWARDS } from './spareParts';
 import {
   AppLanguage,
@@ -5,6 +11,7 @@ import {
   CustomerOrder,
   DeviceId,
   PaymentMethod,
+  PhoneFaultType,
   RepairDifficulty,
 } from '../types/repair';
 
@@ -207,7 +214,17 @@ export function generateRandomCustomerOrder(
     hasCap: Math.random() < 0.32,
   };
 
-  const complaints = COMPLAINTS_BY_DEVICE[deviceId][lang] ?? COMPLAINTS_BY_DEVICE[deviceId].ms;
+  const phoneSpec = pickRandomPhoneModel(deviceId);
+  const phoneFault: PhoneFaultType | undefined = phoneSpec ? pickRandomPhoneFault() : undefined;
+  const faultRewardBonus = phoneFault ? PHONE_FAULT_META[phoneFault].rewardDelta : 0;
+  const adjustedReward = Math.max(85, Math.round((basePay + faultRewardBonus) * diffMult + marketJitter));
+
+  const complaints =
+    COMPLAINTS_BY_DEVICE[deviceId][lang] ?? COMPLAINTS_BY_DEVICE[deviceId].ms;
+  const complaintText =
+    phoneSpec && phoneFault
+      ? getPhoneFaultComplaint(lang, phoneFault, phoneSpec.name)
+      : pickRandom(complaints);
   const tags = SERVICE_TAGS_BY_LANG[lang] ?? SERVICE_TAGS_BY_LANG.ms;
 
   return {
@@ -215,10 +232,12 @@ export function generateRandomCustomerOrder(
     customerName: pickRandom(CUSTOMER_NAMES),
     appearance,
     deviceId,
+    phoneModelId: phoneSpec?.id,
+    phoneFault,
     difficulty,
     serviceTag: pickRandom(tags),
-    complaint: pickRandom(complaints),
-    quotedReward,
+    complaint: complaintText,
+    quotedReward: adjustedReward,
     paymentMethod,
     qrReference,
     arrivedAt: Date.now(),

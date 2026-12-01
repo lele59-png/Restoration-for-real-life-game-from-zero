@@ -1,10 +1,14 @@
 import { DEVICE_CASES } from '../data/devices';
+import { applyPhoneFaultCaseOverlay } from '../data/phoneFaults';
+import { PHONE_MODELS } from '../data/phoneModels';
 import {
   AppLanguage,
   DeviceCase,
   DeviceId,
   MultimeterMode,
   PartSpec,
+  PhoneFaultType,
+  PhoneModelId,
   SparePartCatalogItem,
   SparePartId,
 } from '../types/repair';
@@ -1710,55 +1714,65 @@ const DEVICE_OVERLAYS_EN: Record<DeviceId, DeviceCaseOverlay> = {
   },
 };
 
-export function getLocalizedDeviceCase(deviceId: DeviceId, lang: AppLanguage): DeviceCase {
+export function getLocalizedDeviceCase(
+  deviceId: DeviceId,
+  lang: AppLanguage,
+  phoneFault?: PhoneFaultType,
+  phoneModelId?: PhoneModelId,
+): DeviceCase {
   const base = DEVICE_CASES[deviceId];
-  if (lang === 'id') return base;
+  let localizedBase: DeviceCase = base;
 
-  const overlay = lang === 'en' ? DEVICE_OVERLAYS_EN[deviceId] : DEVICE_OVERLAYS_MS[deviceId];
-  if (!overlay) return base;
+  if (lang !== 'id') {
+    const overlay = lang === 'en' ? DEVICE_OVERLAYS_EN[deviceId] : DEVICE_OVERLAYS_MS[deviceId];
+    if (overlay) {
+      const localizedParts: Record<string, PartSpec> = {};
+      for (const [partId, part] of Object.entries(base.parts)) {
+        const pOv = overlay.parts[partId];
+        localizedParts[partId] = pOv
+          ? {
+              ...part,
+              name: pOv.name ?? part.name,
+              functionDesc: pOv.functionDesc ?? part.functionDesc,
+              realLifeCheck: pOv.realLifeCheck ?? part.realLifeCheck,
+              safetyWarning: pOv.safetyWarning ?? part.safetyWarning,
+              faultSymptom: pOv.faultSymptom ?? part.faultSymptom,
+            }
+          : part;
+      }
 
-  const localizedParts: Record<string, PartSpec> = {};
-  for (const [partId, part] of Object.entries(base.parts)) {
-    const pOv = overlay.parts[partId];
-    localizedParts[partId] = pOv
-      ? {
-          ...part,
-          name: pOv.name ?? part.name,
-          functionDesc: pOv.functionDesc ?? part.functionDesc,
-          realLifeCheck: pOv.realLifeCheck ?? part.realLifeCheck,
-          safetyWarning: pOv.safetyWarning ?? part.safetyWarning,
-          faultSymptom: pOv.faultSymptom ?? part.faultSymptom,
-        }
-      : part;
+      const localizedSteps = base.steps.map((step) => {
+        const sOv = overlay.steps[step.id];
+        return sOv
+          ? {
+              ...step,
+              title: sOv.title,
+              instruction: sOv.instruction,
+              realLifeTip: sOv.realLifeTip,
+              safetyNote: sOv.safetyNote ?? step.safetyNote,
+            }
+          : step;
+      });
+
+      localizedBase = {
+        ...base,
+        name: overlay.name,
+        subtitle: overlay.subtitle,
+        estimatedMinutes: overlay.estimatedMinutes,
+        realLifeSymptom: overlay.realLifeSymptom,
+        rootCause: overlay.rootCause,
+        safetyBrief: overlay.safetyBrief,
+        toolsSummary: overlay.toolsSummary,
+        parts: localizedParts,
+        steps: localizedSteps,
+        realLifeGuide: overlay.realLifeGuide,
+        powerTestResult: overlay.powerTestResult,
+      };
+    }
   }
 
-  const localizedSteps = base.steps.map((step) => {
-    const sOv = overlay.steps[step.id];
-    return sOv
-      ? {
-          ...step,
-          title: sOv.title,
-          instruction: sOv.instruction,
-          realLifeTip: sOv.realLifeTip,
-          safetyNote: sOv.safetyNote ?? step.safetyNote,
-        }
-      : step;
-  });
-
-  return {
-    ...base,
-    name: overlay.name,
-    subtitle: overlay.subtitle,
-    estimatedMinutes: overlay.estimatedMinutes,
-    realLifeSymptom: overlay.realLifeSymptom,
-    rootCause: overlay.rootCause,
-    safetyBrief: overlay.safetyBrief,
-    toolsSummary: overlay.toolsSummary,
-    parts: localizedParts,
-    steps: localizedSteps,
-    realLifeGuide: overlay.realLifeGuide,
-    powerTestResult: overlay.powerTestResult,
-  };
+  const phoneModelName = phoneModelId ? PHONE_MODELS[phoneModelId]?.name : undefined;
+  return applyPhoneFaultCaseOverlay(localizedBase, phoneFault, lang, phoneModelName);
 }
 
 export function getLocalizedDeviceList(lang: AppLanguage): DeviceCase[] {
@@ -1835,10 +1849,40 @@ const SPARE_PART_TRANSLATIONS: Record<
       specs: 'Cepat Meruap · Tanpa Residu · Selamat ESD',
       usageSummary: 'Membersihkan kerak kakisan USB-C/Lightning, habuk kipas, dan potensiometer.',
     },
+    part_esd_brush_swab: {
+      name: 'Berus ESD Anti-Statik & Kapas Bebas Habuk',
+      specs: 'Set 2 Berus ESD + 50 Kapas · Selamat Statik',
+      usageSummary: 'Menggosok dan menyapu habuk PCB, port pengecasan, dan sisa pes termal kering.',
+    },
     part_solder_flux: {
       name: 'Timah Pateri 0.8mm + Fluks Rosin No-Clean',
       specs: 'Sn63/Pb37 Eutektik · Takat Lebur 183°C',
       usageSummary: 'Memateri semula kaki IC audio retak (cold solder joint) dengan hasil berkilat.',
+    },
+    part_solder_wick: {
+      name: 'Dawai Serap Timah (Solder Wick 2.5mm) + Span Kuprum',
+      specs: 'Anyaman Kuprum Berfluks 1.5m · Pembersih Mata Solder',
+      usageSummary: 'Menyedut timah lama ketika menanggalkan kaki komponen & membersihkan mata besi pateri.',
+    },
+    part_charging_port: {
+      name: 'Modul Port Charger (USB-C / Micro-USB / Lightning)',
+      specs: 'Sub-Board & Pin Kuprum VBUS 5V/9V · Laluan Data CC',
+      usageSummary: 'Menggantikan soket pengecasan telefon yang patah, longgar, atau terbakar.',
+    },
+    part_lcd_screen: {
+      name: 'Panel Skrin LCD / OLED & Digitizer Touch',
+      specs: 'Full Assembly + Kaca Pelindung & Kabel Flex B2B',
+      usageSummary: 'Menggantikan skrin telefon yang retak, gelap, bergaris, atau sentuhan mati.',
+    },
+    part_power_flex: {
+      name: 'Flex Suis Butang On/Off (Power Key Tactile)',
+      specs: 'Suis Mikro Kubah Logam + Pita Kuprum FPC',
+      usageSummary: 'Menggantikan butang kuasa telefon yang tenggelam, teroksida, atau sangkut bootloop.',
+    },
+    part_pmic_ic: {
+      name: 'Cip PMIC & Kapasitor Penapis SMD VCC_MAIN',
+      specs: 'IC Pengurusan Kuasa BGA/QFN + Kit Kapasitor 0402',
+      usageSummary: 'Menggantikan cip PMIC dan kapasitor SMD yang menyebabkan litar pintas papan induk.',
     },
   },
   en: {
@@ -1897,10 +1941,40 @@ const SPARE_PART_TRANSLATIONS: Record<
       specs: 'Fast Evaporating · Zero Residue · ESD Safe',
       usageSummary: 'Cleans USB-C/Lightning port corrosion, blower dust, and oxidized pots.',
     },
+    part_esd_brush_swab: {
+      name: 'Anti-Static ESD Brush & Lint-Free Swab Kit',
+      specs: '2 ESD Brushes + 50 Swabs · Zero Static',
+      usageSummary: 'Scrubs away PCB oxidation, charging port lint, and dried thermal paste residue.',
+    },
     part_solder_flux: {
       name: '0.8mm Solder Wire + No-Clean Rosin Flux',
       specs: 'Sn63/Pb37 Eutectic · 183°C Melting Point',
       usageSummary: 'Reflows cracked cold solder joints on audio ICs and connectors cleanly.',
+    },
+    part_solder_wick: {
+      name: '2.5mm Desoldering Wick + Brass Tip Cleaner',
+      specs: '1.5m Fluxed Copper Braid · Tip Sponge',
+      usageSummary: 'Absorbs molten solder when removing leads and keeps soldering iron tips clean.',
+    },
+    part_charging_port: {
+      name: 'Charging Port Module (USB-C / Micro-USB / Lightning)',
+      specs: 'VBUS 5V/9V Copper Pins · CC Data Sub-Board',
+      usageSummary: 'Replaces loose, snapped, or burnt smartphone charging ports.',
+    },
+    part_lcd_screen: {
+      name: 'LCD / OLED Screen & Touch Digitizer Panel',
+      specs: 'Full Display Assembly · Tempered Glass & B2B Flex',
+      usageSummary: 'Replaces cracked, blacked-out, or unresponsive smartphone screens.',
+    },
+    part_power_flex: {
+      name: 'On/Off Power Button Tactile Flex',
+      specs: 'Micro Metal Dome Switch + Copper FPC Ribbon',
+      usageSummary: 'Replaces stuck, oxidized, or shorted side power buttons.',
+    },
+    part_pmic_ic: {
+      name: 'PMIC Power IC & VCC_MAIN SMD Capacitor Kit',
+      specs: 'BGA/QFN Power Management IC + 0402 Decoupling Caps',
+      usageSummary: 'Replaces shorted PMIC chips and filter caps causing mainboard heat/shorts.',
     },
   },
 };

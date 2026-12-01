@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { AppLanguage, DeviceId, RepairDifficulty, ThermalPalette, ThermalProbeState } from '../types/repair';
+import { AppLanguage, DeviceId, PhoneFaultType, RepairDifficulty, ThermalPalette, ThermalProbeState } from '../types/repair';
 import { DEVICE_CASES } from '../data/devices';
 import { BuiltDeviceAssembly } from './deviceModels';
 
@@ -152,6 +152,7 @@ export function createThermalMaterial(palette: ThermalPalette): THREE.ShaderMate
 
 export interface ThermalSimulationContext {
   deviceId: DeviceId;
+  phoneFault?: PhoneFaultType;
   difficulty: RepairDifficulty;
   language?: AppLanguage;
   cleanedParts: Set<string>;
@@ -217,21 +218,33 @@ export function computeThermalSnapshot(ctx: ThermalSimulationContext): ComputedT
   };
 
   if (ctx.deviceId === 'smartphone_android') {
-    const usbClean = ctx.cleanedParts.has('sm_usbc_board') || ctx.repairedParts.has('sm_usbc_board');
-    const batReplaced = ctx.repairedParts.has('sm_battery');
+    const fault = ctx.phoneFault ?? 'swollen_battery';
+    const usbDone = ctx.cleanedParts.has('sm_usbc_board') || ctx.repairedParts.has('sm_usbc_board');
+    const batDone = ctx.repairedParts.has('sm_battery');
+    const lcdDone = ctx.repairedParts.has('sm_lcd');
+    const pwrDone = ctx.cleanedParts.has('sm_power_btn') || ctx.repairedParts.has('sm_power_btn');
+    const mbDone = ctx.repairedParts.has('sm_mainboard');
 
-    const usbTemp = usbClean ? 31.2 : 79.6 + hardBoost;
-    const batTemp = batReplaced ? (ctx.poweredOn ? 35.4 : 29.8) : ctx.batteryDisconnected ? 28.4 : 48.2 + hardBoost * 0.6;
-    const pmicTemp = !usbClean || !batReplaced ? 56.4 + hardBoost : ctx.poweredOn ? 39.6 : 33.0;
+    const usbTemp = fault === 'charging_port' ? (usbDone ? 31.2 : 84.5 + hardBoost) : usbDone ? 31.0 : 54.0;
+    const batTemp = fault === 'swollen_battery'
+      ? (batDone ? (ctx.poweredOn ? 34.8 : 29.5) : ctx.batteryDisconnected ? 31.2 : 66.8 + hardBoost * 0.6)
+      : batDone ? 33.4 : 41.2;
+    const pmicTemp = fault === 'mainboard_short'
+      ? (mbDone ? (ctx.poweredOn ? 39.2 : 31.5) : 92.4 + hardBoost)
+      : (!usbDone || !batDone ? 55.2 + hardBoost * 0.5 : ctx.poweredOn ? 39.6 : 33.0);
+    const lcdTemp = fault === 'lcd_broken' ? (lcdDone ? 31.5 : 64.2 + hardBoost * 0.4) : 29.0;
+    const pwrTemp = fault === 'power_button' ? (pwrDone ? 28.4 : 53.6 + hardBoost * 0.4) : 27.5;
 
     addHotspot('sm_usbc_board', 0.0, 0.15, 1.35, usbTemp, 0.42);
-    addHotspot('sm_mainboard', 0.36, 0.15, -0.92, pmicTemp, 0.38);
-    addHotspot('sm_battery', -0.34, 0.16, -0.68, batTemp, 0.44);
+    addHotspot('sm_mainboard', 0.22, 0.17, -0.94, pmicTemp, 0.44);
+    addHotspot('sm_battery', -0.34, 0.16, 0.1, batTemp, 0.48);
+    if (fault === 'lcd_broken') addHotspot('sm_lcd', -0.68, 0.15, 0.55, lcdTemp, 0.4);
+    if (fault === 'power_button') addHotspot('sm_power_btn', 0.85, 0.15, -0.34, pwrTemp, 0.36);
 
     setReading(
       'sm_usbc_board',
       usbTemp,
-      usbClean
+      usbDone
         ? pickLang(
             lang,
             'Normal (31.2°C) — Pin USB-C bersih daripada kakisan, tiada kebocoran arus.',
@@ -240,55 +253,86 @@ export function computeThermalSnapshot(ctx: ThermalSimulationContext): ComputedT
           )
         : pickLang(
             lang,
-            'HOTSPOT 79.6°C! Kerak kakisan pada pin VBUS menyebabkan rintangan tinggi & haba melampau.',
-            'HOTSPOT 79.6°C! Kerak korosi pada pin VBUS menyebabkan resistansi tinggi & panas berlebih saat charger mencoba masuk.',
-            'HOTSPOT 79.6°C! VBUS pin corrosion creates high resistance & excess heat during charging attempts.',
+            `HOTSPOT ${usbTemp.toFixed(1)}°C! Kerak kakisan pada pin VBUS menyebabkan rintangan tinggi & haba melampau.`,
+            `HOTSPOT ${usbTemp.toFixed(1)}°C! Kerak korosi pada pin VBUS menyebabkan resistansi tinggi & panas berlebih.`,
+            `HOTSPOT ${usbTemp.toFixed(1)}°C! VBUS pin corrosion creates high resistance & excess heat.`,
           ),
     );
     setReading(
       'sm_battery',
       batTemp,
-      batReplaced
+      batDone
         ? pickLang(
             lang,
-            'Normal — Sel bateri Li-Po baharu stabil tanpa beban perlindungan BMS.',
-            'Normal — Sel baterai Li-Po baru stabil tanpa beban proteksi BMS.',
-            'Normal — New Li-Po cell stable without BMS protection draw.',
+            'Normal — Sel bateri Li-Po baharu stabil tanpa haba berlebihan.',
+            'Normal — Sel baterai Li-Po baru stabil tanpa panas berlebih.',
+            'Normal — New Li-Po cell stable with nominal thermal profile.',
           )
         : ctx.batteryDisconnected
           ? pickLang(
               lang,
-              'Sejuk kerana penyambung bateri telah diputuskan dengan selamat.',
-              'Dingin karena konektor baterai telah diputus dengan aman.',
-              'Cool because battery FPC connector is safely unplugged.',
+              'Suhu menurun selepas penyambung bateri dicabut dengan selamat.',
+              'Suhu menurun setelah konektor baterai dicabut dengan aman.',
+              'Cooling down after battery FPC connector was safely unplugged.',
             )
           : pickLang(
               lang,
-              'Hangat abnormal (48.2°C) pada papan perlindungan BMS akibat sel jatuh 2.08V.',
-              'Hangat abnormal (48.2°C) pada papan proteksi BMS akibat sel baterai drop 2.08V.',
-              'Abnormally warm (48.2°C) on BMS protection strip due to degraded 2.08V cell.',
+              `Hangat abnormal (${batTemp.toFixed(1)}°C) akibat rintangan dalaman sel bateri tinggi / mengembung.`,
+              `Hangat abnormal (${batTemp.toFixed(1)}°C) akibat resistansi internal sel baterai tinggi / kembung.`,
+              `Abnormally warm (${batTemp.toFixed(1)}°C) from swollen cell internal resistance.`,
             ),
     );
     setReading(
       'sm_mainboard',
       pmicTemp,
-      !usbClean
+      fault === 'mainboard_short' && !mbDone
         ? pickLang(
             lang,
-            'PMIC menghangat (56.4°C) kerana terus mencuba rundingan pengecasan yang bocor.',
-            'PMIC menghangat (56.4°C) karena terus mencoba negosiasi pengisian daya yang bocor.',
-            'PMIC running warm (56.4°C) due to repeated leaky charging handshakes.',
+            `KRITIKAL ${pmicTemp.toFixed(1)}°C! Litar pintas VPH_PWR memanaskan IC PMIC secara mendadak!`,
+            `KRITIS ${pmicTemp.toFixed(1)}°C! Short jalur VPH_PWR memanaskan IC PMIC secara ekstrem!`,
+            `CRITICAL ${pmicTemp.toFixed(1)}°C! VPH_PWR rail short overheating the PMIC IC!`,
           )
-        : pickLang(
+        : !usbDone
+          ? pickLang(
+              lang,
+              'PMIC menghangat kerana terus mencuba rundingan pengecasan yang bocor.',
+              'PMIC menghangat karena terus mencoba negosiasi pengisian daya yang bocor.',
+              'PMIC running warm due to repeated leaky charging handshakes.',
+            )
+          : pickLang(
+              lang,
+              'Normal — Suhu kerja SoC & PMIC stabil.',
+              'Normal — Suhu kerja SoC & PMIC stabil.',
+              'Normal — Snapdragon SoC & PMIC temperatures nominal.',
+            ),
+    );
+    setReading(
+      'sm_lcd',
+      lcdTemp,
+      fault === 'lcd_broken' && !lcdDone
+        ? pickLang(
             lang,
-            'Normal — Suhu kerja SoC & PMIC stabil.',
-            'Normal — Suhu kerja SoC & PMIC stabil.',
-            'Normal — Snapdragon SoC & PMIC temperatures nominal.',
-          ),
+            `Hangat (${lcdTemp.toFixed(1)}°C) pada IC pemacu lampu latar AMOLED / fleksibel retak.`,
+            `Hangat (${lcdTemp.toFixed(1)}°C) pada IC driver backlight AMOLED / fleksibel retak.`,
+            `Warm (${lcdTemp.toFixed(1)}°C) on cracked AMOLED backlight boost driver flex.`,
+          )
+        : pickLang(lang, 'Normal — Paparan AMOLED & flex dalam suhu sihat.', 'Normal — Layar AMOLED & flex bersuhu normal.', 'Normal — Display assembly thermal profile healthy.'),
+    );
+    setReading(
+      'sm_power_btn',
+      pwrTemp,
+      fault === 'power_button' && !pwrDone
+        ? pickLang(
+            lang,
+            `Hangat (${pwrTemp.toFixed(1)}°C) pada flex butang kuasa akibat rintangan oksida / tertekan berterusan.`,
+            `Hangat (${pwrTemp.toFixed(1)}°C) pada flex tombol power akibat oksidasi / kontak bocor.`,
+            `Warm (${pwrTemp.toFixed(1)}°C) on power key flex from oxidized continuous contact leak.`,
+          )
+        : pickLang(lang, 'Normal — Suis butang kuasa sejuk dan bersih.', 'Normal — Tombol power dingin dan bersih.', 'Normal — Power tactile switch cool and clean.'),
     );
     setReading(
       'sm_backcover',
-      !usbClean ? 33.8 : 27.1,
+      !usbDone || !mbDone ? 34.2 : 27.1,
       pickLang(
         lang,
         'Panel kaca belakang memantul sebahagian sinar IR. Buka penutup untuk lihat hotspot PCB!',
@@ -299,21 +343,33 @@ export function computeThermalSnapshot(ctx: ThermalSimulationContext): ComputedT
     );
     setReading('sm_screws', 26.2, pickLang(lang, 'Skru logam pada suhu bilik.', 'Sekrup logam dalam suhu ruang.', 'Metal screws at room temperature.'));
   } else if (ctx.deviceId === 'smartphone_4g') {
-    const usbClean = ctx.cleanedParts.has('s4g_usb_board') || ctx.repairedParts.has('s4g_usb_board');
-    const batReplaced = ctx.repairedParts.has('s4g_battery');
+    const fault = ctx.phoneFault ?? 'charging_port';
+    const usbDone = ctx.cleanedParts.has('s4g_usb_board') || ctx.repairedParts.has('s4g_usb_board');
+    const batDone = ctx.repairedParts.has('s4g_battery');
+    const lcdDone = ctx.repairedParts.has('s4g_lcd');
+    const pwrDone = ctx.cleanedParts.has('s4g_power_btn') || ctx.repairedParts.has('s4g_power_btn');
+    const mbDone = ctx.repairedParts.has('s4g_mainboard');
 
-    const usbTemp = usbClean ? 30.9 : 81.2 + hardBoost;
-    const batTemp = batReplaced ? (ctx.poweredOn ? 34.2 : 29.4) : ctx.batteryDisconnected ? 28.5 : 46.5 + hardBoost * 0.6;
-    const pmicTemp = !usbClean || !batReplaced ? 58.5 + hardBoost : ctx.poweredOn ? 38.4 : 32.5;
+    const usbTemp = fault === 'charging_port' ? (usbDone ? 30.9 : 82.4 + hardBoost) : usbDone ? 30.8 : 53.0;
+    const batTemp = fault === 'swollen_battery'
+      ? (batDone ? (ctx.poweredOn ? 34.2 : 29.4) : ctx.batteryDisconnected ? 30.6 : 65.4 + hardBoost * 0.6)
+      : batDone ? 33.0 : 42.5;
+    const pmicTemp = fault === 'mainboard_short'
+      ? (mbDone ? (ctx.poweredOn ? 38.4 : 31.2) : 90.8 + hardBoost)
+      : (!usbDone || !batDone ? 57.4 + hardBoost * 0.5 : ctx.poweredOn ? 38.4 : 32.5);
+    const lcdTemp = fault === 'lcd_broken' ? (lcdDone ? 31.0 : 62.5 + hardBoost * 0.4) : 28.8;
+    const pwrTemp = fault === 'power_button' ? (pwrDone ? 28.2 : 52.8 + hardBoost * 0.4) : 27.4;
 
     addHotspot('s4g_usb_board', 0.0, 0.15, 1.34, usbTemp, 0.42);
-    addHotspot('s4g_mainboard', 0.34, 0.16, -0.88, pmicTemp, 0.39);
-    addHotspot('s4g_battery', -0.32, 0.16, 0.1, batTemp, 0.44);
+    addHotspot('s4g_mainboard', 0.22, 0.18, -0.94, pmicTemp, 0.43);
+    addHotspot('s4g_battery', -0.32, 0.16, 0.1, batTemp, 0.46);
+    if (fault === 'lcd_broken') addHotspot('s4g_lcd', -0.68, 0.16, 0.55, lcdTemp, 0.4);
+    if (fault === 'power_button') addHotspot('s4g_power_btn', 0.85, 0.16, -0.34, pwrTemp, 0.36);
 
     setReading(
       's4g_usb_board',
       usbTemp,
-      usbClean
+      usbDone
         ? pickLang(
             lang,
             'Normal (30.9°C) — Pin Micro-USB bersih daripada oksida & litar VBUS stabil.',
@@ -322,15 +378,15 @@ export function computeThermalSnapshot(ctx: ThermalSimulationContext): ComputedT
           )
         : pickLang(
             lang,
-            'HOTSPOT 81.2°C! Kerak kakisan pada port Micro-USB & laluan VBUS menyebabkan haba melampau.',
-            'HOTSPOT 81.2°C! Kerak korosi di port Micro-USB & jalur VBUS memicu panas berlebih saat dicas.',
-            'HOTSPOT 81.2°C! Oxidation inside Micro-USB pins creates high VBUS resistance & intense heat.',
+            `HOTSPOT ${usbTemp.toFixed(1)}°C! Kerak kakisan pada port Micro-USB & laluan VBUS menyebabkan haba melampau.`,
+            `HOTSPOT ${usbTemp.toFixed(1)}°C! Kerak korosi di port Micro-USB & jalur VBUS memicu panas berlebih saat dicas.`,
+            `HOTSPOT ${usbTemp.toFixed(1)}°C! Oxidation inside Micro-USB pins creates high VBUS resistance & intense heat.`,
           ),
     );
     setReading(
       's4g_battery',
       batTemp,
-      batReplaced
+      batDone
         ? pickLang(
             lang,
             'Normal — Bateri Li-Ion 4000mAh baharu stabil tanpa beban litar BMS.',
@@ -346,31 +402,52 @@ export function computeThermalSnapshot(ctx: ThermalSimulationContext): ComputedT
             )
           : pickLang(
               lang,
-              'Hangat abnormal (46.5°C) di jalur BMS bateri 4G akibat sel jatuh ke 2.18V.',
-              'Hangat abnormal (46.5°C) di jalur BMS baterai 4G akibat sel drop ke 2.18V.',
-              'Abnormally warm (46.5°C) along 4G battery BMS strip from deep-discharged 2.18V cell.',
+              `Hangat abnormal (${batTemp.toFixed(1)}°C) di jalur BMS bateri 4G akibat sel kembung / jatuh.`,
+              `Hangat abnormal (${batTemp.toFixed(1)}°C) di jalur BMS baterai 4G akibat sel kembung / drop.`,
+              `Abnormally warm (${batTemp.toFixed(1)}°C) along 4G battery BMS strip from swollen / degraded cell.`,
             ),
     );
     setReading(
       's4g_mainboard',
       pmicTemp,
-      !usbClean
+      fault === 'mainboard_short' && !mbDone
         ? pickLang(
             lang,
-            'PMIC & penguat isyarat 4G PA hangat (58.5°C) akibat voltan VBUS yang bocor.',
-            'PMIC & penguat sinyal 4G PA hangat (58.5°C) akibat tegangan VBUS bocor.',
-            'PMIC & 4G RF PA shield running warm (58.5°C) from leaky VBUS charging path.',
+            `KRITIKAL ${pmicTemp.toFixed(1)}°C! Litar pintas IC PMIC memanaskan papan 4G secara ekstrem!`,
+            `KRITIS ${pmicTemp.toFixed(1)}°C! Short IC PMIC memanaskan mainboard 4G secara ekstrem!`,
+            `CRITICAL ${pmicTemp.toFixed(1)}°C! PMIC IC short overheating the 4G mainboard!`,
           )
-        : pickLang(
-            lang,
-            'Normal — Suhu kerja SoC Helio & modul RF 4G LTE stabil.',
-            'Normal — Suhu kerja SoC Helio & modul RF 4G LTE stabil.',
-            'Normal — 4G Helio SoC & LTE RF transceiver temperatures nominal.',
-          ),
+        : !usbDone
+          ? pickLang(
+              lang,
+              'PMIC & penguat isyarat 4G PA hangat (57.4°C) akibat voltan VBUS yang bocor.',
+              'PMIC & penguat sinyal 4G PA hangat (57.4°C) akibat tegangan VBUS bocor.',
+              'PMIC & 4G RF PA shield running warm (57.4°C) from leaky VBUS charging path.',
+            )
+          : pickLang(
+              lang,
+              'Normal — Suhu kerja SoC Helio & modul RF 4G LTE stabil.',
+              'Normal — Suhu kerja SoC Helio & modul RF 4G LTE stabil.',
+              'Normal — 4G Helio SoC & LTE RF transceiver temperatures nominal.',
+            ),
+    );
+    setReading(
+      's4g_lcd',
+      lcdTemp,
+      fault === 'lcd_broken' && !lcdDone
+        ? pickLang(lang, `Hangat (${lcdTemp.toFixed(1)}°C) di litar lampu latar LCD yang retak.`, `Hangat (${lcdTemp.toFixed(1)}°C) di jalur lampu latar LCD retak.`, `Warm (${lcdTemp.toFixed(1)}°C) on cracked IPS LCD backlight rail.`)
+        : pickLang(lang, 'Normal — Paparan LCD IPS bersuhu stabil.', 'Normal — Layar LCD IPS bersuhu stabil.', 'Normal — IPS LCD panel temperature nominal.'),
+    );
+    setReading(
+      's4g_power_btn',
+      pwrTemp,
+      fault === 'power_button' && !pwrDone
+        ? pickLang(lang, `Hangat (${pwrTemp.toFixed(1)}°C) pada suis kuasa sisi akibat oksida bocor.`, `Hangat (${pwrTemp.toFixed(1)}°C) di tombol power akibat oksida bocor.`, `Warm (${pwrTemp.toFixed(1)}°C) on power flex from oxidized contact leak.`)
+        : pickLang(lang, 'Normal — Suis butang kuasa sejuk.', 'Normal — Tombol power dingin.', 'Normal — Power key flex cool.'),
     );
     setReading(
       's4g_backcover',
-      !usbClean ? 34.4 : 26.8,
+      !usbDone || !mbDone ? 34.4 : 26.8,
       pickLang(
         lang,
         'Penutup polikarbonat menutup haba papan litar. Tanggalkan penutup belakang dahulu!',
@@ -381,21 +458,33 @@ export function computeThermalSnapshot(ctx: ThermalSimulationContext): ComputedT
     );
     setReading('s4g_screws', 26.0, pickLang(lang, 'Skru Phillips #000 pada suhu bilik.', 'Sekrup Phillips #000 suhu ruang.', 'Phillips #000 screws at room temperature.'));
   } else if (ctx.deviceId === 'smartphone_ios') {
-    const flexClean = ctx.cleanedParts.has('ios_charge_flex') || ctx.repairedParts.has('ios_charge_flex');
-    const batReplaced = ctx.repairedParts.has('ios_battery');
+    const fault = ctx.phoneFault ?? 'mainboard_short';
+    const flexDone = ctx.cleanedParts.has('ios_charge_flex') || ctx.repairedParts.has('ios_charge_flex');
+    const batDone = ctx.repairedParts.has('ios_battery');
+    const lcdDone = ctx.repairedParts.has('ios_display');
+    const pwrDone = ctx.cleanedParts.has('ios_power_btn') || ctx.repairedParts.has('ios_power_btn');
+    const mbDone = ctx.repairedParts.has('ios_mainboard');
 
-    const flexTemp = flexClean ? 30.8 : 83.4 + hardBoost;
-    const batTemp = batReplaced ? (ctx.poweredOn ? 34.8 : 29.5) : ctx.batteryDisconnected ? 28.2 : 49.8 + hardBoost * 0.6;
-    const boardTemp = !flexClean || !batReplaced ? 61.2 + hardBoost : ctx.poweredOn ? 41.0 : 32.8;
+    const flexTemp = fault === 'charging_port' ? (flexDone ? 30.8 : 85.2 + hardBoost) : flexDone ? 30.6 : 52.0;
+    const batTemp = fault === 'swollen_battery'
+      ? (batDone ? (ctx.poweredOn ? 34.8 : 29.5) : ctx.batteryDisconnected ? 30.8 : 67.5 + hardBoost * 0.6)
+      : batDone ? 33.6 : 42.0;
+    const boardTemp = fault === 'mainboard_short'
+      ? (mbDone ? (ctx.poweredOn ? 41.0 : 32.0) : 93.6 + hardBoost)
+      : (!flexDone || !batDone ? 58.2 + hardBoost * 0.5 : ctx.poweredOn ? 41.0 : 32.8);
+    const lcdTemp = fault === 'lcd_broken' ? (lcdDone ? 30.5 : 63.0 + hardBoost * 0.4) : 28.4;
+    const pwrTemp = fault === 'power_button' ? (pwrDone ? 28.2 : 54.0 + hardBoost * 0.4) : 27.6;
 
     addHotspot('ios_charge_flex', 0.0, 0.14, 1.32, flexTemp, 0.44);
-    addHotspot('ios_mainboard', 0.38, 0.16, -0.78, boardTemp, 0.39);
-    addHotspot('ios_battery', -0.24, 0.16, 0.15, batTemp, 0.45);
+    addHotspot('ios_mainboard', 0.3, 0.18, -0.72, boardTemp, 0.45);
+    addHotspot('ios_battery', -0.24, 0.16, 0.15, batTemp, 0.46);
+    if (fault === 'power_button') addHotspot('ios_power_btn', 0.82, 0.16, -0.34, pwrTemp, 0.36);
+    if (fault === 'lcd_broken') addHotspot('ios_display', 0.0, 0.24, 0.0, lcdTemp, 0.44);
 
     setReading(
       'ios_charge_flex',
       flexTemp,
-      flexClean
+      flexDone
         ? pickLang(
             lang,
             'Normal (30.8°C) — Pin port pengecas iPhone bersih tanpa pengoksidaan.',
@@ -404,66 +493,87 @@ export function computeThermalSnapshot(ctx: ThermalSimulationContext): ComputedT
           )
         : pickLang(
             lang,
-            'HOTSPOT 83.4°C! Pengoksidaan lembap pada port flex menahan laluan VBUS & membebankan IC Hydra.',
-            'HOTSPOT 83.4°C! Oksidasi lembap pada port flex menahan jalur VBUS & membebani IC Hydra/U2.',
-            'HOTSPOT 83.4°C! Moisture oxidation on charge flex pins pulls VBUS low & stresses Hydra U2.',
+            `HOTSPOT ${flexTemp.toFixed(1)}°C! Pengoksidaan lembap pada port flex menahan laluan VBUS & membebankan IC Hydra.`,
+            `HOTSPOT ${flexTemp.toFixed(1)}°C! Oksidasi lembap pada port flex menahan jalur VBUS & membebani IC Hydra/U2.`,
+            `HOTSPOT ${flexTemp.toFixed(1)}°C! Moisture oxidation on charge flex pins pulls VBUS low & stresses Hydra U2.`,
           ),
     );
     setReading(
       'ios_battery',
       batTemp,
-      batReplaced
+      batDone
         ? pickLang(
             lang,
-            'Normal — Sel L-Shape baharu sihat (3.96V) dan stabil.',
-            'Normal — Sel L-Shape baru sehat (3.96V) dan stabil.',
-            'Normal — New L-Shape Li-Ion cell stable at 3.96V.',
+            'Normal — Sel bateri baharu sihat (3.96V) dan stabil.',
+            'Normal — Sel baterai baru sehat (3.96V) dan stabil.',
+            'Normal — New Li-Ion cell stable at 3.96V.',
           )
         : ctx.batteryDisconnected
           ? pickLang(
               lang,
-              'Sejuk kerana soket FPC bateri telah dicabut dengan selamat.',
-              'Dingin karena soket FPC baterai telah dicabut dengan aman.',
-              'Cool with battery FPC connector safely unplugged.',
+              'Suhu menurun kerana soket FPC bateri telah dicabut dengan selamat.',
+              'Suhu menurun karena soket FPC baterai telah dicabut dengan aman.',
+              'Cooling down with battery FPC connector safely unplugged.',
             )
           : pickLang(
               lang,
-              'Hangat abnormal (49.8°C) di bahagian BMS bateri L-Shape akibat sel drop 2.14V.',
-              'Hangat abnormal (49.8°C) di bagian BMS baterai L-Shape akibat sel drop 2.14V.',
-              'Abnormally warm (49.8°C) on L-Shape BMS strip from degraded 2.14V cell.',
+              `Hangat abnormal (${batTemp.toFixed(1)}°C) di bahagian bateri akibat sel drop / mengembung.`,
+              `Hangat abnormal (${batTemp.toFixed(1)}°C) di bagian baterai akibat sel drop / kembung.`,
+              `Abnormally warm (${batTemp.toFixed(1)}°C) on battery pack from degraded / swollen cell.`,
             ),
     );
     setReading(
       'ios_mainboard',
       boardTemp,
-      !flexClean
+      fault === 'mainboard_short' && !mbDone
         ? pickLang(
             lang,
-            'IC Hydra U2 / PMIC pada sandwich board hangat (61.2°C) akibat kebocoran VBUS.',
-            'IC Hydra U2 / PMIC pada sandwich board hangat (61.2°C) akibat kebocoran VBUS.',
-            'Hydra U2 / PMIC on stacked logic board running hot (61.2°C) from VBUS leak.',
+            `KRITIKAL ${boardTemp.toFixed(1)}°C! Litar pintas PP_VDD_MAIN membakar IC Hydra / PMIC!`,
+            `KRITIS ${boardTemp.toFixed(1)}°C! Short jalur PP_VDD_MAIN membakar IC Hydra / PMIC!`,
+            `CRITICAL ${boardTemp.toFixed(1)}°C! PP_VDD_MAIN short overheating Hydra U2 / PMIC!`,
           )
-        : pickLang(
-            lang,
-            'Normal — Suhu papan logik bertindih A17 Pro stabil.',
-            'Normal — Suhu sandwich logic board A17 Pro stabil.',
-            'Normal — Stacked A17 Pro logic board temperatures nominal.',
-          ),
+        : !flexDone
+          ? pickLang(
+              lang,
+              'IC Hydra U2 / PMIC pada logic board hangat akibat kebocoran VBUS.',
+              'IC Hydra U2 / PMIC pada logic board hangat akibat kebocoran VBUS.',
+              'Hydra U2 / PMIC on logic board running warm from VBUS leak.',
+            )
+          : pickLang(
+              lang,
+              'Normal — Suhu papan logik Apple Silicon stabil.',
+              'Normal — Suhu logic board Apple Silicon stabil.',
+              'Normal — Apple Silicon logic board temperatures nominal.',
+            ),
     );
     setReading(
       'ios_display',
-      !flexClean ? 34.1 : 27.0,
-      pickLang(
-        lang,
-        'Kaca Ceramic Shield skrin OLED memantulkan sinar IR. Buka skrin hadapan dahulu!',
-        'Kaca Ceramic Shield layar OLED memantulkan radiasi IR. Buka layar depan dahulu!',
-        'OLED Ceramic Shield glass reflects IR. Lift the front display assembly first!',
-      ),
-      !isRemoved('ios_display'),
+      fault === 'lcd_broken' ? lcdTemp : !flexDone ? 34.1 : 27.0,
+      fault === 'lcd_broken' && !lcdDone
+        ? pickLang(
+            lang,
+            `Hangat (${lcdTemp.toFixed(1)}°C) pada papan flex pemacu skrin retak!`,
+            `Hangat (${lcdTemp.toFixed(1)}°C) pada flex driver layar retak!`,
+            `Warm (${lcdTemp.toFixed(1)}°C) on cracked display driver flex!`,
+          )
+        : pickLang(
+            lang,
+            'Kaca Ceramic Shield skrin OLED memantulkan sinar IR. Buka skrin hadapan dahulu!',
+            'Kaca Ceramic Shield layar OLED memantulkan radiasi IR. Buka layar depan dahulu!',
+            'OLED Ceramic Shield glass reflects IR. Lift the front display assembly first!',
+          ),
+      fault !== 'lcd_broken' && !isRemoved('ios_display'),
+    );
+    setReading(
+      'ios_power_btn',
+      pwrTemp,
+      fault === 'power_button' && !pwrDone
+        ? pickLang(lang, `Hangat (${pwrTemp.toFixed(1)}°C) pada flex suis kuasa sisi yang teroksida.`, `Hangat (${pwrTemp.toFixed(1)}°C) di flex tombol power sisi teroksidasi.`, `Warm (${pwrTemp.toFixed(1)}°C) on oxidized side power flex.`)
+        : pickLang(lang, 'Normal — Suis kuasa sisi iPhone stabil.', 'Normal — Tombol power iPhone stabil.', 'Normal — Side power switch cool and clean.'),
     );
     setReading(
       'ios_shield',
-      !flexClean ? 39.2 : 28.1,
+      !flexDone || !mbDone ? 39.2 : 28.1,
       pickLang(
         lang,
         'Plat keluli EMI menyebarkan pantulan haba. Tanggalkan plat untuk imbasan tepat!',

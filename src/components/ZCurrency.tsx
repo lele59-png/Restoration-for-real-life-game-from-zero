@@ -28,6 +28,7 @@ export function ZDollarIcon({ className = 'h-3.5 w-3.5' }: ZDollarIconProps) {
 interface ZAmountProps {
   amount: number;
   showPlus?: boolean;
+  showUnit?: boolean;
   className?: string;
   iconClassName?: string;
 }
@@ -35,6 +36,7 @@ interface ZAmountProps {
 export function ZAmount({
   amount,
   showPlus = false,
+  showUnit = true,
   className = '',
   iconClassName = 'h-3.5 w-3.5',
 }: ZAmountProps) {
@@ -48,6 +50,7 @@ export function ZAmount({
       {sign && <span>{sign}</span>}
       <ZDollarIcon className={iconClassName} />
       <span>{formatted}</span>
+      {showUnit && <span className="text-[0.82em] opacity-90 ml-0.5">zer</span>}
     </span>
   );
 }

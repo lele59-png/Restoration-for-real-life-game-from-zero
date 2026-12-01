@@ -22,6 +22,8 @@ import {
   getDeviceMissingPartsCount,
   SPARE_PART_CATALOG,
 } from '../data/spareParts';
+import { PHONE_FAULT_META, PHONE_FAULT_TYPES } from '../data/phoneFaults';
+import { PHONE_MODEL_LIST, PHONE_MODELS } from '../data/phoneModels';
 import { ZAmount } from './ZCurrency';
 import {
   getLocalizedDeviceCase,
@@ -33,6 +35,8 @@ import {
   AppLanguage,
   CareerProgress,
   DeviceId,
+  PhoneFaultType,
+  PhoneModelId,
   RepairDifficulty,
   RepairJournalSession,
   RepairSettings,
@@ -46,7 +50,7 @@ interface DeviceSelectScreenProps {
   journalSessions: RepairJournalSession[];
   inventory: SparePartsInventoryState;
   isFullscreen: boolean;
-  onSelectDevice: (id: DeviceId) => void;
+  onSelectDevice: (id: DeviceId, phoneModelId?: PhoneModelId, phoneFault?: PhoneFaultType) => void;
   onChangeLanguage: (lang: AppLanguage) => void;
   onOpenDifficulty: () => void;
   onOpenJournal: (deviceId?: DeviceId) => void;
@@ -84,9 +88,8 @@ export function DeviceSelectScreen({
   onEnterFullscreenLandscape,
   onClose,
 }: DeviceSelectScreenProps) {
-  const [selectedPhoneId, setSelectedPhoneId] = useState<
-    'smartphone_android' | 'smartphone_4g' | 'smartphone_ios'
-  >('smartphone_android');
+  const [selectedModelId, setSelectedModelId] = useState<PhoneModelId>('redmi_note_11');
+  const [selectedFault, setSelectedFault] = useState<PhoneFaultType>('swollen_battery');
 
   const lang = settings.language ?? 'ms';
   const ui = getUiText(lang);
@@ -98,7 +101,9 @@ export function DeviceSelectScreen({
       d.id !== 'smartphone_4g' &&
       d.id !== 'smartphone_ios',
   );
-  const activePhone = getLocalizedDeviceCase(selectedPhoneId, lang);
+  const activePhoneSpec = PHONE_MODELS[selectedModelId];
+  const selectedPhoneId = activePhoneSpec.baseDeviceId;
+  const activePhone = getLocalizedDeviceCase(selectedPhoneId, lang, selectedFault, selectedModelId);
 
   const completedCount = Object.keys(career.completedDevices).length;
   const diffProfiles = getDifficultyProfiles(lang);
@@ -116,7 +121,7 @@ export function DeviceSelectScreen({
 
   const phoneRecord = career.completedDevices[selectedPhoneId];
   const phoneSessionCount = journalSessions.filter((s) => s.deviceId === selectedPhoneId).length;
-  const phoneMissingParts = getDeviceMissingPartsCount(selectedPhoneId, inventory.stock);
+  const phoneMissingParts = getDeviceMissingPartsCount(selectedPhoneId, inventory.stock, selectedFault);
 
   return (
     <div className="fixed inset-0 z-30 flex flex-col bg-[#0b0f17] text-slate-100 h-full overflow-hidden">
@@ -269,10 +274,10 @@ export function DeviceSelectScreen({
                   </div>
                   <div className="min-w-0">
                     <div className="hidden @[768px]:block text-[9px] font-semibold uppercase tracking-wider text-sky-400 truncate leading-none mb-0.5">
-                      {t.smartphoneGroupLabel}
+                      {activePhoneSpec.brand} · {activePhoneSpec.socChip} · {activePhoneSpec.batteryMah}mAh
                     </div>
                     <h2 className="truncate font-display text-xs @[768px]:text-sm @[1024px]:text-base font-bold text-slate-100 leading-tight">
-                      {activePhone.name}
+                      {activePhoneSpec.name}
                     </h2>
                   </div>
                 </div>
@@ -284,36 +289,50 @@ export function DeviceSelectScreen({
                 )}
               </div>
 
-              {/* 3-Tab Smartphone Variant Selector: Android 5G vs 4G LTE vs iPhone iOS */}
-              <div className="grid grid-cols-3 gap-1 rounded-lg border border-slate-800 bg-[#0b1018] p-0.5">
-                {(
-                  [
-                    { id: 'smartphone_android', label: t.androidTab },
-                    { id: 'smartphone_4g', label: t.phone4gTab },
-                    { id: 'smartphone_ios', label: t.iosTab },
-                  ] as const
-                ).map((osTab) => {
-                  const isActive = selectedPhoneId === osTab.id;
-                  const done = Boolean(career.completedDevices[osTab.id]);
+              {/* 6-Model Real-Life Smartphone Selector */}
+              <div className="grid grid-cols-3 gap-1 rounded-lg border border-slate-800 bg-[#0b1018] p-1">
+                {PHONE_MODEL_LIST.map((model) => {
+                  const isActive = selectedModelId === model.id;
+                  const swatchCss = `#${model.backFinishHex.toString(16).padStart(6, '0')}`;
                   return (
                     <button
-                      key={osTab.id}
+                      key={model.id}
                       type="button"
-                      onClick={() => setSelectedPhoneId(osTab.id)}
-                      className={`flex items-center justify-center gap-1 rounded-md px-1.5 py-0.5 @[768px]:py-1 text-[10px] @[768px]:text-[11px] font-bold transition-colors ${
+                      onClick={() => setSelectedModelId(model.id)}
+                      title={`${model.name} (${model.socChip})`}
+                      className={`flex items-center justify-start gap-1 rounded-md px-1.5 py-0.5 text-[9px] @[768px]:text-[10px] font-bold transition-colors min-w-0 ${
                         isActive
                           ? 'bg-amber-500 text-slate-950'
                           : 'text-slate-300 hover:bg-slate-800/80 hover:text-white'
                       }`}
                     >
-                      <span className="truncate">{osTab.label}</span>
-                      {done && (
-                        <CheckCircle2
-                          className={`h-2.5 w-2.5 @[768px]:h-3 @[768px]:w-3 shrink-0 ${
-                            isActive ? 'text-slate-950' : 'text-emerald-400'
-                          }`}
-                        />
-                      )}
+                      <span
+                        className="h-2 w-2 rounded-full border border-white/30 shrink-0"
+                        style={{ backgroundColor: swatchCss }}
+                      />
+                      <span className="truncate">{model.name}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* 5-Fault Smartphone Scenario Selector */}
+              <div className="flex flex-wrap gap-1">
+                {PHONE_FAULT_TYPES.map((faultKey) => {
+                  const isFaultActive = selectedFault === faultKey;
+                  const meta = PHONE_FAULT_META[faultKey];
+                  return (
+                    <button
+                      key={faultKey}
+                      type="button"
+                      onClick={() => setSelectedFault(faultKey)}
+                      className={`rounded-md border px-1.5 py-0.5 text-[9px] font-bold transition-colors ${
+                        isFaultActive
+                          ? 'border-rose-400 bg-rose-500/25 text-rose-100'
+                          : 'border-slate-700/80 bg-[#0d1420] text-slate-300 hover:border-slate-500 hover:text-white'
+                      }`}
+                    >
+                      {meta.label[lang]}
                     </button>
                   );
                 })}
@@ -327,14 +346,17 @@ export function DeviceSelectScreen({
                 </span>
               </div>
 
-              <p className="line-clamp-1 @[920px]:line-clamp-2 text-[10px] @[768px]:text-xs text-slate-300 leading-snug">
+              <p className="line-clamp-1 text-[10px] @[768px]:text-[11px] text-sky-200/90 leading-snug">
                 {activePhone.realLifeSymptom}
+              </p>
+              <p className="hidden @[920px]:line-clamp-1 text-[10px] text-slate-300 leading-snug">
+                {activePhoneSpec.exteriorSummary[lang]}
               </p>
             </div>
 
             <div className="mt-1.5 @[768px]:mt-2 flex items-center gap-1 @[768px]:gap-1.5 shrink-0">
               <button
-                onClick={() => onSelectDevice(selectedPhoneId)}
+                onClick={() => onSelectDevice(selectedPhoneId, selectedModelId, selectedFault)}
                 className="flex flex-1 items-center justify-center gap-1 rounded-lg bg-amber-500 px-2 @[768px]:px-3 py-1 @[768px]:py-1.5 text-[11px] @[768px]:text-xs font-bold text-slate-950 hover:bg-amber-400 transition-colors"
               >
                 <Play className="h-3 w-3 @[768px]:h-3.5 @[768px]:w-3.5 fill-current" />
