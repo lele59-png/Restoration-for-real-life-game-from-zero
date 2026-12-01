@@ -73,127 +73,29 @@ jobs:
             grep -n "screenOrientation" "$MANIFEST" || true
           fi
 
-          MAIN_ACT_JAVA=$(find android/app/src/main/java -name "MainActivity.java" 2>/dev/null | head -1)
-          if [ -n "$MAIN_ACT_JAVA" ]; then
-            python3 - "$MAIN_ACT_JAVA" <<'PY'
-import pathlib, sys
-p = pathlib.Path(sys.argv[1])
-src = p.read_text(encoding="utf-8")
-if "SCREEN_ORIENTATION_SENSOR_LANDSCAPE" not in src:
-    imports = (
-        "import android.content.pm.ActivityInfo;\n"
-        "import android.os.Build;\n"
-        "import android.os.Bundle;\n"
-        "import android.view.View;\n"
-        "import android.view.WindowInsets;\n"
-        "import android.view.WindowInsetsController;\n"
-        "import com.getcapacitor.BridgeActivity;"
-    )
-    src = src.replace("import com.getcapacitor.BridgeActivity;", imports, 1)
-    helper = (
-        "\n    private void applyFullscreenLandscape() {\n"
-        "        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);\n"
-        "        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {\n"
-        "            getWindow().setDecorFitsSystemWindows(false);\n"
-        "            WindowInsetsController controller = getWindow().getInsetsController();\n"
-        "            if (controller != null) {\n"
-        "                controller.hide(WindowInsets.Type.systemBars());\n"
-        "                controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);\n"
-        "            }\n"
-        "        } else {\n"
-        "            getWindow().getDecorView().setSystemUiVisibility(\n"
-        "                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY\n"
-        "                | View.SYSTEM_UI_FLAG_LAYOUT_STABLE\n"
-        "                | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION\n"
-        "                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN\n"
-        "                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION\n"
-        "                | View.SYSTEM_UI_FLAG_FULLSCREEN\n"
-        "            );\n"
-        "        }\n"
-        "    }\n"
-    )
-    if "onCreate(" in src:
-        src = src.replace("super.onCreate(savedInstanceState);", "super.onCreate(savedInstanceState);\n        applyFullscreenLandscape();", 1)
-        src = src.replace(
-            "public class MainActivity extends BridgeActivity {",
-            "public class MainActivity extends BridgeActivity {" + helper +
-            "    @Override\n    public void onResume() {\n        super.onResume();\n        applyFullscreenLandscape();\n    }\n"
-            "    @Override\n    public void onWindowFocusChanged(boolean hasFocus) {\n        super.onWindowFocusChanged(hasFocus);\n        if (hasFocus) applyFullscreenLandscape();\n    }",
-            1,
-        )
-    else:
-        src = src.replace(
-            "public class MainActivity extends BridgeActivity {",
-            "public class MainActivity extends BridgeActivity {" + helper +
-            "    @Override\n    public void onCreate(Bundle savedInstanceState) {\n        super.onCreate(savedInstanceState);\n        applyFullscreenLandscape();\n    }\n"
-            "    @Override\n    public void onResume() {\n        super.onResume();\n        applyFullscreenLandscape();\n    }\n"
-            "    @Override\n    public void onWindowFocusChanged(boolean hasFocus) {\n        super.onWindowFocusChanged(hasFocus);\n        if (hasFocus) applyFullscreenLandscape();\n    }",
-            1,
-        )
-    p.write_text(src, encoding="utf-8")
-PY
-          fi
-          MAIN_ACT_KT=$(find android/app/src/main -name "MainActivity.kt" 2>/dev/null | head -1)
-          if [ -n "$MAIN_ACT_KT" ]; then
-            python3 - "$MAIN_ACT_KT" <<'PY'
-import pathlib, sys
-p = pathlib.Path(sys.argv[1])
-src = p.read_text(encoding="utf-8")
-if "SCREEN_ORIENTATION_SENSOR_LANDSCAPE" not in src:
-    imports = (
-        "import android.content.pm.ActivityInfo\n"
-        "import android.os.Build\n"
-        "import android.os.Bundle\n"
-        "import android.view.View\n"
-        "import android.view.WindowInsets\n"
-        "import android.view.WindowInsetsController\n"
-        "import com.getcapacitor.BridgeActivity"
-    )
-    src = src.replace("import com.getcapacitor.BridgeActivity", imports, 1)
-    helper = (
-        "\n    private fun applyFullscreenLandscape() {\n"
-        "        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE\n"
-        "        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {\n"
-        "            window.setDecorFitsSystemWindows(false)\n"
-        "            val controller = window.insetsController\n"
-        "            if (controller != null) {\n"
-        "                controller.hide(WindowInsets.Type.systemBars())\n"
-        "                controller.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE\n"
-        "            }\n"
-        "        } else {\n"
-        "            @Suppress(\"DEPRECATION\")\n"
-        "            window.decorView.systemUiVisibility = (\n"
-        "                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY\n"
-        "                or View.SYSTEM_UI_FLAG_LAYOUT_STABLE\n"
-        "                or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION\n"
-        "                or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN\n"
-        "                or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION\n"
-        "                or View.SYSTEM_UI_FLAG_FULLSCREEN\n"
-        "            )\n"
-        "        }\n"
-        "    }\n"
-    )
-    if "override fun onCreate(" in src:
-        src = src.replace("super.onCreate(savedInstanceState)", "super.onCreate(savedInstanceState)\n        applyFullscreenLandscape()", 1)
-        src = src.replace(
-            "class MainActivity : BridgeActivity() {",
-            "class MainActivity : BridgeActivity() {" + helper +
-            "    override fun onResume() {\n        super.onResume()\n        applyFullscreenLandscape()\n    }\n"
-            "    override fun onWindowFocusChanged(hasFocus: Boolean) {\n        super.onWindowFocusChanged(hasFocus)\n        if (hasFocus) applyFullscreenLandscape()\n    }",
-            1,
-        )
-    else:
-        src = src.replace(
-            "class MainActivity : BridgeActivity() {",
-            "class MainActivity : BridgeActivity() {" + helper +
-            "    override fun onCreate(savedInstanceState: Bundle?) {\n        super.onCreate(savedInstanceState)\n        applyFullscreenLandscape()\n    }\n"
-            "    override fun onResume() {\n        super.onResume()\n        applyFullscreenLandscape()\n    }\n"
-            "    override fun onWindowFocusChanged(hasFocus: Boolean) {\n        super.onWindowFocusChanged(hasFocus)\n        if (hasFocus) applyFullscreenLandscape()\n    }",
-            1,
-        )
-    p.write_text(src, encoding="utf-8")
-PY
-          fi
+      - name: Pasang skrin tampilan (splash)
+        run: |
+          RES=android/app/src/main/res
+          find "$RES" -name "splash.png" -delete
+          find "$RES" -name "splash.xml" -delete
+          mkdir -p "$RES/drawable" "$RES/drawable-nodpi"
+          cp public/pwa-512x512.png "$RES/drawable-nodpi/splash_logo.png"
+          cat > "$RES/drawable/splash.xml" <<EOF
+          <?xml version="1.0" encoding="utf-8"?>
+          <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+              <item>
+                  <shape android:shape="rectangle">
+                      <solid android:color="#080a0f" />
+                  </shape>
+              </item>
+              <item>
+                  <bitmap
+                      android:gravity="center"
+                      android:src="@drawable/splash_logo" />
+              </item>
+          </layer-list>
+          EOF
+          ls -R "$RES" | grep -i splash || true
 
       - name: Set versionCode & versionName
         run: |
