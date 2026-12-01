@@ -361,6 +361,9 @@ export class RepairSceneEngine {
     this.lastViewportW = width;
     this.lastViewportH = height;
     this.renderer.setSize(width, height);
+    this.renderer.domElement.style.display = 'block';
+    this.renderer.domElement.style.width = '100%';
+    this.renderer.domElement.style.height = '100%';
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.08;

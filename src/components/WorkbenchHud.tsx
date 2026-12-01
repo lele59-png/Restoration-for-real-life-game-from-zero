@@ -389,10 +389,10 @@ export function WorkbenchHud({
             </div>
           </div>
 
-          <div className="flex items-center gap-1 @[640px]:gap-1.5 min-w-0 overflow-x-auto no-scrollbar">
+          <div className="flex items-center gap-1 min-w-0 overflow-x-auto no-scrollbar">
             <button
               onClick={onToggleNotes}
-              className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+              className={`flex items-center gap-1 rounded-lg border px-1.5 @[960px]:px-2.5 py-1 text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 ${
                 notesOpen
                   ? 'border-red-500/60 bg-red-500/20 text-red-100'
                   : 'border-slate-700 bg-slate-800/90 text-slate-200 hover:bg-slate-700'
@@ -400,14 +400,19 @@ export function WorkbenchHud({
               title={`${hud.notesBtn} (N)`}
             >
               <NotebookPen className="h-3.5 w-3.5 text-red-400" />
-              <span>
+              <span className="hidden @[1040px]:inline">
                 {hud.notesBtn}
                 {totalNoteCount > 0 ? ` (${totalNoteCount})` : ''}
               </span>
+              {totalNoteCount > 0 && (
+                <span className="@[1040px]:hidden font-mono-tabular text-[10px]">
+                  {totalNoteCount}
+                </span>
+              )}
             </button>
             <button
               onClick={() => onOpenInventory(stepSpareParts[0]?.id)}
-              className={`flex items-center gap-1 rounded-lg border px-2 @[640px]:px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+              className={`flex items-center gap-1 rounded-lg border px-1.5 @[960px]:px-2.5 py-1 text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 ${
                 hasMissingStepPart
                   ? 'border-red-500/60 bg-red-500/15 text-red-200 hover:bg-red-500/25'
                   : 'border-amber-500/35 bg-amber-500/10 text-amber-200 hover:bg-amber-500/20'
@@ -415,14 +420,11 @@ export function WorkbenchHud({
               title={`${hud.partsBtn} (I)`}
             >
               <Package className="h-3.5 w-3.5 text-amber-400 shrink-0" />
-              <span className="hidden @[768px]:inline">
-                <ZAmount amount={inventory.balance} iconClassName="h-3.5 w-3.5" />
-              </span>
-              <span className="@[768px]:hidden">{hud.partsBtn}</span>
+              <ZAmount amount={inventory.balance} iconClassName="h-3 w-3" />
             </button>
             <button
               onClick={() => onOpenMaintenance()}
-              className={`flex items-center gap-1 rounded-lg border px-2 @[640px]:px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+              className={`flex items-center gap-1 rounded-lg border px-1.5 @[960px]:px-2 py-1 text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 ${
                 maintenanceSummary.brokenCount > 0
                   ? 'border-red-500/65 bg-red-500/20 text-red-100 hover:bg-red-500/30'
                   : maintenanceSummary.lowCount > 0
@@ -440,7 +442,7 @@ export function WorkbenchHud({
                       : 'text-orange-300'
                 }`}
               />
-              <span className="hidden @[860px]:inline">{extra.maintenanceBtn}</span>
+              <span className="hidden @[1120px]:inline">{extra.maintenanceBtn}</span>
               {maintenanceSummary.totalIssues > 0 && (
                 <span className="rounded bg-red-500 px-1 py-0.2 font-mono-tabular text-[10px] font-bold text-white">
                   {maintenanceSummary.totalIssues}
@@ -449,18 +451,18 @@ export function WorkbenchHud({
             </button>
             <button
               onClick={onOpenJournal}
-              className="flex items-center gap-1 rounded-lg border border-amber-500/35 bg-amber-500/10 px-2 @[640px]:px-2.5 py-1 text-xs font-semibold text-amber-200 hover:bg-amber-500/20 transition-colors whitespace-nowrap shrink-0"
+              className="flex items-center gap-1 rounded-lg border border-amber-500/35 bg-amber-500/10 px-1.5 @[960px]:px-2 py-1 text-[11px] font-semibold text-amber-200 hover:bg-amber-500/20 transition-colors whitespace-nowrap shrink-0"
               title={`${hud.journalBtn} (J)`}
             >
               <History className="h-3.5 w-3.5 text-amber-400 shrink-0" />
-              <span className="hidden @[720px]:inline">
+              <span className="hidden @[1120px]:inline">
                 {hud.journalBtn}
                 {journalEntryCount > 0 ? ` (${journalEntryCount})` : ''}
               </span>
             </button>
             <button
               onClick={() => onRequestHint(activeHint ? 'detailed' : 'subtle')}
-              className={`flex items-center gap-1 rounded-lg border px-2 @[640px]:px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+              className={`flex items-center gap-1 rounded-lg border px-1.5 @[960px]:px-2 py-1 text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 ${
                 activeHint
                   ? 'border-teal-400/70 bg-teal-500/20 text-teal-100'
                   : 'border-teal-500/35 bg-teal-500/10 text-teal-200 hover:bg-teal-500/20'
@@ -468,18 +470,18 @@ export function WorkbenchHud({
               title={`${hud.hintBtn} (P)`}
             >
               <Lightbulb className="h-3.5 w-3.5 text-teal-300 shrink-0" />
-              <span className="hidden @[640px]:inline">{hud.hintBtn}</span>
+              <span className="hidden @[1040px]:inline">{hud.hintBtn}</span>
             </button>
             <button
               onClick={onOpenGuide}
-              className="flex items-center gap-1.5 rounded-lg border border-sky-500/35 bg-sky-500/15 px-2 @[640px]:px-2.5 py-1 text-xs font-semibold text-sky-200 hover:bg-sky-500/25 transition-colors whitespace-nowrap shrink-0"
+              className="flex items-center gap-1 rounded-lg border border-sky-500/35 bg-sky-500/15 px-1.5 @[960px]:px-2 py-1 text-[11px] font-semibold text-sky-200 hover:bg-sky-500/25 transition-colors whitespace-nowrap shrink-0"
             >
               <BookOpen className="h-3.5 w-3.5" />
-              <span className="hidden @[860px]:inline">{hud.guideBtn}</span>
+              <span className="hidden @[1120px]:inline">{hud.guideBtn}</span>
             </button>
             <button
               onClick={onOpenDifficulty}
-              className={`flex items-center gap-1 rounded-lg border px-2 py-1 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+              className={`flex items-center gap-1 rounded-lg border px-1.5 @[960px]:px-2 py-1 text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 ${
                 difficulty === 'hard'
                   ? 'border-red-500/50 bg-red-500/15 text-red-200 hover:bg-red-500/25'
                   : difficulty === 'easy'
@@ -489,17 +491,16 @@ export function WorkbenchHud({
               title={diffProfiles[difficulty].name}
             >
               <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
-              <span className="hidden @[920px]:inline">
+              <span className="hidden @[1120px]:inline">
                 {diffProfiles[difficulty].name.split(' ')[0]}
               </span>
             </button>
             <button
               onClick={onOpenSettings}
-              className="flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800/90 px-2 @[640px]:px-2.5 py-1 text-xs font-semibold text-slate-200 hover:bg-slate-700 transition-colors whitespace-nowrap shrink-0"
+              className="flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800/90 px-1.5 @[960px]:px-2 py-1 text-[11px] font-semibold text-slate-200 hover:bg-slate-700 transition-colors whitespace-nowrap shrink-0"
             >
               <MonitorCog className="h-3.5 w-3.5 text-amber-400" />
-              <span className="hidden @[768px]:inline">{hud.settingsBtn}</span>
-              <span className="@[768px]:hidden">{extra.fpsBtnShort}</span>
+              <span className="hidden @[1040px]:inline">{hud.settingsBtn}</span>
             </button>
           </div>
         </header>

@@ -367,6 +367,9 @@ export class WorkshopWalkthroughEngine {
     this.lastViewportH = height;
     this.maxAniso = this.renderer.capabilities.getMaxAnisotropy();
     this.renderer.setSize(width, height);
+    this.renderer.domElement.style.display = 'block';
+    this.renderer.domElement.style.width = '100%';
+    this.renderer.domElement.style.height = '100%';
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.06;
@@ -522,13 +525,18 @@ export class WorkshopWalkthroughEngine {
     openDoorGlass.position.set(0.48, 1.28, -3.38);
     this.scene.add(openDoorGlass);
 
-    // Shop signboard above counter/door inside
+    // Shop signboard suspended from header beam inside storefront
     const signTex = this.trackTex(createShopSignTexture());
     const signBoard = new THREE.Mesh(
-      this.trackGeo(new THREE.BoxGeometry(2.6, 0.62, 0.08)),
+      this.trackGeo(new THREE.BoxGeometry(2.45, 0.56, 0.08)),
       this.trackMat(new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.3 })),
     );
-    signBoard.position.set(-2.3, 2.65, -3.82);
+    signBoard.position.set(-1.35, 2.66, -3.76);
+    [-2.25, -0.45].forEach((rx) => {
+      const rod = new THREE.Mesh(this.trackGeo(new THREE.CylinderGeometry(0.014, 0.014, 0.42, 8)), trimMat);
+      rod.position.set(rx, 3.04, -3.76);
+      this.scene.add(rod);
+    });
     this.scene.add(signBoard);
 
     // 2. Interactive Repair Workbench (left-center)
@@ -659,19 +667,30 @@ export class WorkshopWalkthroughEngine {
     qrCard.position.set(-0.52, 1.2, -0.15);
     qrCard.rotation.x = -0.18;
 
-    // POS Terminal
+    // Sleek compact POS Terminal (dark aluminum bezel + recessed display, positioned neatly on counter edge)
+    const posStand = new THREE.Mesh(
+      this.trackGeo(new THREE.CylinderGeometry(0.025, 0.055, 0.14, 10)),
+      darkMetal,
+    );
+    posStand.position.set(0.58, 1.11, -0.14);
+    const posFrame = new THREE.Mesh(
+      this.trackGeo(new THREE.BoxGeometry(0.32, 0.22, 0.028)),
+      darkMetal,
+    );
+    posFrame.position.set(0.58, 1.24, -0.14);
+    posFrame.rotation.y = -0.35;
     const posMonitor = new THREE.Mesh(
-      this.trackGeo(new THREE.BoxGeometry(0.46, 0.34, 0.05)),
+      this.trackGeo(new THREE.PlaneGeometry(0.28, 0.18)),
       this.trackMat(
         new THREE.MeshStandardMaterial({
-          color: 0x0f172a,
-          emissive: 0x10b981,
-          emissiveIntensity: 0.35,
+          color: 0x0b1628,
+          emissive: 0x0284c7,
+          emissiveIntensity: 0.28,
         }),
       ),
     );
-    posMonitor.position.set(0.42, 1.24, 0.06);
-    posMonitor.rotation.y = -0.25;
+    posMonitor.position.set(0.574, 1.24, -0.125);
+    posMonitor.rotation.y = -0.35;
 
     const counterHit = new THREE.Mesh(
       this.trackGeo(new THREE.BoxGeometry(2.3, 1.5, 1.2)),
@@ -695,7 +714,7 @@ export class WorkshopWalkthroughEngine {
     this.counterBeacon.rotation.x = -Math.PI / 2;
     this.counterBeacon.position.set(0, 1.06, 0);
 
-    counterGroup.add(counterBody, counterTop, qrStandBase, qrCard, posMonitor, counterHit, this.counterBeacon);
+    counterGroup.add(counterBody, counterTop, qrStandBase, qrCard, posStand, posFrame, posMonitor, counterHit, this.counterBeacon);
     this.scene.add(counterGroup);
     this.colliders.push({ minX: 0.72, maxX: 3.08, minZ: -2.08, maxZ: -1.02 });
 
@@ -1169,8 +1188,19 @@ export class WorkshopWalkthroughEngine {
     const head = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.27, 0.28, 0.26)), skinMat);
     head.position.y = 1.47;
 
-    const hair = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.29, 0.12, 0.28)), hairMat);
+    const hair = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.28, 0.11, 0.27)), hairMat);
     hair.position.set(0, 1.59, -0.01);
+
+    const eyeMat = this.trackMat(new THREE.MeshBasicMaterial({ color: 0x0f172a }));
+    const leftEye = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.036, 0.036, 0.015)), eyeMat);
+    leftEye.position.set(-0.055, 1.485, 0.132);
+    const rightEye = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.036, 0.036, 0.015)), eyeMat);
+    rightEye.position.set(0.055, 1.485, 0.132);
+    const mouth = new THREE.Mesh(
+      this.trackGeo(new THREE.BoxGeometry(0.065, 0.016, 0.015)),
+      this.trackMat(new THREE.MeshBasicMaterial({ color: 0x9a3412 })),
+    );
+    mouth.position.set(0, 1.405, 0.132);
 
     const leftArm = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.12, 0.48, 0.13)), shirtMat);
     leftArm.position.set(-0.29, 1.02, 0);
@@ -1203,7 +1233,20 @@ export class WorkshopWalkthroughEngine {
     hitBox.userData.customerId = order.id;
     this.interactMeshes.push(hitBox);
 
-    root.add(leftLeg, rightLeg, torso, head, hair, leftArm, rightArm, parcel, hitBox);
+    root.add(
+      leftLeg,
+      rightLeg,
+      torso,
+      head,
+      hair,
+      leftEye,
+      rightEye,
+      mouth,
+      leftArm,
+      rightArm,
+      parcel,
+      hitBox,
+    );
 
     // Spawn just outside the glass doorway so player sees them walk in from the street!
     const pos = new THREE.Vector3(1.25, 0, -5.8);

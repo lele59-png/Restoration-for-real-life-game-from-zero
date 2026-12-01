@@ -769,16 +769,16 @@ export function WorkshopWalkthroughView({
       {/* Top Navigation & Workshop Economy Bar */}
       <div className="pointer-events-none fixed inset-x-0 top-0 z-20 safe-px pt-1.5 flex flex-col items-center gap-1">
         <header className="pointer-events-auto flex w-full max-w-7xl items-center justify-between gap-1.5 rounded-xl border border-slate-700/80 bg-[#0d1420]/95 px-2 py-1 shadow-xl">
-          <div className="flex items-center gap-1.5 @[640px]:gap-2.5 min-w-0">
-            <div className="font-display text-[11px] @[640px]:text-base font-bold tracking-wide text-slate-100 whitespace-nowrap shrink-0">
-              <span className="hidden @[560px]:inline">restoration from </span>
+          <div className="flex items-center gap-1.5 @[640px]:gap-2 min-w-0 shrink-0">
+            <div className="font-display text-[11px] @[720px]:text-xs @[1040px]:text-base font-bold tracking-wide text-slate-100 whitespace-nowrap shrink-0">
+              <span className="hidden @[1040px]:inline">restoration from </span>
               <span className="text-red-500">zer0</span>
             </div>
 
             {activeCustomerOrder ? (
               <button
                 onClick={onEnterWorkbench}
-                className="flex items-center gap-1 rounded-lg border border-amber-500/55 bg-amber-500/15 px-1.5 py-0.5 text-[10px] @[640px]:text-[11px] font-semibold text-amber-200 hover:bg-amber-500/25 truncate max-w-[150px] @[760px]:max-w-none"
+                className="flex items-center gap-1 rounded-lg border border-amber-500/55 bg-amber-500/15 px-1.5 py-0.5 text-[10px] @[640px]:text-[11px] font-semibold text-amber-200 hover:bg-amber-500/25 truncate max-w-[130px] @[960px]:max-w-[220px]"
               >
                 <Wrench className="h-3 w-3 shrink-0" />
                 <span className="truncate">
@@ -793,41 +793,45 @@ export function WorkshopWalkthroughView({
                 }}
                 className="flex items-center gap-1 rounded-lg border border-sky-400/60 bg-sky-500/20 px-2 py-0.5 @[640px]:py-1 text-[10px] @[640px]:text-[11px] font-bold text-sky-100 hover:bg-sky-500/30 transition-colors shrink-0 whitespace-nowrap"
               >
-                <UserCheck className="h-3.5 w-3.5 text-sky-300" />
-                <span>
+                <UserCheck className="h-3.5 w-3.5 text-sky-300 shrink-0" />
+                <span className="hidden @[1040px]:inline">
                   {t.waitingCount(waitingCustomers.length)} · {t.serveNextBtn}
+                </span>
+                <span className="@[1040px]:hidden">
+                  {waitingCustomers.length} · {t.serveNextBtn.split(' ')[0]}
                 </span>
               </button>
             ) : (
-              <div className="hidden @[860px]:flex items-center gap-1 text-[11px] text-slate-400">
+              <div className="hidden @[1120px]:flex items-center gap-1 text-[11px] text-slate-400">
                 <Users className="h-3.5 w-3.5 text-slate-500" />
                 <span>{t.waitingNone}</span>
               </div>
             )}
           </div>
 
-          <div className="flex items-center gap-1 @[640px]:gap-1.5 min-w-0 overflow-x-auto no-scrollbar">
+          <div className="flex items-center gap-1 min-w-0 overflow-x-auto no-scrollbar">
             <button
               onClick={onOpenManualCatalog}
-              className="flex items-center gap-1 rounded-lg border border-slate-700 bg-[#131c2b] px-1.5 @[640px]:px-2 py-1 text-[11px] font-semibold text-slate-200 hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
+              className="flex items-center gap-1 rounded-lg border border-slate-700 bg-[#131c2b] px-1.5 py-1 text-[11px] font-semibold text-slate-200 hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
+              title={t.manualCatalogBtn}
             >
               <Grid className="h-3.5 w-3.5 text-sky-400" />
-              <span className="hidden @[760px]:inline">{t.manualCatalogBtn}</span>
+              <span className="hidden @[1140px]:inline">{t.manualCatalogBtn}</span>
             </button>
 
             <button
               onClick={() => onOpenInventory('all')}
-              className="flex items-center gap-1.5 rounded-lg border border-amber-500/45 bg-amber-500/12 px-2.5 py-1 text-xs font-bold text-amber-300 hover:bg-amber-500/22 transition-colors whitespace-nowrap shrink-0"
+              className="flex items-center gap-1 rounded-lg border border-amber-500/45 bg-amber-500/12 px-2 py-1 text-[11px] font-bold text-amber-300 hover:bg-amber-500/22 transition-colors whitespace-nowrap shrink-0"
               title={t.checkSupplyTitle}
             >
               <Package className="h-3.5 w-3.5 text-amber-400 shrink-0" />
-              <span className="hidden @[860px]:inline text-[11px]">{t.checkSupplyTitle}</span>
-              <ZAmount amount={inventory.balance} iconClassName="h-3.5 w-3.5" />
+              <span className="hidden @[1140px]:inline">{t.checkSupplyTitle}</span>
+              <ZAmount amount={inventory.balance} iconClassName="h-3 w-3" />
             </button>
 
             <button
               onClick={onOpenMaintenance}
-              className={`flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 ${
+              className={`flex items-center gap-1 rounded-lg border px-1.5 py-1 text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 ${
                 maintenanceIssuesCount > 0
                   ? 'border-red-500/60 bg-red-500/18 text-red-100 hover:bg-red-500/28'
                   : 'border-slate-700 bg-[#131c2b] text-slate-200 hover:bg-slate-800'
@@ -839,7 +843,7 @@ export function WorkshopWalkthroughView({
                   maintenanceIssuesCount > 0 ? 'text-red-400' : 'text-orange-400'
                 }`}
               />
-              <span className="hidden @[780px]:inline">{t.maintenanceBtn}</span>
+              <span className="hidden @[1140px]:inline">{t.maintenanceBtn}</span>
               {maintenanceIssuesCount > 0 && (
                 <span className="rounded bg-red-500 px-1 font-mono-tabular text-[10px] font-bold text-white">
                   {maintenanceIssuesCount}
@@ -850,7 +854,7 @@ export function WorkshopWalkthroughView({
             <button
               type="button"
               onClick={() => setAdjustMode((v) => !v)}
-              className={`flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 ${
+              className={`flex items-center gap-1 rounded-lg border px-1.5 py-1 text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 ${
                 adjustMode
                   ? 'border-amber-400 bg-amber-500 text-slate-950'
                   : 'border-slate-700 bg-[#131c2b] text-slate-200 hover:bg-slate-800'
@@ -858,11 +862,26 @@ export function WorkshopWalkthroughView({
               title={t.adjustTitle}
             >
               <SlidersHorizontal className="h-3.5 w-3.5" />
-              <span className="hidden @[740px]:inline">{t.adjustBtn}</span>
+              <span className="hidden @[1140px]:inline">{t.adjustBtn}</span>
             </button>
 
-            <div className="flex items-center rounded-lg border border-slate-700 bg-[#131b29] p-0.5 shrink-0">
-              <Globe className="h-3 w-3 text-emerald-400 mx-1 hidden @[960px]:block shrink-0" />
+            {/* Compact single cycle pill on phones, full 3-way strip on desktop */}
+            <button
+              type="button"
+              onClick={() => {
+                const idx = LANGUAGE_OPTIONS.findIndex((o) => o.id === lang);
+                const next = LANGUAGE_OPTIONS[(idx + 1) % LANGUAGE_OPTIONS.length];
+                onChangeLanguage(next.id);
+              }}
+              className="@[1040px]:hidden flex items-center gap-1 rounded-lg border border-slate-700 bg-[#131b29] px-1.5 py-1 font-mono-tabular text-[10px] font-bold text-emerald-300 hover:bg-slate-800 shrink-0"
+              title="Bahasa / Language"
+            >
+              <Globe className="h-3 w-3 text-emerald-400" />
+              <span>{lang.toUpperCase()}</span>
+            </button>
+
+            <div className="hidden @[1040px]:flex items-center rounded-lg border border-slate-700 bg-[#131b29] p-0.5 shrink-0">
+              <Globe className="h-3 w-3 text-emerald-400 mx-1 shrink-0" />
               {LANGUAGE_OPTIONS.map((opt) => (
                 <button
                   key={opt.id}
@@ -881,16 +900,16 @@ export function WorkshopWalkthroughView({
 
             <button
               onClick={onOpenDifficulty}
-              className="flex items-center gap-1 rounded-lg border border-slate-700 bg-[#131b29] px-2 py-1 text-[11px] font-semibold text-slate-200 hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
+              className="flex items-center gap-1 rounded-lg border border-slate-700 bg-[#131b29] px-1.5 py-1 text-[11px] font-semibold text-slate-200 hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
               title={ui.deviceSelect.modeTooltip}
             >
               <ShieldAlert className="h-3.5 w-3.5 text-amber-400" />
-              <span className="hidden @[960px]:inline">{difficulty.toUpperCase()}</span>
+              <span className="hidden @[1140px]:inline">{difficulty.toUpperCase()}</span>
             </button>
 
             <button
               onClick={() => onOpenJournal()}
-              className="flex items-center gap-1 rounded-lg border border-slate-700 bg-[#131b29] px-2 py-1 text-[11px] font-semibold text-slate-200 hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
+              className="flex items-center gap-1 rounded-lg border border-slate-700 bg-[#131b29] px-1.5 py-1 text-[11px] font-semibold text-slate-200 hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
             >
               <History className="h-3.5 w-3.5 text-amber-400" />
               {journalCount > 0 && <span className="font-mono-tabular">{journalCount}</span>}
@@ -898,17 +917,17 @@ export function WorkshopWalkthroughView({
 
             <button
               onClick={onOpenGuide}
-              className="flex items-center gap-1 rounded-lg border border-slate-700 bg-[#131b29] px-2 py-1 text-[11px] font-semibold text-slate-200 hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
+              className="flex items-center gap-1 rounded-lg border border-slate-700 bg-[#131b29] px-1.5 py-1 text-[11px] font-semibold text-slate-200 hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
             >
               <BookOpen className="h-3.5 w-3.5 text-sky-400" />
             </button>
 
             <button
               onClick={onOpenSettings}
-              className="flex items-center gap-1 rounded-lg border border-slate-700 bg-[#131b29] px-2 py-1 text-[11px] font-semibold text-slate-200 hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
+              className="flex items-center gap-1 rounded-lg border border-slate-700 bg-[#131b29] px-1.5 py-1 text-[11px] font-semibold text-slate-200 hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
             >
               <MonitorCog className="h-3.5 w-3.5 text-amber-400" />
-              <span className="font-mono-tabular hidden @[720px]:inline">
+              <span className="font-mono-tabular hidden @[960px]:inline">
                 {fpsDisplay} {t.fpsShort}
               </span>
             </button>
