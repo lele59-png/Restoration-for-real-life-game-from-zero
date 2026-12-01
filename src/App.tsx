@@ -23,7 +23,9 @@ import {
 } from './i18n/deviceLocalization';
 import { getDifficultyProfiles, getUiText } from './i18n/translations';
 import {
+  ActionProgressState,
   AppLanguage,
+  CabinetPromptState,
   CameraPreset,
   CareerProgress,
   DEFAULT_REPAIR_SETTINGS,
@@ -301,6 +303,10 @@ function loadSettings(): RepairSettings {
         typeof p.soundEnabled === 'boolean'
           ? p.soundEnabled
           : DEFAULT_REPAIR_SETTINGS.soundEnabled,
+      showServiceTools:
+        typeof p.showServiceTools === 'boolean'
+          ? p.showServiceTools
+          : DEFAULT_REPAIR_SETTINGS.showServiceTools,
     };
   } catch {
     return { ...DEFAULT_REPAIR_SETTINGS };
@@ -384,6 +390,8 @@ export default function App() {
   const [repairFailed, setRepairFailed] = useState(false);
   const [failureReason, setFailureReason] = useState<string | null>(null);
   const [activeHint, setActiveHint] = useState<RepairHint | null>(null);
+  const [cabinetPrompt, setCabinetPrompt] = useState<CabinetPromptState | null>(null);
+  const [actionProgress, setActionProgress] = useState<ActionProgressState | null>(null);
 
   const [hoveredPart, setHoveredPart] = useState<PartSpec | null>(null);
   const [selectedPart, setSelectedPart] = useState<PartSpec | null>(null);
@@ -441,16 +449,25 @@ export default function App() {
   const activeJournalSessionIdRef = useRef<string | null>(null);
   const inventoryRef = useRef<SparePartsInventoryState>(inventory);
   const settingsRef = useRef<RepairSettings>(settings);
+  const actionProgressRef = useRef<ActionProgressState | null>(actionProgress);
 
   activeDeviceRef.current = activeDeviceId;
   difficultyRef.current = difficulty;
   inventoryRef.current = inventory;
   settingsRef.current = settings;
+  actionProgressRef.current = actionProgress;
 
   // Keep document <html lang="..."> synced with selected language
   useEffect(() => {
     document.documentElement.lang = settings.language;
   }, [settings.language]);
+
+  // Keep 3D component cabinet drawer stock synced with store inventory
+  useEffect(() => {
+    if (inWorkbench) {
+      engineRef.current?.syncInventoryStock(inventory.stock);
+    }
+  }, [inventory.stock, inWorkbench]);
 
   const updateInventory = useCallback(
     (updater: (prev: SparePartsInventoryState) => SparePartsInventoryState) => {
@@ -653,6 +670,9 @@ export default function App() {
         setCurrentStepIndex(nextIdx);
         setActiveHint(null);
       },
+      onToolSelected: (tool) => setCurrentTool(tool),
+      onActionProgress: (state) => setActionProgress(state),
+      onCabinetPromptChange: (prompt) => setCabinetPrompt(prompt),
       onFeedbackToast: (tone, msg) => showToast(tone, msg),
       onMistake: (count) => {
         setMistakeCount(count);
@@ -893,6 +913,7 @@ export default function App() {
     });
 
     engineRef.current = engine;
+    engine.syncInventoryStock(inventoryRef.current.stock);
     sessionStartRef.current = Date.now();
 
     return () => {
@@ -919,6 +940,7 @@ export default function App() {
       }
       const toolMatch = TOOL_INFO.find((t) => t.key === e.key);
       if (toolMatch) {
+        if (actionProgressRef.current) return;
         setCurrentTool(toolMatch.id);
         engineRef.current?.setTool(toolMatch.id);
         return;
@@ -960,6 +982,8 @@ export default function App() {
     setRepairFailed(false);
     setFailureReason(null);
     setActiveHint(null);
+    setCabinetPrompt(null);
+    setActionProgress(null);
     setShortageNotice(null);
     setLastPayout(null);
     setToast(null);
@@ -967,6 +991,7 @@ export default function App() {
     sessionStartRef.current = Date.now();
     if (engineRef.current) {
       engineRef.current.loadDevice(id, targetDifficulty);
+      engineRef.current.syncInventoryStock(inventoryRef.current.stock);
       engineRef.current.setTool('inspect');
     } else {
       setInWorkbench(true);
@@ -1003,6 +1028,7 @@ export default function App() {
   }, [difficulty, pendingDeviceId, startDeviceRepair]);
 
   const handleSelectTool = useCallback((tool: ToolId) => {
+    if (actionProgressRef.current) return;
     setCurrentTool(tool);
     engineRef.current?.setTool(tool);
   }, []);
@@ -1353,6 +1379,8 @@ export default function App() {
           inventory={inventory}
           shortageNotice={shortageNotice}
           lastPayout={lastPayout}
+          cabinetPrompt={cabinetPrompt}
+          actionProgress={actionProgress}
           onRequestHint={handleRequestHint}
           onDismissHint={handleDismissHint}
           onOpenJournal={() => handleOpenJournal(activeDeviceId)}
@@ -1382,6 +1410,12 @@ export default function App() {
           onOpenSettings={() => setSettingsOpen(true)}
           onOpenGuide={() => setGuideOpen(true)}
           onEnterFullscreenLandscape={() => handleEnterFullscreenLandscape(false)}
+          onToggleServiceTools={() =>
+            handleSettingsChange({
+              ...settings,
+              showServiceTools: !settings.showServiceTools,
+            })
+          }
           onBackToMenu={() => {
             setPowerTestOpen(false);
             setNotesOpen(false);
@@ -1389,6 +1423,8 @@ export default function App() {
             setRepairFailed(false);
             setFailureReason(null);
             setActiveHint(null);
+            setCabinetPrompt(null);
+            setActionProgress(null);
             setShortageNotice(null);
             setLastPayout(null);
             activeJournalSessionIdRef.current = null;

@@ -1268,6 +1268,108 @@ class RepairAudioEngine {
       osc.stop(t + 0.2);
     });
   }
+
+  public playCabinetDrawer(kind: 'open' | 'pick'): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const out = this.getOutputNode(ctx);
+
+    // Drawer rail slide noise burst
+    const dur = kind === 'open' ? 0.14 : 0.11;
+    const bufLen = Math.floor(ctx.sampleRate * dur);
+    const buf = ctx.createBuffer(1, bufLen, ctx.sampleRate);
+    const ch = buf.getChannelData(0);
+    for (let i = 0; i < bufLen; i++) {
+      const env = Math.sin((i / bufLen) * Math.PI);
+      ch[i] = (Math.random() * 2 - 1) * env;
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(kind === 'open' ? 680 : 1250, now);
+    filter.Q.setValueAtTime(1.4, now);
+
+    const nGain = ctx.createGain();
+    nGain.gain.setValueAtTime(0.055, now);
+    src.connect(filter);
+    filter.connect(nGain);
+    nGain.connect(out);
+    src.start(now);
+
+    if (kind === 'pick') {
+      // Crisp component pickup clink onto ESD staging tray
+      [1180, 1560].forEach((freq, idx) => {
+        const t = now + 0.04 + idx * 0.045;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(freq, t);
+        osc.frequency.exponentialRampToValueAtTime(freq * 0.72, t + 0.04);
+        gain.gain.setValueAtTime(0.052, t);
+        gain.gain.exponentialRampToValueAtTime(0.0008, t + 0.05);
+        osc.connect(gain);
+        gain.connect(out);
+        osc.start(t);
+        osc.stop(t + 0.055);
+      });
+    }
+  }
+
+  public playProbeTouch(channel: 'black' | 'red'): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const out = this.getOutputNode(ctx);
+
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    const startHz = channel === 'black' ? 1720 : 2280;
+    osc.frequency.setValueAtTime(startHz, now);
+    osc.frequency.exponentialRampToValueAtTime(startHz * 0.48, now + 0.022);
+    gain.gain.setValueAtTime(0.042, now);
+    gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.026);
+    osc.connect(gain);
+    gain.connect(out);
+    osc.start(now);
+    osc.stop(now + 0.03);
+  }
+
+  public playSolderPinTick(pinIndex = 0): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const out = this.getOutputNode(ctx);
+
+    const dur = 0.18;
+    const len = Math.floor(ctx.sampleRate * dur);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      const env = Math.exp(-i / (len * 0.4));
+      data[i] = (Math.random() * 2 - 1) * env;
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(3400 + (pinIndex % 3) * 380, now);
+    filter.frequency.exponentialRampToValueAtTime(1900, now + dur);
+    filter.Q.setValueAtTime(1.8, now);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.085, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(out);
+    src.start(now);
+  }
 }
 
 export const repairAudio = new RepairAudioEngine();

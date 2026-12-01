@@ -2,6 +2,9 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
+  ActionProgressState,
+  CabinetDrawerId,
+  CabinetPromptState,
   CameraPreset,
   DeviceId,
   DevicePowerState,
@@ -17,15 +20,24 @@ import {
   RepairSettings,
   RepairStep,
   SparePartId,
+  SparePartStockEntry,
   StepActionKind,
   ThermalPalette,
   ThermalProbeState,
   ToolId,
 } from '../types/repair';
 import { DEVICE_CASES } from '../data/devices';
-import { getLocalizedDeviceCase } from '../i18n/deviceLocalization';
+import { getRequiredSparePartForStep, SPARE_PART_MAP } from '../data/spareParts';
+import { getLocalizedDeviceCase, getLocalizedSparePart } from '../i18n/deviceLocalization';
 import { getDifficultyProfiles, getLocalizedToolInfo, getUiText } from '../i18n/translations';
 import { buildDeviceModel, BuiltDeviceAssembly } from './deviceModels';
+import {
+  ComponentCabinetRig,
+  getDrawerForSparePart,
+  getDrawerTitle,
+} from './componentCabinet';
+import { ServiceToolRackRig } from './serviceToolRack';
+import { getPartProcessCoordinates, PartProcessCoordinates } from './partPinTargets';
 import { createESDMatTexture } from './textures';
 import { RepairParticleSystem } from './particles';
 import { repairAudio } from './audio';
@@ -43,6 +55,43 @@ const _pointer = new THREE.Vector2();
 const _raycaster = new THREE.Raycaster();
 const _camGoalPos = new THREE.Vector3();
 const _camGoalTarget = new THREE.Vector3();
+const _seqPosA = new THREE.Vector3();
+const _seqPosB = new THREE.Vector3();
+
+interface ActiveActionSequence {
+  kind:
+    | 'measure_multimeter'
+    | 'desolder_replace'
+    | 'reflow_solder'
+    | 'clean_thermal'
+    | 'apply_thermal'
+    | 'unscrew'
+    | 'fasten_screws'
+    | 'safety_discharge'
+    | 'spudger_toggle';
+  stepId: string;
+  actionKind: StepActionKind;
+  partId: string;
+  partName: string;
+  tool: ToolId;
+  elapsed: number;
+  duration: number;
+  coords: PartProcessCoordinates;
+  screwPositions: THREE.Vector3[];
+  stageFlags: {
+    blackTouched?: boolean;
+    redTouched?: boolean;
+    meterReadEmitted?: boolean;
+    installTriggered?: boolean;
+    pasteApplied?: boolean;
+    lastPinIndex?: number;
+    lastScrewIndex?: number;
+    lastSmokeTs?: number;
+    lastSparkTs?: number;
+    lastBrushTs?: number;
+  };
+  onComplete: () => void;
+}
 
 export interface EngineCallbacks {
   onTelemetry: (t: PerformanceTelemetry) => void;
@@ -69,6 +118,9 @@ export interface EngineCallbacks {
     unitPrice?: number;
   };
   onSparePartShortage?: (partId: SparePartId, partName: string, unitPrice: number) => void;
+  onActionProgress?: (state: ActionProgressState | null) => void;
+  onCabinetPromptChange?: (prompt: CabinetPromptState | null) => void;
+  onToolSelected?: (tool: ToolId) => void;
   onContextLost: (lost: boolean) => void;
 }
 
@@ -87,6 +139,8 @@ export class RepairSceneEngine {
   private envRenderTarget: THREE.WebGLRenderTarget | null = null;
   private particles!: RepairParticleSystem;
   private toolRig!: WorkbenchToolRig;
+  private cabinet!: ComponentCabinetRig;
+  private toolRack!: ServiceToolRackRig;
 
   private isSoftwareGl = false;
   private gpuName = 'WebGL2 GPU';
@@ -114,6 +168,10 @@ export class RepairSceneEngine {
   private maxMistakes = 5;
   private repairFailed = false;
   private paidConsumableSteps = new Set<string>();
+  private stagedStepPartKeys = new Set<string>();
+  private inventoryStock: Partial<Record<SparePartId, SparePartStockEntry>> = {};
+  private activeSequence: ActiveActionSequence | null = null;
+  private lastActionProgressEmit = 0;
 
   // Thermal Camera state
   private thermalPalette: ThermalPalette = 'ironbow';
@@ -124,6 +182,8 @@ export class RepairSceneEngine {
   private currentThermalSnapshot: ComputedThermalSnapshot | null = null;
 
   private hoveredPartId: string | null = null;
+  private hoveredDrawerId: CabinetDrawerId | null = null;
+  private hoveredRackTool: ToolId | null = null;
   private selectedPartId: string | null = null;
   private hintPulsePartId: string | null = null;
   private hintPulseUntilTs = 0;
@@ -362,6 +422,13 @@ export class RepairSceneEngine {
     this.toolRig = new WorkbenchToolRig();
     this.scene.add(this.toolRig.root);
     this.scene.add(this.toolRig.getReticleObject());
+    this.scene.add(this.toolRig.getWorldFxObject());
+
+    this.cabinet = new ComponentCabinetRig(maxAniso, this.settings.language);
+    this.scene.add(this.cabinet.root);
+
+    this.toolRack = new ServiceToolRackRig(maxAniso, this.settings.language);
+    this.scene.add(this.toolRack.root);
 
     if (!this.isSoftwareGl) {
       this.renderer.compile(this.scene, this.camera);
@@ -396,16 +463,26 @@ export class RepairSceneEngine {
     this.repairFailed = false;
     this.completedSubTargets.clear();
     this.paidConsumableSteps.clear();
+    this.stagedStepPartKeys.clear();
+    this.activeSequence = null;
     this.hoveredPartId = null;
+    this.hoveredDrawerId = null;
+    this.hoveredRackTool = null;
     this.selectedPartId = null;
     this.hintPulsePartId = null;
     this.hintPulseUntilTs = 0;
     this.explodedTarget = 0;
     this.explodedCurrent = 0;
     this.currentTool = 'inspect';
+    this.toolRig.endScriptedMode();
+    this.toolRig.clearSolderBeads();
     this.toolRig.setTool('inspect');
+    this.toolRack.setActiveTool('inspect');
+    this.toolRack.setHoveredTool(null);
+    this.toolRack.setOverDevice(false);
     this.syncToolRigSubMode();
     this.toolRig.setHoverPoint(null);
+    this.cabinet.clearStaged();
     repairAudio.setActiveToolLoop('inspect');
     repairAudio.setToolHoverActive(false, null);
     repairAudio.setPoweredFanActive(false, deviceId);
@@ -426,6 +503,8 @@ export class RepairSceneEngine {
     this.callbacks.onPartHover(null);
     this.callbacks.onMistake(0, '');
     this.callbacks.onStepCompleted(0);
+    this.callbacks.onActionProgress?.(null);
+    this.emitCabinetPrompt();
     this.emitPowerState();
 
     this.scheduleJournalMilestone(
@@ -436,6 +515,12 @@ export class RepairSceneEngine {
       ui.appToasts.journalStartedTool,
       160,
     );
+  }
+
+  public syncInventoryStock(stock: Record<SparePartId, SparePartStockEntry>): void {
+    this.inventoryStock = stock;
+    this.cabinet.syncStock(stock);
+    this.emitCabinetPrompt();
   }
 
   public applySettings(next: RepairSettings): void {
@@ -475,7 +560,14 @@ export class RepairSceneEngine {
       });
     }
 
+    this.toolRack.setVisible(next.showServiceTools);
+    this.toolRig.setToolsVisible(next.showServiceTools);
+
     if (langChanged) {
+      const aniso = this.renderer.capabilities.getMaxAnisotropy();
+      this.cabinet.setLanguage(next.language, aniso);
+      this.toolRack.setLanguage(next.language, aniso);
+      this.emitCabinetPrompt();
       this.refreshThermalSnapshot();
       this.emitPowerState();
       if (this.selectedPartId) {
@@ -486,9 +578,11 @@ export class RepairSceneEngine {
   }
 
   public setTool(tool: ToolId): void {
+    if (this.activeSequence) return;
     const changed = this.currentTool !== tool;
     this.currentTool = tool;
     this.toolRig.setTool(tool);
+    this.toolRack.setActiveTool(tool);
     this.syncToolRigSubMode();
     this.setThermalViewActive(tool === 'thermal_cam');
     repairAudio.unlock();
@@ -1012,15 +1106,59 @@ export class RepairSceneEngine {
     _pointer.y = -(pt.y / h) * 2 + 1;
   }
 
-  private pickPart(e: PointerEvent): { partId: string; point: THREE.Vector3 } | null {
+  private pickTarget(
+    e: PointerEvent,
+  ):
+    | { kind: 'part'; partId: string; point: THREE.Vector3 }
+    | { kind: 'cabinet'; drawerId: CabinetDrawerId; point: THREE.Vector3 }
+    | { kind: 'rack_tool'; toolId: ToolId; point: THREE.Vector3 }
+    | null {
     if (!this.assembly) return null;
     this.updatePointerNdc(e);
     _raycaster.setFromCamera(_pointer, this.camera);
-    const hits = _raycaster.intersectObjects(this.assembly.interactiveMeshes, false);
-    if (hits.length === 0) return null;
-    const partId = hits[0].object.userData.partId as string | undefined;
-    if (!partId) return null;
-    return { partId, point: hits[0].point };
+
+    const partHits = _raycaster.intersectObjects(this.assembly.interactiveMeshes, false);
+    const cabHits = _raycaster.intersectObjects(this.cabinet.interactiveMeshes, false);
+    const rackHits = this.toolRack.root.visible
+      ? _raycaster.intersectObjects(this.toolRack.interactiveMeshes, false)
+      : [];
+
+    const bestPart = partHits[0];
+    const bestCab = cabHits[0];
+    const bestRack = rackHits[0];
+
+    let bestDist = Infinity;
+    let choice:
+      | { kind: 'part'; partId: string; point: THREE.Vector3 }
+      | { kind: 'cabinet'; drawerId: CabinetDrawerId; point: THREE.Vector3 }
+      | { kind: 'rack_tool'; toolId: ToolId; point: THREE.Vector3 }
+      | null = null;
+
+    if (bestCab && bestCab.distance < bestDist) {
+      const drawerId = bestCab.object.userData.cabinetDrawerId as CabinetDrawerId | undefined;
+      if (drawerId) {
+        bestDist = bestCab.distance;
+        choice = { kind: 'cabinet', drawerId, point: bestCab.point };
+      }
+    }
+
+    if (bestRack && bestRack.distance < bestDist) {
+      const toolId = bestRack.object.userData.rackToolId as ToolId | undefined;
+      if (toolId) {
+        bestDist = bestRack.distance;
+        choice = { kind: 'rack_tool', toolId, point: bestRack.point };
+      }
+    }
+
+    if (bestPart && bestPart.distance < bestDist) {
+      const partId = bestPart.object.userData.partId as string | undefined;
+      if (partId) {
+        bestDist = bestPart.distance;
+        choice = { kind: 'part', partId, point: bestPart.point };
+      }
+    }
+
+    return choice;
   }
 
   private onPointerDown = (e: PointerEvent): void => {
@@ -1035,9 +1173,60 @@ export class RepairSceneEngine {
     if (now - this.lastHoverRaycastTs < 32) return; // throttle ~31Hz for smooth 3D tool tracking
     this.lastHoverRaycastTs = now;
 
-    const hit = this.pickPart(e);
-    this.toolRig.setHoverPoint(hit ? hit.point : null);
-    const nextHover = hit ? hit.partId : null;
+    if (this.activeSequence) {
+      this.toolRig.setHoverPoint(null);
+      this.toolRack.setOverDevice(false);
+      return;
+    }
+
+    const hit = this.pickTarget(e);
+    if (hit?.kind === 'cabinet') {
+      this.toolRig.setHoverPoint(null);
+      this.toolRack.setOverDevice(false);
+      this.toolRack.setHoveredTool(null);
+      this.hoveredRackTool = null;
+      this.cabinet.setHoveredDrawer(hit.drawerId);
+      this.hoveredDrawerId = hit.drawerId;
+      repairAudio.setToolHoverActive(false, null);
+      if (this.hoveredPartId !== null) {
+        this.hoveredPartId = null;
+        this.callbacks.onPartHover(null);
+      }
+      this.renderer.domElement.style.cursor = 'pointer';
+      return;
+    }
+
+    if (hit?.kind === 'rack_tool') {
+      this.toolRig.setHoverPoint(null);
+      this.toolRack.setOverDevice(false);
+      if (this.hoveredDrawerId !== null) {
+        this.hoveredDrawerId = null;
+        this.cabinet.setHoveredDrawer(null);
+      }
+      this.hoveredRackTool = hit.toolId;
+      this.toolRack.setHoveredTool(hit.toolId);
+      repairAudio.setToolHoverActive(false, null);
+      if (this.hoveredPartId !== null) {
+        this.hoveredPartId = null;
+        this.callbacks.onPartHover(null);
+      }
+      this.renderer.domElement.style.cursor = 'pointer';
+      return;
+    }
+
+    if (this.hoveredDrawerId !== null) {
+      this.hoveredDrawerId = null;
+      this.cabinet.setHoveredDrawer(null);
+    }
+    if (this.hoveredRackTool !== null) {
+      this.hoveredRackTool = null;
+      this.toolRack.setHoveredTool(null);
+    }
+
+    const isOverPart = hit?.kind === 'part';
+    this.toolRig.setHoverPoint(isOverPart ? hit.point : null);
+    this.toolRack.setOverDevice(isOverPart);
+    const nextHover = isOverPart ? hit.partId : null;
     const hoverSpec = nextHover
       ? getLocalizedDeviceCase(this.deviceId, this.settings.language).parts[nextHover] ?? null
       : null;
@@ -1054,7 +1243,16 @@ export class RepairSceneEngine {
 
   private onPointerLeave = (): void => {
     this.toolRig.setHoverPoint(null);
+    this.toolRack.setOverDevice(false);
     repairAudio.setToolHoverActive(false);
+    if (this.hoveredDrawerId !== null) {
+      this.hoveredDrawerId = null;
+      this.cabinet.setHoveredDrawer(null);
+    }
+    if (this.hoveredRackTool !== null) {
+      this.hoveredRackTool = null;
+      this.toolRack.setHoveredTool(null);
+    }
     if (this.hoveredPartId !== null) {
       this.hoveredPartId = null;
       this.renderer.domElement.style.cursor = 'grab';
@@ -1063,16 +1261,32 @@ export class RepairSceneEngine {
   };
 
   private onPointerUp = (e: PointerEvent): void => {
-    if (this.repairFailed) return;
+    if (this.repairFailed || this.activeSequence) return;
     const pt = this.mapClientPointToStage(e.clientX, e.clientY);
     const dx = pt.x - this.pointerDownX;
     const dy = pt.y - this.pointerDownY;
     if (dx * dx + dy * dy > 36) return; // user dragged camera, ignore click
 
-    const hit = this.pickPart(e);
+    const hit = this.pickTarget(e);
     if (!hit) {
       this.selectedPartId = null;
       this.callbacks.onPartSelected(null);
+      return;
+    }
+
+    if (hit.kind === 'cabinet') {
+      this.handleCabinetDrawerClick(hit.drawerId);
+      return;
+    }
+
+    if (hit.kind === 'rack_tool') {
+      const ui = getUiText(this.settings.language);
+      this.setTool(hit.toolId);
+      this.callbacks.onToolSelected?.(hit.toolId);
+      this.callbacks.onFeedbackToast(
+        'info',
+        ui.engine.toolPickedFromRack(ui.engine.toolNames[hit.toolId]),
+      );
       return;
     }
 
@@ -1187,10 +1401,8 @@ export class RepairSceneEngine {
       return;
     }
 
-    // 1. Multimeter probing
+    // 1. Careful Dual-Probe Multimeter Testing (Black Probe - COM then Red Probe + VΩmA)
     if (this.currentTool === 'multimeter') {
-      this.toolRig.triggerAction('probe', hitPoint);
-
       // Real-life hazard: probing an undischarged HV capacitor in Ω / Continuity / Capacitance mode blows fuse & sparks!
       if (
         partSpec.requiresDischargeBeforeTouch &&
@@ -1208,30 +1420,83 @@ export class RepairSceneEngine {
           ? partSpec.readings.faulty
           : partSpec.readings.healthy;
       const reading = readingSet[this.multimeterMode];
+      const coords = getPartProcessCoordinates(this.deviceId, partId, hitPoint);
+      const partOffset = partNode.group.position;
+      coords.blackPin.add(partOffset);
+      coords.redPin.add(partOffset);
 
-      repairAudio.playMultimeterProbe({
-        mode: this.multimeterMode,
-        reading,
-        part: partSpec,
-      });
-      this.callbacks.onMultimeterProbe({
-        mode: this.multimeterMode,
+      this.startSequence({
+        kind: 'measure_multimeter',
+        stepId: step?.id ?? 'free_probe',
+        actionKind: 'measure_multimeter',
+        partId,
         partName: partSpec.name,
-        reading,
-        timestamp: Date.now(),
-      });
-
-      // Check if this measurement satisfies the active step
-      if (
-        step &&
-        step.actionKind === 'measure_multimeter' &&
-        effectiveTargets.includes(partId)
-      ) {
-        if (
-          !step.requiredMultimeterMode ||
-          step.requiredMultimeterMode === this.multimeterMode
-        ) {
-          if (this.completedSubTargets.has(partId)) {
+        tool: 'multimeter',
+        elapsed: 0,
+        duration: 1.65,
+        coords,
+        screwPositions: [],
+        stageFlags: {},
+        onComplete: () => {
+          if (
+            step &&
+            step.actionKind === 'measure_multimeter' &&
+            effectiveTargets.includes(partId)
+          ) {
+            if (
+              !step.requiredMultimeterMode ||
+              step.requiredMultimeterMode === this.multimeterMode
+            ) {
+              if (this.completedSubTargets.has(partId)) {
+                this.callbacks.onFeedbackToast(
+                  'info',
+                  ui.engine.multimeterMeasured(
+                    partSpec.name,
+                    reading.display,
+                    reading.unit,
+                    reading.interpretation,
+                  ),
+                );
+              } else {
+                this.markSubTargetOrAdvance(
+                  partId,
+                  ui.engine.multimeterMeasured(
+                    partSpec.name,
+                    reading.display,
+                    reading.unit,
+                    reading.interpretation,
+                  ),
+                );
+              }
+            } else if (this.difficulty === 'easy') {
+              this.callbacks.onFeedbackToast(
+                'warning',
+                ui.engine.multimeterWrongMode(step.requiredMultimeterMode),
+              );
+            } else {
+              this.registerMistake(
+                hitPoint,
+                ui.engine.multimeterWrongMode(step.requiredMultimeterMode),
+              );
+            }
+          } else if (step && step.actionKind === 'measure_multimeter') {
+            if (this.difficulty === 'easy') {
+              this.callbacks.onFeedbackToast(
+                'info',
+                ui.engine.multimeterMeasured(
+                  partSpec.name,
+                  reading.display,
+                  reading.unit,
+                  reading.interpretation,
+                ),
+              );
+            } else {
+              this.registerMistake(
+                hitPoint,
+                ui.engine.wrongStepTool(step.title, ui.engine.toolNames[step.requiredTool]),
+              );
+            }
+          } else {
             this.callbacks.onFeedbackToast(
               'info',
               ui.engine.multimeterMeasured(
@@ -1241,43 +1506,9 @@ export class RepairSceneEngine {
                 reading.interpretation,
               ),
             );
-          } else {
-            this.markSubTargetOrAdvance(
-              partId,
-              ui.engine.multimeterMeasured(
-                partSpec.name,
-                reading.display,
-                reading.unit,
-                reading.interpretation,
-              ),
-            );
           }
-        } else if (this.difficulty === 'easy') {
-          this.callbacks.onFeedbackToast(
-            'warning',
-            ui.engine.multimeterWrongMode(step.requiredMultimeterMode),
-          );
-        } else {
-          this.registerMistake(hitPoint, ui.engine.multimeterWrongMode(step.requiredMultimeterMode));
-        }
-      } else if (step && step.actionKind === 'measure_multimeter') {
-        if (this.difficulty === 'easy') {
-          this.callbacks.onFeedbackToast(
-            'info',
-            ui.engine.multimeterMeasured(
-              partSpec.name,
-              reading.display,
-              reading.unit,
-              reading.interpretation,
-            ),
-          );
-        } else {
-          this.registerMistake(
-            hitPoint,
-            ui.engine.wrongStepTool(step.title, ui.engine.toolNames[step.requiredTool]),
-          );
-        }
-      }
+        },
+      });
       return;
     }
 
@@ -1385,7 +1616,46 @@ export class RepairSceneEngine {
       return;
     }
 
-    // 4. Execute the valid repair action with realistic audio/visual feedback!
+    // 4. Require picking replacement parts / consumables from the 3D Almari Komponen first!
+    const neededSpareId = getRequiredSparePartForStep(this.deviceId, step.actionKind, partId);
+    if (
+      neededSpareId &&
+      !this.completedSubTargets.has(partId) &&
+      !this.stagedStepPartKeys.has(`${step.id}:${neededSpareId}`)
+    ) {
+      const targetDrawerId = getDrawerForSparePart(neededSpareId);
+      const drawerTitle = getDrawerTitle(targetDrawerId, lang);
+      const partName =
+        getLocalizedSparePart(SPARE_PART_MAP[neededSpareId], lang)?.name ?? neededSpareId;
+      this.cabinet.flashDrawerPrompt(targetDrawerId);
+      repairAudio.playHintChime();
+      this.callbacks.onFeedbackToast(
+        'warning',
+        ui.engine.cabinet.needPickupToast(partName, drawerTitle),
+      );
+      return;
+    }
+
+    const coords = getPartProcessCoordinates(this.deviceId, partId, hitPoint);
+    const partOffset = partNode.group.position;
+    coords.blackPin.add(partOffset);
+    coords.redPin.add(partOffset);
+    coords.installTarget.add(partOffset);
+    coords.solderPins.forEach((p) => p.add(partOffset));
+    coords.cleanPoints.forEach((p) => p.add(partOffset));
+
+    const getScrewWorldPositions = (): THREE.Vector3[] => {
+      if (!partNode.screwMeshes || partNode.screwMeshes.length === 0) {
+        return [hitPoint.clone()];
+      }
+      return partNode.screwMeshes.map((s) => {
+        const wp = new THREE.Vector3();
+        s.getWorldPosition(wp);
+        return wp;
+      });
+    };
+
+    // 5. Execute detailed multi-phase 3D repair action sequences!
     switch (step.actionKind) {
       case 'safety_esd':
         this.esdProtected = true;
@@ -1395,35 +1665,95 @@ export class RepairSceneEngine {
         break;
 
       case 'safety_discharge':
-        this.esdProtected = true;
-        this.hvDischarged = true;
-        this.toolRig.triggerAction('discharge', hitPoint);
-        repairAudio.playDischargeSnap(this.deviceId);
-        this.particles.emit(hitPoint, 'spark', 14);
-        this.advanceStep(ui.engine.dischargedSuccess(partSpec.name));
+        this.startSequence({
+          kind: 'safety_discharge',
+          stepId: step.id,
+          actionKind: step.actionKind,
+          partId,
+          partName: partSpec.name,
+          tool: 'safety',
+          elapsed: 0,
+          duration: 1.1,
+          coords,
+          screwPositions: [],
+          stageFlags: {},
+          onComplete: () => {
+            this.esdProtected = true;
+            this.hvDischarged = true;
+            repairAudio.playDischargeSnap(this.deviceId);
+            this.particles.emit(coords.redPin, 'spark', 16);
+            this.advanceStep(ui.engine.dischargedSuccess(partSpec.name));
+          },
+        });
         break;
 
       case 'disconnect_battery':
-        this.esdProtected = true;
-        this.batteryDisconnected = true;
-        partNode.onVisualRepair?.('clean');
-        this.toolRig.triggerAction('pry', hitPoint);
-        repairAudio.playCoverSnap(this.deviceId, 'connector');
-        this.advanceStep(ui.engine.batteryDisconnected(partSpec.name));
+        this.startSequence({
+          kind: 'spudger_toggle',
+          stepId: step.id,
+          actionKind: step.actionKind,
+          partId,
+          partName: partSpec.name,
+          tool: 'safety',
+          elapsed: 0,
+          duration: 0.72,
+          coords,
+          screwPositions: [],
+          stageFlags: {},
+          onComplete: () => {
+            this.esdProtected = true;
+            this.batteryDisconnected = true;
+            partNode.onVisualRepair?.('clean');
+            repairAudio.playCoverSnap(this.deviceId, 'connector');
+            this.advanceStep(ui.engine.batteryDisconnected(partSpec.name));
+          },
+        });
         break;
 
-      case 'unscrew':
-        partNode.targetRemoved = 1;
-        this.toolRig.triggerAction('spin', hitPoint);
-        repairAudio.playScrewTurn('loosen', this.deviceId);
-        this.advanceStep(ui.engine.unscrewedSuccess(partSpec.name));
+      case 'unscrew': {
+        const screwPositions = getScrewWorldPositions();
+        this.startSequence({
+          kind: 'unscrew',
+          stepId: step.id,
+          actionKind: step.actionKind,
+          partId,
+          partName: partSpec.name,
+          tool: 'screwdriver',
+          elapsed: 0,
+          duration: Math.max(0.85, Math.min(1.8, screwPositions.length * 0.25)),
+          coords,
+          screwPositions,
+          stageFlags: {},
+          onComplete: () => {
+            partNode.targetRemoved = 1;
+            this.advanceStep(ui.engine.unscrewedSuccess(partSpec.name));
+          },
+        });
         break;
+      }
 
       case 'remove_cover':
-        partNode.targetRemoved = 1;
-        this.toolRig.triggerAction('pry', hitPoint);
-        repairAudio.playCoverSnap(this.deviceId, partId === 'lp_heatsink' ? 'heatsink' : 'cover');
-        this.markSubTargetOrAdvance(partId, ui.engine.removedCover(partSpec.name));
+        this.startSequence({
+          kind: 'spudger_toggle',
+          stepId: step.id,
+          actionKind: step.actionKind,
+          partId,
+          partName: partSpec.name,
+          tool: 'inspect',
+          elapsed: 0,
+          duration: 0.75,
+          coords,
+          screwPositions: [],
+          stageFlags: {},
+          onComplete: () => {
+            partNode.targetRemoved = 1;
+            repairAudio.playCoverSnap(
+              this.deviceId,
+              partId === 'lp_heatsink' ? 'heatsink' : 'cover',
+            );
+            this.markSubTargetOrAdvance(partId, ui.engine.removedCover(partSpec.name));
+          },
+        });
         break;
 
       case 'clean_thermal': {
@@ -1431,123 +1761,183 @@ export class RepairSceneEngine {
           this.callbacks.onFeedbackToast('info', ui.engine.cleanedPart(partSpec.name));
           break;
         }
-        if (!this.paidConsumableSteps.has(step.id) && this.callbacks.onConsumeSparePart) {
-          const res = this.callbacks.onConsumeSparePart({
-            deviceId: this.deviceId,
-            stepId: step.id,
-            actionKind: step.actionKind,
-            targetPartId: partId,
-          });
-          if (!res.ok && res.sparePartId && res.sparePartName) {
-            repairAudio.playErrorBuzz();
-            this.callbacks.onSparePartShortage?.(
-              res.sparePartId,
-              res.sparePartName,
-              res.unitPrice ?? 0,
-            );
-            return;
-          }
-          this.paidConsumableSteps.add(step.id);
-        }
-        this.cleanedParts.add(partId);
-        partNode.onVisualRepair?.('clean');
-        this.toolRig.triggerAction('brush', hitPoint);
-        repairAudio.playBrushClean(partSpec.category);
-        this.markSubTargetOrAdvance(partId, ui.engine.cleanedPart(partSpec.name));
+        this.cabinet.consumeStaged();
+        this.startSequence({
+          kind: 'clean_thermal',
+          stepId: step.id,
+          actionKind: step.actionKind,
+          partId,
+          partName: partSpec.name,
+          tool: 'thermal',
+          elapsed: 0,
+          duration: 1.45,
+          coords,
+          screwPositions: [],
+          stageFlags: {},
+          onComplete: () => {
+            this.cleanedParts.add(partId);
+            partNode.onVisualRepair?.('clean');
+            this.markSubTargetOrAdvance(partId, ui.engine.cleanedPart(partSpec.name));
+          },
+        });
         break;
       }
 
       case 'apply_thermal': {
-        if (this.callbacks.onConsumeSparePart) {
-          const res = this.callbacks.onConsumeSparePart({
-            deviceId: this.deviceId,
-            stepId: step.id,
-            actionKind: step.actionKind,
-            targetPartId: partId,
-          });
-          if (!res.ok && res.sparePartId && res.sparePartName) {
-            repairAudio.playErrorBuzz();
-            this.callbacks.onSparePartShortage?.(
-              res.sparePartId,
-              res.sparePartName,
-              res.unitPrice ?? 0,
-            );
-            return;
-          }
-        }
-        this.repairedParts.add(partId);
-        partNode.onVisualRepair?.('repaired');
-        this.toolRig.triggerAction('brush', hitPoint);
-        repairAudio.playThermalPasteApply();
-        this.advanceStep(ui.engine.appliedPaste(partSpec.name));
+        this.cabinet.consumeStaged();
+        this.startSequence({
+          kind: 'apply_thermal',
+          stepId: step.id,
+          actionKind: step.actionKind,
+          partId,
+          partName: partSpec.name,
+          tool: 'thermal',
+          elapsed: 0,
+          duration: 1.55,
+          coords,
+          screwPositions: [],
+          stageFlags: {},
+          onComplete: () => {
+            this.repairedParts.add(partId);
+            partNode.onVisualRepair?.('repaired');
+            this.advanceStep(ui.engine.appliedPaste(partSpec.name));
+          },
+        });
         break;
       }
 
-      case 'desolder_replace':
-      case 'reflow_solder': {
+      case 'desolder_replace': {
         if (this.completedSubTargets.has(partId)) {
           this.callbacks.onFeedbackToast('info', ui.engine.replacedPart(partSpec.name));
           break;
         }
-        if (this.callbacks.onConsumeSparePart) {
-          const res = this.callbacks.onConsumeSparePart({
-            deviceId: this.deviceId,
-            stepId: step.id,
-            actionKind: step.actionKind,
-            targetPartId: partId,
-          });
-          if (!res.ok && res.sparePartId && res.sparePartName) {
-            repairAudio.playErrorBuzz();
-            this.callbacks.onSparePartShortage?.(
-              res.sparePartId,
-              res.sparePartName,
-              res.unitPrice ?? 0,
-            );
-            return;
-          }
-        }
-        this.repairedParts.add(partId);
-        partNode.onVisualRepair?.('repaired');
-        if (partId === 'sm_battery' || partId === 'ios_battery') {
-          // Keep battery FPC connector physically unplugged until reconnect_battery step
-          partNode.onVisualRepair?.('clean');
-        }
-        this.toolRig.triggerAction('solder', hitPoint);
-        repairAudio.playSolderAction(step.actionKind, partSpec);
-        this.particles.emit(hitPoint, 'smoke', 18);
-        this.markSubTargetOrAdvance(
+        this.toolRig.clearSolderBeads();
+        this.startSequence({
+          kind: 'desolder_replace',
+          stepId: step.id,
+          actionKind: step.actionKind,
           partId,
-          step.actionKind === 'reflow_solder'
-            ? ui.engine.reflowedPart(partSpec.name)
-            : ui.engine.replacedPart(partSpec.name),
-        );
+          partName: partSpec.name,
+          tool: 'solder',
+          elapsed: 0,
+          duration: Math.max(2.35, 1.55 + coords.solderPins.length * 0.28),
+          coords,
+          screwPositions: [],
+          stageFlags: {},
+          onComplete: () => {
+            this.repairedParts.add(partId);
+            partNode.onVisualRepair?.('repaired');
+            if (
+              partId === 'sm_battery' ||
+              partId === 's4g_battery' ||
+              partId === 'ios_battery'
+            ) {
+              // Keep battery FPC connector physically unplugged until reconnect_battery step
+              partNode.onVisualRepair?.('clean');
+            }
+            this.toolRig.clearSolderBeads();
+            this.markSubTargetOrAdvance(partId, ui.engine.replacedPart(partSpec.name));
+          },
+        });
+        break;
+      }
+
+      case 'reflow_solder': {
+        if (this.completedSubTargets.has(partId)) {
+          this.callbacks.onFeedbackToast('info', ui.engine.reflowedPart(partSpec.name));
+          break;
+        }
+        this.cabinet.consumeStaged();
+        this.toolRig.clearSolderBeads();
+        this.startSequence({
+          kind: 'reflow_solder',
+          stepId: step.id,
+          actionKind: step.actionKind,
+          partId,
+          partName: partSpec.name,
+          tool: 'solder',
+          elapsed: 0,
+          duration: Math.max(1.85, 0.75 + coords.solderPins.length * 0.32),
+          coords,
+          screwPositions: [],
+          stageFlags: {},
+          onComplete: () => {
+            this.repairedParts.add(partId);
+            partNode.onVisualRepair?.('repaired');
+            this.toolRig.clearSolderBeads();
+            this.markSubTargetOrAdvance(partId, ui.engine.reflowedPart(partSpec.name));
+          },
+        });
         break;
       }
 
       case 'reconnect_battery':
-        this.batteryDisconnected = false;
-        partNode.onVisualRepair?.('repaired');
-        this.toolRig.triggerAction('pry', hitPoint);
-        repairAudio.playCoverSnap(this.deviceId, 'connector');
-        this.advanceStep(ui.engine.batteryReconnected(partSpec.name));
+        this.startSequence({
+          kind: 'spudger_toggle',
+          stepId: step.id,
+          actionKind: step.actionKind,
+          partId,
+          partName: partSpec.name,
+          tool: 'inspect',
+          elapsed: 0,
+          duration: 0.72,
+          coords,
+          screwPositions: [],
+          stageFlags: {},
+          onComplete: () => {
+            this.batteryDisconnected = false;
+            partNode.onVisualRepair?.('repaired');
+            repairAudio.playCoverSnap(this.deviceId, 'connector');
+            this.advanceStep(ui.engine.batteryReconnected(partSpec.name));
+          },
+        });
         break;
 
       case 'reinstall_cover':
-        partNode.targetRemoved = 0;
-        this.toolRig.triggerAction('pry', hitPoint);
-        repairAudio.playCoverSnap(
-          this.deviceId,
-          partId === 'lp_heatsink' ? 'heatsink' : 'cover',
-        );
-        this.markSubTargetOrAdvance(partId, ui.engine.reinstalledCover(partSpec.name));
+        this.startSequence({
+          kind: 'spudger_toggle',
+          stepId: step.id,
+          actionKind: step.actionKind,
+          partId,
+          partName: partSpec.name,
+          tool: 'inspect',
+          elapsed: 0,
+          duration: 0.75,
+          coords,
+          screwPositions: [],
+          stageFlags: {},
+          onComplete: () => {
+            partNode.targetRemoved = 0;
+            repairAudio.playCoverSnap(
+              this.deviceId,
+              partId === 'lp_heatsink' ? 'heatsink' : 'cover',
+            );
+            this.markSubTargetOrAdvance(partId, ui.engine.reinstalledCover(partSpec.name));
+          },
+        });
         break;
 
-      case 'fasten_screws':
-        partNode.targetRemoved = 0;
-        this.toolRig.triggerAction('spin', hitPoint);
-        repairAudio.playScrewTurn('tighten', this.deviceId);
-        this.advanceStep(ui.engine.fastenedSuccess(partSpec.name));
+      case 'fasten_screws': {
+        const screwPositions = getScrewWorldPositions();
+        this.startSequence({
+          kind: 'fasten_screws',
+          stepId: step.id,
+          actionKind: step.actionKind,
+          partId,
+          partName: partSpec.name,
+          tool: 'screwdriver',
+          elapsed: 0,
+          duration: Math.max(0.85, Math.min(1.8, screwPositions.length * 0.25)),
+          coords,
+          screwPositions,
+          stageFlags: {},
+          onComplete: () => {
+            partNode.targetRemoved = 0;
+            this.advanceStep(ui.engine.fastenedSuccess(partSpec.name));
+          },
+        });
         break;
+      }
     }
   }
 
@@ -1611,6 +2001,7 @@ export class RepairSceneEngine {
     this.hintPulseUntilTs = 0;
     this.currentStepIndex++;
     this.syncToolRigSubMode();
+    this.emitCabinetPrompt();
     this.refreshThermalSnapshot();
     this.emitPowerState();
     this.callbacks.onFeedbackToast('success', msg);
@@ -2284,11 +2675,442 @@ export class RepairSceneEngine {
     }
 
     this.particles.update(delta);
+    this.cabinet.update(delta, elapsed);
+    this.toolRack.update(delta, elapsed);
+    this.updateActiveSequence(delta);
     this.toolRig.update(delta, elapsed);
     if (this.thermalActive) {
       this.syncThermalUniforms(elapsed);
     }
     this.updateHighlights(elapsed);
+  }
+
+  private handleCabinetDrawerClick(drawerId: CabinetDrawerId): void {
+    const lang = this.settings.language;
+    const ui = getUiText(lang);
+    const deviceCase = getLocalizedDeviceCase(this.deviceId, lang);
+    const step = deviceCase.steps[this.currentStepIndex];
+    const drawerTitle = getDrawerTitle(drawerId, lang);
+
+    if (!step) {
+      repairAudio.playCabinetDrawer('open');
+      this.cabinet.flashDrawerPrompt(drawerId);
+      this.callbacks.onFeedbackToast('info', ui.engine.cabinet.drawerInfoToast(drawerTitle));
+      return;
+    }
+
+    const targets = this.getEffectiveStepTargets(step);
+    const remainingTarget = targets.find((t) => !this.completedSubTargets.has(t)) ?? targets[0];
+    const neededSpareId = getRequiredSparePartForStep(
+      this.deviceId,
+      step.actionKind,
+      remainingTarget,
+    );
+
+    if (neededSpareId && getDrawerForSparePart(neededSpareId) === drawerId) {
+      const key = `${step.id}:${neededSpareId}`;
+      const localizedPartName =
+        getLocalizedSparePart(SPARE_PART_MAP[neededSpareId], lang)?.name ?? neededSpareId;
+
+      if (this.stagedStepPartKeys.has(key)) {
+        repairAudio.playCabinetDrawer('open');
+        this.callbacks.onFeedbackToast(
+          'info',
+          ui.engine.cabinet.alreadyStagedToast(localizedPartName),
+        );
+        return;
+      }
+
+      if (this.callbacks.onConsumeSparePart) {
+        const res = this.callbacks.onConsumeSparePart({
+          deviceId: this.deviceId,
+          stepId: step.id,
+          actionKind: step.actionKind,
+          targetPartId: remainingTarget ?? '',
+        });
+        if (!res.ok && res.sparePartId && res.sparePartName) {
+          repairAudio.playErrorBuzz();
+          this.callbacks.onSparePartShortage?.(
+            res.sparePartId,
+            res.sparePartName,
+            res.unitPrice ?? 0,
+          );
+          return;
+        }
+      }
+
+      this.stagedStepPartKeys.add(key);
+      this.paidConsumableSteps.add(step.id);
+      repairAudio.playCabinetDrawer('pick');
+      this.cabinet.startPickupAnimation(neededSpareId);
+      this.emitCabinetPrompt();
+      this.callbacks.onFeedbackToast(
+        'success',
+        ui.engine.cabinet.pickedToTrayToast(localizedPartName),
+      );
+      return;
+    }
+
+    repairAudio.playCabinetDrawer('open');
+    this.cabinet.flashDrawerPrompt(drawerId);
+    if (neededSpareId) {
+      const reqDrawerTitle = getDrawerTitle(getDrawerForSparePart(neededSpareId), lang);
+      const reqName =
+        getLocalizedSparePart(SPARE_PART_MAP[neededSpareId], lang)?.name ?? neededSpareId;
+      this.callbacks.onFeedbackToast(
+        'info',
+        ui.engine.cabinet.needPickupToast(reqName, reqDrawerTitle),
+      );
+    } else {
+      this.callbacks.onFeedbackToast('info', ui.engine.cabinet.drawerInfoToast(drawerTitle));
+    }
+  }
+
+  private emitCabinetPrompt(): void {
+    const step = DEVICE_CASES[this.deviceId]?.steps[this.currentStepIndex];
+    if (!step) {
+      this.cabinet.setTargetRequirement(null, false);
+      this.callbacks.onCabinetPromptChange?.(null);
+      return;
+    }
+
+    const targets = this.getEffectiveStepTargets(step);
+    const remainingTarget = targets.find((t) => !this.completedSubTargets.has(t)) ?? targets[0];
+    const reqSpareId = getRequiredSparePartForStep(
+      this.deviceId,
+      step.actionKind,
+      remainingTarget,
+    );
+
+    if (!reqSpareId) {
+      this.cabinet.setTargetRequirement(null, false);
+      this.callbacks.onCabinetPromptChange?.(null);
+      return;
+    }
+
+    const isStaged = this.stagedStepPartKeys.has(`${step.id}:${reqSpareId}`);
+    const lang = this.settings.language;
+    const drawerId = getDrawerForSparePart(reqSpareId);
+    const drawerLabel = getDrawerTitle(drawerId, lang);
+    const partName =
+      getLocalizedSparePart(SPARE_PART_MAP[reqSpareId], lang)?.name ?? reqSpareId;
+    const stockQty = this.inventoryStock[reqSpareId]?.quantity ?? 1;
+
+    this.cabinet.setTargetRequirement(reqSpareId, isStaged);
+    this.callbacks.onCabinetPromptChange?.({
+      sparePartId: reqSpareId,
+      partName,
+      drawerId,
+      drawerLabel,
+      stockQty,
+      isStaged,
+    });
+  }
+
+  private startSequence(seq: ActiveActionSequence): void {
+    this.activeSequence = seq;
+    this.lastActionProgressEmit = 0;
+    this.toolRig.setTool(seq.tool);
+    this.toolRig.beginScriptedMode();
+    this.emitActionProgress(seq, '', '', 0);
+  }
+
+  private emitActionProgress(
+    seq: ActiveActionSequence,
+    phaseLabel: string,
+    detailLabel: string,
+    progress: number,
+  ): void {
+    if (!this.callbacks.onActionProgress) return;
+    const now = performance.now();
+    if (progress > 0 && progress < 1 && now - this.lastActionProgressEmit < 55) {
+      return;
+    }
+    this.lastActionProgressEmit = now;
+    this.callbacks.onActionProgress({
+      actionKind: seq.actionKind,
+      partName: seq.partName,
+      phaseLabel,
+      detailLabel,
+      progress,
+    });
+  }
+
+  private updateActiveSequence(delta: number): void {
+    const seq = this.activeSequence;
+    if (!seq) return;
+
+    seq.elapsed += delta;
+    const p = Math.min(1, seq.elapsed / Math.max(0.1, seq.duration));
+    const lang = this.settings.language;
+    const ui = getUiText(lang);
+    const cabText = ui.engine.cabinet;
+    const partNode = this.assembly?.parts.get(seq.partId);
+
+    if (seq.kind === 'measure_multimeter') {
+      const { blackPin, redPin } = seq.coords;
+      const redHoverY = redPin.y + 0.34;
+      const blackLiftY = blackPin.y + 0.28;
+
+      if (p < 0.34) {
+        // Phase 1: Black probe (- COM) descends cleanly onto Ground / Negative pad
+        const sub = p / 0.34;
+        const drop = Math.min(1, sub * 1.25);
+        _seqPosA.set(blackPin.x, THREE.MathUtils.lerp(blackLiftY, blackPin.y, drop), blackPin.z);
+        _seqPosB.set(redPin.x, redHoverY, redPin.z);
+        const blackTouch = drop >= 0.88;
+        if (blackTouch && !seq.stageFlags.blackTouched) {
+          seq.stageFlags.blackTouched = true;
+          repairAudio.playProbeTouch('black');
+        }
+        this.toolRig.setScriptedDualProbes(_seqPosA, _seqPosB, blackTouch, false);
+        this.emitActionProgress(seq, cabText.processProbeBlack, cabText.processProbeBlackDetail, p);
+      } else if (p < 0.85) {
+        // Phase 2: Black probe holds GND while Red probe (+ VΩmA) seats onto Positive pin & triggers DMM reading
+        const sub = (p - 0.34) / 0.51;
+        const drop = Math.min(1, sub * 2.2);
+        _seqPosA.copy(blackPin);
+        _seqPosB.set(redPin.x, THREE.MathUtils.lerp(redHoverY, redPin.y, drop), redPin.z);
+        const redTouch = drop >= 0.88;
+
+        if (redTouch && !seq.stageFlags.redTouched) {
+          seq.stageFlags.redTouched = true;
+          repairAudio.playProbeTouch('red');
+        }
+
+        if (redTouch && sub > 0.45 && !seq.stageFlags.meterReadEmitted) {
+          seq.stageFlags.meterReadEmitted = true;
+          const deviceCase = getLocalizedDeviceCase(this.deviceId, lang);
+          const partSpec = deviceCase.parts[seq.partId];
+          if (partSpec) {
+            const isFaulty = this.checkIsPartCurrentlyFaulty(seq.partId);
+            const readingSet =
+              isFaulty && partSpec.readings.faulty
+                ? partSpec.readings.faulty
+                : partSpec.readings.healthy;
+            const reading = readingSet[this.multimeterMode];
+            repairAudio.playMultimeterProbe({
+              mode: this.multimeterMode,
+              reading,
+              part: partSpec,
+            });
+            this.callbacks.onMultimeterProbe({
+              mode: this.multimeterMode,
+              partName: partSpec.name,
+              reading,
+              timestamp: Date.now(),
+            });
+          }
+        }
+
+        this.toolRig.setScriptedDualProbes(_seqPosA, _seqPosB, true, redTouch);
+        const modeName = ui.hud.multimeterModes[this.multimeterMode].label;
+        this.emitActionProgress(
+          seq,
+          cabText.processProbeRed,
+          cabText.processProbeRedDetail(modeName),
+          p,
+        );
+      } else {
+        // Phase 3: Lift both probes gracefully
+        const sub = (p - 0.85) / 0.15;
+        _seqPosA.set(blackPin.x, THREE.MathUtils.lerp(blackPin.y, blackLiftY, sub), blackPin.z);
+        _seqPosB.set(redPin.x, THREE.MathUtils.lerp(redPin.y, redHoverY, sub), redPin.z);
+        this.toolRig.setScriptedDualProbes(_seqPosA, _seqPosB, false, false);
+        this.emitActionProgress(
+          seq,
+          cabText.processProbeHold,
+          cabText.processProbeRedDetail(ui.hud.multimeterModes[this.multimeterMode].label),
+          p,
+        );
+      }
+    } else if (seq.kind === 'desolder_replace') {
+      const pins = seq.coords.solderPins;
+      const pinCount = Math.max(1, pins.length);
+
+      if (p < 0.30) {
+        // Phase 1: Heat & desolder old faulty component legs + lift faulty unit
+        const sub = p / 0.30;
+        const idx = Math.min(pinCount - 1, Math.floor(sub * pinCount));
+        const pin = pins[idx];
+        const liftY = Math.sin(((sub * pinCount) % 1) * Math.PI) * 0.04;
+        _seqPosA.set(pin.x, pin.y + liftY, pin.z);
+        this.toolRig.setScriptedSolder(_seqPosA, 0.25, 0.85);
+        if (idx !== seq.stageFlags.lastPinIndex) {
+          seq.stageFlags.lastPinIndex = idx;
+          repairAudio.playSolderPinTick(idx);
+        }
+        if (seq.elapsed - (seq.stageFlags.lastSmokeTs ?? 0) > 0.14) {
+          seq.stageFlags.lastSmokeTs = seq.elapsed;
+          this.particles.emit(_seqPosA, 'smoke', 5);
+        }
+        this.emitActionProgress(seq, cabText.processDesolder, cabText.processDesolderDetail, p);
+      } else if (p < 0.56) {
+        // Phase 2: Fly replacement component from Staging Tray onto PCB mount!
+        if (!seq.stageFlags.installTriggered) {
+          seq.stageFlags.installTriggered = true;
+          seq.stageFlags.lastPinIndex = -1;
+          const flightDuration = seq.duration * 0.24;
+          this.cabinet.startInstallFlight(seq.coords.installTarget, flightDuration, () => {
+            if (partNode) {
+              partNode.onVisualRepair?.('repaired');
+              if (
+                seq.partId === 'sm_battery' ||
+                seq.partId === 's4g_battery' ||
+                seq.partId === 'ios_battery'
+              ) {
+                partNode.onVisualRepair?.('clean');
+              }
+            }
+          });
+          repairAudio.playCoverSnap(this.deviceId, 'connector');
+        }
+        // Hold soldering iron cleanly above PCB while part seats
+        _seqPosA.set(seq.coords.installTarget.x + 0.18, seq.coords.installTarget.y + 0.34, seq.coords.installTarget.z);
+        this.toolRig.setScriptedSolder(_seqPosA, 0, 0.25);
+        this.emitActionProgress(seq, cabText.processMountNew, cabText.processMountNewDetail, p);
+      } else {
+        // Phase 3: Solder each pin sequentially with molten-to-chrome beads + tin wire feed
+        const sub = (p - 0.56) / 0.44;
+        const scaled = sub * pinCount;
+        const curIdx = Math.min(pinCount - 1, Math.floor(scaled));
+        const pinPhase = Math.min(1, scaled - curIdx);
+        const curPin = pins[curIdx];
+        const hoverArch = curPin.y + (1 - Math.sin(Math.min(1, pinPhase * 1.15) * Math.PI)) * 0.08;
+        _seqPosA.set(curPin.x, hoverArch, curPin.z);
+
+        const wireFeed = Math.sin(pinPhase * Math.PI);
+        const heat = Math.sin(pinPhase * Math.PI);
+        this.toolRig.setScriptedSolder(_seqPosA, wireFeed, heat);
+
+        if (curIdx !== seq.stageFlags.lastPinIndex) {
+          seq.stageFlags.lastPinIndex = curIdx;
+          repairAudio.playSolderPinTick(curIdx);
+          this.particles.emit(curPin, 'smoke', 7);
+        }
+
+        // Update all solder beads up to curIdx (cooling smoothly after tip leaves)
+        for (let k = 0; k <= curIdx; k++) {
+          const beadHeat = k === curIdx ? Math.max(0.25, 1 - pinPhase * 0.65) : 0;
+          const beadScale = k === curIdx ? Math.min(1, 0.35 + pinPhase * 0.85) : 1.0;
+          this.toolRig.placeSolderBead(k, pins[k], beadHeat, beadScale);
+        }
+
+        this.emitActionProgress(
+          seq,
+          cabText.processSolderPin(curIdx + 1, pinCount),
+          cabText.processSolderPinDetail,
+          p,
+        );
+      }
+    } else if (seq.kind === 'reflow_solder') {
+      const pins = seq.coords.solderPins;
+      const pinCount = Math.max(1, pins.length);
+      const scaled = p * pinCount;
+      const curIdx = Math.min(pinCount - 1, Math.floor(scaled));
+      const pinPhase = Math.min(1, scaled - curIdx);
+      const curPin = pins[curIdx];
+      _seqPosA.set(curPin.x, curPin.y + (1 - Math.sin(pinPhase * Math.PI)) * 0.06, curPin.z);
+
+      this.toolRig.setScriptedSolder(_seqPosA, Math.sin(pinPhase * Math.PI), Math.sin(pinPhase * Math.PI));
+      if (curIdx !== seq.stageFlags.lastPinIndex) {
+        seq.stageFlags.lastPinIndex = curIdx;
+        repairAudio.playSolderPinTick(curIdx);
+        this.particles.emit(curPin, 'smoke', 6);
+      }
+      for (let k = 0; k <= curIdx; k++) {
+        const beadHeat = k === curIdx ? Math.max(0.25, 1 - pinPhase * 0.65) : 0;
+        const beadScale = k === curIdx ? Math.min(1, 0.4 + pinPhase * 0.75) : 1.0;
+        this.toolRig.placeSolderBead(k, pins[k], beadHeat, beadScale);
+      }
+      this.emitActionProgress(
+        seq,
+        cabText.processReflowPin(curIdx + 1, pinCount),
+        cabText.processSolderPinDetail,
+        p,
+      );
+    } else if (seq.kind === 'clean_thermal') {
+      const pts = seq.coords.cleanPoints;
+      const idx = Math.min(pts.length - 1, Math.floor(p * pts.length));
+      const nextIdx = Math.min(pts.length - 1, idx + 1);
+      const localT = p * pts.length - idx;
+      _seqPosA.lerpVectors(pts[idx], pts[nextIdx], localT);
+      const sweep = Math.sin(p * Math.PI * 10);
+      this.toolRig.setScriptedTool(_seqPosA, { brushSweep: sweep });
+      if (seq.elapsed - (seq.stageFlags.lastBrushTs ?? -1) > 0.36) {
+        seq.stageFlags.lastBrushTs = seq.elapsed;
+        const partSpec = getLocalizedDeviceCase(this.deviceId, lang).parts[seq.partId];
+        repairAudio.playBrushClean(partSpec?.category);
+      }
+      if (p > 0.65 && partNode && !seq.stageFlags.pasteApplied) {
+        seq.stageFlags.pasteApplied = true;
+        partNode.onVisualRepair?.('clean');
+      }
+      this.emitActionProgress(seq, cabText.processCleanIpa, cabText.processCleanIpaDetail, p);
+    } else if (seq.kind === 'apply_thermal') {
+      const target = seq.coords.installTarget;
+      const drop = p < 0.2 ? p / 0.2 : p > 0.85 ? (1 - p) / 0.15 : 1;
+      const plunger = p < 0.2 ? 0 : Math.min(1, (p - 0.2) / 0.6);
+      _seqPosA.set(target.x, target.y + (1 - drop) * 0.24, target.z);
+      this.toolRig.setScriptedTool(_seqPosA, { plunger });
+      if (p > 0.35 && !seq.stageFlags.pasteApplied) {
+        seq.stageFlags.pasteApplied = true;
+        repairAudio.playThermalPasteApply();
+        partNode?.onVisualRepair?.('repaired');
+      }
+      this.emitActionProgress(
+        seq,
+        cabText.processPasteSyringe,
+        cabText.processPasteSyringeDetail,
+        p,
+      );
+    } else if (seq.kind === 'unscrew' || seq.kind === 'fasten_screws') {
+      const screws = seq.screwPositions;
+      const total = Math.max(1, screws.length);
+      const scaled = p * total;
+      const curIdx = Math.min(total - 1, Math.floor(scaled));
+      const sPhase = Math.min(1, scaled - curIdx);
+      const pos = screws[curIdx];
+      const plunge = Math.sin(sPhase * Math.PI);
+      _seqPosA.set(pos.x, pos.y + (1 - plunge) * 0.16, pos.z);
+      const isLoosen = seq.kind === 'unscrew';
+      const spin = (isLoosen ? -1 : 1) * sPhase * Math.PI * 6;
+      this.toolRig.setScriptedTool(_seqPosA, { spinAngle: spin });
+      if (curIdx !== seq.stageFlags.lastScrewIndex) {
+        seq.stageFlags.lastScrewIndex = curIdx;
+        repairAudio.playScrewTurn(isLoosen ? 'loosen' : 'tighten', this.deviceId);
+      }
+      this.emitActionProgress(
+        seq,
+        cabText.processScrew(curIdx + 1, total, isLoosen),
+        seq.partName,
+        p,
+      );
+    } else if (seq.kind === 'safety_discharge') {
+      const target = seq.coords.redPin;
+      const touch = Math.sin(p * Math.PI);
+      _seqPosA.set(target.x, target.y + (1 - Math.min(1, touch * 1.4)) * 0.16, target.z);
+      this.toolRig.setScriptedTool(_seqPosA, { arcGlow: touch });
+      if (seq.elapsed - (seq.stageFlags.lastSparkTs ?? -1) > 0.18 && p > 0.15 && p < 0.85) {
+        seq.stageFlags.lastSparkTs = seq.elapsed;
+        this.particles.emit(target, 'spark', 5);
+      }
+      this.emitActionProgress(seq, cabText.processDischarge, cabText.processDischargeDetail, p);
+    } else if (seq.kind === 'spudger_toggle') {
+      const target = seq.coords.installTarget;
+      const prySwing = Math.sin(p * Math.PI);
+      _seqPosA.set(target.x, target.y + (1 - prySwing) * 0.12, target.z);
+      this.toolRig.setScriptedTool(_seqPosA, { tiltZ: -prySwing * 0.36 });
+      this.emitActionProgress(seq, cabText.processSpudger, cabText.processSpudgerDetail, p);
+    }
+
+    if (p >= 1) {
+      const finish = seq.onComplete;
+      this.activeSequence = null;
+      this.toolRig.endScriptedMode();
+      this.callbacks.onActionProgress?.(null);
+      finish();
+    }
   }
 
   private startLoop(): void {
@@ -2395,6 +3217,8 @@ export class RepairSceneEngine {
     this.disposeThermalMaterials();
     this.assembly?.dispose();
     this.particles.dispose();
+    this.cabinet.dispose();
+    this.toolRack.dispose();
     this.toolRig.dispose();
     this.envRenderTarget?.dispose();
     this.controls.dispose();

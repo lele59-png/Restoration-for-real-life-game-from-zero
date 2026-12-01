@@ -42,6 +42,8 @@ import {
   getUiText,
 } from '../i18n/translations';
 import {
+  ActionProgressState,
+  CabinetPromptState,
   CameraPreset,
   DeviceCase,
   DevicePowerState,
@@ -96,6 +98,8 @@ interface WorkbenchHudProps {
   inventory: SparePartsInventoryState;
   shortageNotice: { partId: SparePartId; partName: string; unitPrice: number } | null;
   lastPayout: ServicePayoutSummary | null;
+  cabinetPrompt: CabinetPromptState | null;
+  actionProgress: ActionProgressState | null;
   onRequestHint: (level?: 'subtle' | 'detailed') => void;
   onDismissHint: () => void;
   onOpenJournal: () => void;
@@ -115,6 +119,7 @@ interface WorkbenchHudProps {
   onOpenSettings: () => void;
   onOpenGuide: () => void;
   onEnterFullscreenLandscape: () => void;
+  onToggleServiceTools: () => void;
   onBackToMenu: () => void;
   onRestartDevice: () => void;
   onClosePowerTest: () => void;
@@ -229,6 +234,8 @@ export function WorkbenchHud({
   inventory,
   shortageNotice,
   lastPayout,
+  cabinetPrompt,
+  actionProgress,
   onRequestHint,
   onDismissHint,
   onOpenJournal,
@@ -248,6 +255,7 @@ export function WorkbenchHud({
   onOpenSettings,
   onOpenGuide,
   onEnterFullscreenLandscape,
+  onToggleServiceTools,
   onBackToMenu,
   onRestartDevice,
   onClosePowerTest,
@@ -527,6 +535,83 @@ export function WorkbenchHud({
           ) : null}
         </div>
 
+        {/* 3D Component Cabinet Pickup Prompt */}
+        {cabinetPrompt && !isCompleted && (
+          <div
+            className={`pointer-events-auto flex w-full max-w-4xl items-center justify-between gap-2 rounded-xl border px-3 py-1.5 text-[11px] @[640px]:text-xs shadow-lg ${
+              cabinetPrompt.isStaged
+                ? 'border-emerald-500/50 bg-[#0d221c] text-emerald-100'
+                : cabinetPrompt.stockQty === 0
+                  ? 'border-red-500/55 bg-[#241115] text-red-100'
+                  : 'border-amber-500/55 bg-[#20190d] text-amber-100'
+            }`}
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <Package
+                className={`h-4 w-4 shrink-0 ${
+                  cabinetPrompt.isStaged
+                    ? 'text-emerald-400'
+                    : cabinetPrompt.stockQty === 0
+                      ? 'text-red-400'
+                      : 'text-amber-400'
+                }`}
+              />
+              <div className="min-w-0 truncate">
+                <span className="font-bold">
+                  {cabinetPrompt.isStaged ? hud.cabinetStagedTitle : hud.cabinetNeedPickupTitle}:
+                </span>{' '}
+                <span className="text-slate-100 font-medium">{cabinetPrompt.partName}</span>
+                <span className="text-slate-300">
+                  {' '}
+                  ·{' '}
+                  {cabinetPrompt.isStaged
+                    ? hud.cabinetReadyInstallHint
+                    : hud.cabinetClickDrawerHint(cabinetPrompt.drawerLabel)}
+                </span>
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {cabinetPrompt.stockQty === 0 && !cabinetPrompt.isStaged ? (
+                <button
+                  onClick={() => onOpenInventory(cabinetPrompt.sparePartId)}
+                  className="rounded-lg bg-amber-500 px-2.5 py-0.5 text-[10px] @[640px]:text-[11px] font-bold text-slate-950 hover:bg-amber-400 transition-colors whitespace-nowrap"
+                >
+                  {extra.openShop}
+                </button>
+              ) : (
+                <span className="rounded-md border border-slate-700/80 bg-[#0d1522] px-2 py-0.5 font-mono-tabular text-[10px] font-semibold text-slate-200 whitespace-nowrap">
+                  {cabinetPrompt.drawerLabel} · {extra.stockPrefix} {cabinetPrompt.stockQty}
+                </span>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Live 3D Repair & Diagnostic Sequence Progress Banner */}
+        {actionProgress && (
+          <div className="pointer-events-auto w-full max-w-md rounded-xl border border-sky-500/55 bg-[#0c1624] px-3.5 py-2 shadow-xl space-y-1.5">
+            <div className="flex items-center justify-between gap-2 text-[10px] font-bold uppercase tracking-wider text-sky-300">
+              <span>{hud.processLiveBadge}</span>
+              <span className="font-mono-tabular text-amber-300">
+                {Math.round(Math.min(1, Math.max(0, actionProgress.progress)) * 100)}%
+              </span>
+            </div>
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="font-bold text-slate-100 truncate">{actionProgress.phaseLabel}</span>
+              <span className="text-[11px] text-slate-300 truncate shrink-0 max-w-[45%]">
+                {actionProgress.partName}
+              </span>
+            </div>
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+              <div
+                className="h-full rounded-full bg-amber-400 transition-[width] duration-75"
+                style={{ width: `${Math.round(Math.min(1, Math.max(0, actionProgress.progress)) * 100)}%` }}
+              />
+            </div>
+            <div className="text-[10px] text-slate-400 truncate">{actionProgress.detailLabel}</div>
+          </div>
+        )}
+
         {/* Spare Part Shortage Action Banner */}
         {shortageNotice && (
           <div
@@ -705,8 +790,9 @@ export function WorkbenchHud({
                   <button
                     key={tool.id}
                     onClick={() => onSelectTool(tool.id)}
+                    disabled={Boolean(actionProgress)}
                     title={`${tool.name} (${tool.key}) — ${tool.desc}`}
-                    className={`flex items-center justify-center @[640px]:justify-start gap-1 rounded-lg border px-1.5 @[640px]:px-2 py-1 @[640px]:py-1.5 text-left transition-colors ${
+                    className={`flex items-center justify-center @[640px]:justify-start gap-1 rounded-lg border px-1.5 @[640px]:px-2 py-1 @[640px]:py-1.5 text-left transition-colors disabled:opacity-65 disabled:cursor-not-allowed ${
                       active
                         ? 'border-amber-500 bg-amber-500/20 text-amber-200'
                         : isSuggested
@@ -750,6 +836,23 @@ export function WorkbenchHud({
               </div>
 
               <div className="flex items-center gap-1.5">
+                <button
+                  onClick={onToggleServiceTools}
+                  className={`flex items-center gap-1 rounded-lg border px-2 py-0.5 @[640px]:py-1 text-[10px] @[640px]:text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                    settings.showServiceTools
+                      ? 'border-amber-500/50 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
+                      : 'border-slate-800 bg-[#141c2b] text-slate-400 hover:bg-slate-800 hover:text-slate-200'
+                  }`}
+                  title={
+                    settings.showServiceTools ? hud.toolsToggleShow : hud.toolsToggleHide
+                  }
+                >
+                  <Wrench className="h-3 w-3 shrink-0" />
+                  <span>
+                    {settings.showServiceTools ? hud.toolsToggleShow : hud.toolsToggleHide}
+                  </span>
+                </button>
+
                 {(['overview', 'top', 'macro'] as const).map((camId) => (
                   <button
                     key={camId}

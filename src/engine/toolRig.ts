@@ -2,29 +2,104 @@ import * as THREE from 'three';
 import { ToolId } from '../types/repair';
 import { createCeramicResistorTexture, createThermalCamScreenTexture } from './textures';
 
+const _vProbeTail = new THREE.Vector3();
+const _vAnchor = new THREE.Vector3();
+const _vCtrl = new THREE.Vector3();
+const _vSegStart = new THREE.Vector3();
+const _vSegEnd = new THREE.Vector3();
+const _vSegMid = new THREE.Vector3();
+const _vSegDir = new THREE.Vector3();
+const _upAxis = new THREE.Vector3(0, 1, 0);
+
+function evalQuadBezier(
+  p0: THREE.Vector3,
+  p1: THREE.Vector3,
+  p2: THREE.Vector3,
+  t: number,
+  out: THREE.Vector3,
+): THREE.Vector3 {
+  const inv = 1 - t;
+  const a = inv * inv;
+  const b = 2 * inv * t;
+  const c = t * t;
+  out.set(
+    a * p0.x + b * p1.x + c * p2.x,
+    a * p0.y + b * p1.y + c * p2.y,
+    a * p0.z + b * p1.z + c * p2.z,
+  );
+  return out;
+}
+
+export interface ScriptedToolOptions {
+  spinAngle?: number;
+  tiltX?: number;
+  tiltZ?: number;
+  plunger?: number; // 0..1 for paste syringe
+  arcGlow?: number; // 0..1 for HV discharge
+  brushSweep?: number; // -1..1 lateral sweep
+}
+
 export class WorkbenchToolRig {
   public root: THREE.Group;
+  private worldFxGroup: THREE.Group;
   private toolGroups: Record<ToolId, THREE.Group>;
+
+  // Dual multimeter articulated probes + silicone leads
+  private blackProbePivot!: THREE.Group;
+  private redProbePivot!: THREE.Group;
+  private blackContactRing!: THREE.Mesh;
+  private redContactRing!: THREE.Mesh;
+  private blackLeadSegs: THREE.Mesh[] = [];
+  private redLeadSegs: THREE.Mesh[] = [];
+  private blackJackAnchor = new THREE.Vector3(2.48, 0.14, 1.56);
+  private redJackAnchor = new THREE.Vector3(2.74, 0.14, 1.56);
+  private dmmBenchUnit!: THREE.Group;
+  private blackProbeTargetWorld = new THREE.Vector3();
+  private redProbeTargetWorld = new THREE.Vector3();
+  private dualProbeScriptActive = false;
+  private blackContactGlow = false;
+  private redContactGlow = false;
+
+  // Soldering iron sub-parts & molten solder fillet beads
+  private solderWirePivot!: THREE.Group;
+  private solderTipMat: THREE.MeshStandardMaterial;
+  private solderBeads: Array<{ mesh: THREE.Mesh; mat: THREE.MeshPhysicalMaterial }> = [];
+
+  // Thermal IPA brush & paste syringe sub-parts
   private thermalBrushSubGroup: THREE.Group;
   private thermalSyringeSubGroup: THREE.Group;
+  private syringePlungerRod!: THREE.Mesh;
+  private syringeThumbPad!: THREE.Mesh;
+  private syringePasteCore!: THREE.Mesh;
   private thermalSubMode: 'clean' | 'paste' = 'clean';
 
   private reticleGroup: THREE.Group;
   private reticleMat: THREE.MeshBasicMaterial;
   private actionLight: THREE.PointLight;
-  private solderTipMat: THREE.MeshStandardMaterial;
 
   private activeTool: ToolId = 'inspect';
   private isOverDevice = false;
+  private toolsVisible = true;
 
   private targetPos = new THREE.Vector3(0, 1.5, 0);
   private currentPos = new THREE.Vector3(0, 1.5, 0);
 
-  // Action animation state (plunge, spin, sweep, solder hold)
+  // Quick hover-click feedback timer
   private actionTimer = 0;
   private actionDuration = 0.42;
   private actionKind: 'none' | 'spin' | 'probe' | 'solder' | 'brush' | 'pry' | 'discharge' | 'scan' = 'none';
   private flashIntensity = 0;
+
+  // Multi-phase scripted choreography mode (controlled by RepairSceneEngine)
+  private scriptedMode = false;
+  private scriptedWorldPos = new THREE.Vector3();
+  private scriptedWireFeed = 0;
+  private scriptedMoltenHeat = 0;
+  private scriptedSpinAngle = 0;
+  private scriptedTiltX = 0;
+  private scriptedTiltZ = 0;
+  private scriptedPlunger = 0;
+  private scriptedBrushSweep = 0;
 
   private geometries: THREE.BufferGeometry[] = [];
   private materials: THREE.Material[] = [];
@@ -32,6 +107,7 @@ export class WorkbenchToolRig {
 
   constructor() {
     this.root = new THREE.Group();
+    this.worldFxGroup = new THREE.Group();
 
     const trackGeo = <T extends THREE.BufferGeometry>(g: T): T => {
       this.geometries.push(g);
@@ -107,7 +183,6 @@ export class WorkbenchToolRig {
     const tCap = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.018, 0.024, 0.09, 10)), matChrome);
     tCap.position.set(0, 0.88, 0);
 
-    // Companion ESD Nylon Spudger angled neatly beside tweezers
     const spudgerShaft = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.018, 0.022, 0.66, 10)), matNylon);
     spudgerShaft.position.set(0.11, 0.44, -0.02);
     spudgerShaft.rotation.z = 0.09;
@@ -124,7 +199,6 @@ export class WorkbenchToolRig {
     const tip = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(0.024, 0.11, 8)), matDarkSteel);
     tip.rotation.x = Math.PI;
     tip.position.y = 0.055;
-    // Phillips cross flutes on driver bit
     for (let i = 0; i < 2; i++) {
       const flute = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.036, 0.08, 0.008)), matChrome);
       flute.position.y = 0.07;
@@ -153,7 +227,10 @@ export class WorkbenchToolRig {
     redRing.position.y = 0.66;
     const swivelCap = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.058, 0.068, 0.12, 18)), matRedAccent);
     swivelCap.position.y = 1.24;
-    const swivelDome = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.058, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.5)), matDarkSteel);
+    const swivelDome = new THREE.Mesh(
+      trackGeo(new THREE.SphereGeometry(0.058, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.5)),
+      matDarkSteel,
+    );
     swivelDome.position.y = 1.3;
     screwGroup.add(tip, shaft, bitChuck, handle, redRing, swivelCap, swivelDome);
 
@@ -174,7 +251,6 @@ export class WorkbenchToolRig {
     const sHandle = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.056, 0.046, 0.46, 16)), matRedAccent);
     sHandle.position.y = 0.78;
 
-    // Ground return cable + alligator clamp
     const gndLeadCurve = new THREE.CatmullRomCurve3([
       new THREE.Vector3(0.04, 0.54, 0),
       new THREE.Vector3(0.16, 0.46, 0.08),
@@ -191,40 +267,128 @@ export class WorkbenchToolRig {
     safetyGroup.rotation.z = -0.16;
     safetyGroup.add(sTip, sCollar, ceramicBody, sHandle, gndLead, clipBoot, clipJaw);
 
-    // 4. MULTIMETER: Dual CAT-III Red (+) & Black (-) Probes with Silicone Test Leads
+    // 4. MULTIMETER: Independent Articulated Red (+ VΩmA) & Black (- COM) Probes + Bench Leads
     const mmGroup = new THREE.Group();
-    const createProbe = (offsetX: number, matBody: THREE.Material, tiltZ: number, leadSign: number) => {
+    const buildProbe = (matBody: THREE.Material, tiltZ: number) => {
       const pg = new THREE.Group();
-      const needleBase = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.016, 0.016, 0.14, 10)), matChrome);
+      const needleBase = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.014, 0.014, 0.14, 10)), matChrome);
       needleBase.position.y = 0.14;
-      const needleTip = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(0.016, 0.11, 10)), matGold);
+      const needleTip = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(0.014, 0.11, 10)), matGold);
       needleTip.rotation.x = Math.PI;
       needleTip.position.y = 0.055;
-      const sleeve = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.026, 0.022, 0.08, 12)), matBody);
+      const sleeve = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.024, 0.02, 0.08, 12)), matBody);
       sleeve.position.y = 0.22;
-      const guard = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.056, 0.056, 0.035, 16)), matBody);
+      const guard = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.05, 0.05, 0.032, 16)), matBody);
       guard.position.y = 0.275;
-      const body = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.042, 0.036, 0.62, 16)), matBody);
-      body.position.y = 0.6;
-      const strainRelief = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.02, 0.032, 0.1, 12)), matBody);
-      strainRelief.position.y = 0.95;
+      const body = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.038, 0.033, 0.58, 16)), matBody);
+      body.position.y = 0.58;
+      const strainRelief = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.018, 0.028, 0.1, 12)), matBody);
+      strainRelief.position.y = 0.91;
+      const tailMarker = new THREE.Object3D();
+      tailMarker.position.set(0, 0.96, 0);
+      tailMarker.name = 'tailMarker';
 
-      const leadCurve = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(0, 0.99, 0),
-        new THREE.Vector3(leadSign * 0.06, 1.24, 0.12),
-        new THREE.Vector3(leadSign * 0.18, 1.42, 0.34),
-      ]);
-      const lead = new THREE.Mesh(trackGeo(new THREE.TubeGeometry(leadCurve, 14, 0.015, 8, false)), matBody);
-
-      pg.position.x = offsetX;
       pg.rotation.z = tiltZ;
-      pg.rotation.x = 0.26;
-      pg.add(needleBase, needleTip, sleeve, guard, body, strainRelief, lead);
+      pg.rotation.x = 0.22;
+      pg.add(needleBase, needleTip, sleeve, guard, body, strainRelief, tailMarker);
       return pg;
     };
-    mmGroup.add(createProbe(-0.085, matRedAccent, 0.11, -1), createProbe(0.085, matDarkGrip, -0.11, 1));
 
-    // 5. SOLDERING IRON 350°C (Hakko-Style Iron + Coiled Tin Solder Wire)
+    this.redProbePivot = buildProbe(matRedAccent, -0.22);
+    this.redProbePivot.position.set(0.11, 0, 0);
+    this.blackProbePivot = buildProbe(matDarkGrip, 0.22);
+    this.blackProbePivot.position.set(-0.11, 0, 0);
+    mmGroup.add(this.blackProbePivot, this.redProbePivot);
+
+    // Benchtop DMM terminal base at front-right corner (2.62, 0.015, 1.72) & segmented flexible leads
+    this.dmmBenchUnit = new THREE.Group();
+    this.dmmBenchUnit.position.set(2.62, 0.015, 1.72);
+    this.dmmBenchUnit.rotation.y = -0.32;
+    const dmmHolster = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.58, 0.14, 0.72)),
+      trackMat(new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.55, metalness: 0.1 })),
+    );
+    dmmHolster.position.y = 0.07;
+    const dmmFace = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.5, 0.03, 0.64)),
+      matDarkGrip,
+    );
+    dmmFace.position.y = 0.14;
+    const dmmLcd = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.36, 0.02, 0.2)),
+      trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0x1e3a2f,
+          emissive: 0x064e3b,
+          emissiveIntensity: 0.45,
+          roughness: 0.22,
+        }),
+      ),
+    );
+    dmmLcd.position.set(0, 0.155, -0.16);
+    const dialKnob = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.09, 0.095, 0.04, 18)),
+      matDarkSteel,
+    );
+    dialKnob.position.set(0, 0.165, 0.06);
+    const jackBlk = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.028, 0.028, 0.03, 12)), matDarkGrip);
+    jackBlk.position.set(-0.13, 0.155, 0.24);
+    const jackRed = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.028, 0.028, 0.03, 12)), matRedAccent);
+    jackRed.position.set(0.13, 0.155, 0.24);
+    this.dmmBenchUnit.add(dmmHolster, dmmFace, dmmLcd, dialKnob, jackBlk, jackRed);
+
+    // Update exact world jack anchors matching dmmBenchUnit orientation
+    this.dmmBenchUnit.updateMatrixWorld(true);
+    jackBlk.getWorldPosition(this.blackJackAnchor);
+    jackRed.getWorldPosition(this.redJackAnchor);
+    this.worldFxGroup.add(this.dmmBenchUnit);
+
+    const leadSegGeo = trackGeo(new THREE.CylinderGeometry(0.011, 0.011, 1.0, 8));
+    for (let i = 0; i < 8; i++) {
+      const bSeg = new THREE.Mesh(leadSegGeo, matDarkGrip);
+      bSeg.visible = false;
+      this.blackLeadSegs.push(bSeg);
+      this.worldFxGroup.add(bSeg);
+
+      const rSeg = new THREE.Mesh(leadSegGeo, matRedAccent);
+      rSeg.visible = false;
+      this.redLeadSegs.push(rSeg);
+      this.worldFxGroup.add(rSeg);
+    }
+
+    // Independent probe contact highlight rings
+    this.blackContactRing = new THREE.Mesh(
+      trackGeo(new THREE.RingGeometry(0.025, 0.048, 18)),
+      trackMat(
+        new THREE.MeshBasicMaterial({
+          color: 0x38bdf8,
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity: 0.9,
+          depthWrite: false,
+        }),
+      ),
+    );
+    this.blackContactRing.rotation.x = -Math.PI / 2;
+    this.blackContactRing.visible = false;
+
+    this.redContactRing = new THREE.Mesh(
+      trackGeo(new THREE.RingGeometry(0.025, 0.048, 18)),
+      trackMat(
+        new THREE.MeshBasicMaterial({
+          color: 0xef4444,
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity: 0.9,
+          depthWrite: false,
+        }),
+      ),
+    );
+    this.redContactRing.rotation.x = -Math.PI / 2;
+    this.redContactRing.visible = false;
+    this.worldFxGroup.add(this.blackContactRing, this.redContactRing);
+
+    // 5. SOLDERING IRON 350°C (Hakko-Style Iron + Articulated 0.8mm Tin Solder Wire)
     const solderGroup = new THREE.Group();
     const ironTip = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(0.024, 0.18, 14)), this.solderTipMat);
     ironTip.rotation.x = Math.PI;
@@ -233,7 +397,6 @@ export class WorkbenchToolRig {
     tipSleeve.position.y = 0.22;
     const heaterBarrel = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.034, 0.034, 0.36, 14)), matChrome);
     heaterBarrel.position.y = 0.44;
-    // Cooling vent rings along heater barrel
     for (let i = 0; i < 3; i++) {
       const ventRing = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.035, 0.004, 6, 14)), matDarkSteel);
       ventRing.rotation.x = Math.PI / 2;
@@ -263,20 +426,41 @@ export class WorkbenchToolRig {
       matDarkGrip,
     );
 
-    // Rosin-core 0.8mm solder wire curved smoothly into the tip
+    // Solder wire pivot that slides tin wire into the molten pin
+    this.solderWirePivot = new THREE.Group();
     const solderWireCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(-0.03, 0.03, 0.01),
-      new THREE.Vector3(-0.18, 0.15, 0.04),
-      new THREE.Vector3(-0.34, 0.34, 0.06),
-      new THREE.Vector3(-0.38, 0.56, 0.08),
+      new THREE.Vector3(-0.025, 0.02, 0.01),
+      new THREE.Vector3(-0.18, 0.16, 0.04),
+      new THREE.Vector3(-0.34, 0.35, 0.06),
+      new THREE.Vector3(-0.38, 0.58, 0.08),
     ]);
-    const solderWire = new THREE.Mesh(trackGeo(new THREE.TubeGeometry(solderWireCurve, 18, 0.011, 8, false)), matChrome);
+    const solderWire = new THREE.Mesh(trackGeo(new THREE.TubeGeometry(solderWireCurve, 18, 0.012, 8, false)), matChrome);
+    this.solderWirePivot.add(solderWire);
 
     solderGroup.rotation.x = 0.34;
     solderGroup.rotation.z = -0.44;
-    solderGroup.add(ironTip, tipSleeve, heaterBarrel, flangeNut, corkCollar, ironGrip, powerTail, solderWire);
+    solderGroup.add(ironTip, tipSleeve, heaterBarrel, flangeNut, corkCollar, ironGrip, powerTail, this.solderWirePivot);
 
-    // 6. THERMAL / IPA DUAL TOOL (Sub-mode A: ESD IPA Brush | Sub-mode B: Thermal Paste Syringe)
+    // Pre-allocated pool of 8 molten-to-chrome solder fillet beads
+    const beadGeo = trackGeo(new THREE.SphereGeometry(0.024, 12, 12));
+    for (let i = 0; i < 8; i++) {
+      const mat = trackMat(
+        new THREE.MeshPhysicalMaterial({
+          color: 0xe2e8f0,
+          metalness: 0.96,
+          roughness: 0.08,
+          clearcoat: 0.8,
+          emissive: 0xff6a00,
+          emissiveIntensity: 0,
+        }),
+      );
+      const mesh = new THREE.Mesh(beadGeo, mat);
+      mesh.visible = false;
+      this.solderBeads.push({ mesh, mat });
+      this.worldFxGroup.add(mesh);
+    }
+
+    // 6. THERMAL / IPA DUAL TOOL
     const thermalGroup = new THREE.Group();
 
     this.thermalBrushSubGroup = new THREE.Group();
@@ -312,22 +496,22 @@ export class WorkbenchToolRig {
       ),
     );
     syringeBarrel.position.y = 0.48;
-    const pasteCore = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.05, 0.05, 0.4, 14)), matSilverPaste);
-    pasteCore.position.y = 0.42;
+    this.syringePasteCore = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.05, 0.05, 0.4, 14)), matSilverPaste);
+    this.syringePasteCore.position.y = 0.42;
     const fingerFlange = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.24, 0.03, 0.12)), matOrangeAccent);
     fingerFlange.position.y = 0.76;
-    const plungerRod = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.028, 0.028, 0.38, 12)), matOrangeAccent);
-    plungerRod.position.y = 0.96;
-    const thumbPad = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.065, 0.065, 0.028, 14)), matOrangeAccent);
-    thumbPad.position.y = 1.15;
+    this.syringePlungerRod = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.028, 0.028, 0.38, 12)), matOrangeAccent);
+    this.syringePlungerRod.position.y = 0.96;
+    this.syringeThumbPad = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.065, 0.065, 0.028, 14)), matOrangeAccent);
+    this.syringeThumbPad.position.y = 1.15;
     this.thermalSyringeSubGroup.add(
       nozzleTip,
       nozzleCollar,
       syringeBarrel,
-      pasteCore,
+      this.syringePasteCore,
       fingerFlange,
-      plungerRod,
-      thumbPad,
+      this.syringePlungerRod,
+      this.syringeThumbPad,
     );
     this.thermalSyringeSubGroup.visible = false;
 
@@ -335,7 +519,7 @@ export class WorkbenchToolRig {
     thermalGroup.rotation.z = -0.18;
     thermalGroup.add(this.thermalBrushSubGroup, this.thermalSyringeSubGroup);
 
-    // 7. THERMAL CAMERA (FLIR Handheld IR Imager with Germanium Optic & IR Viewfinder)
+    // 7. THERMAL CAMERA
     const camGroup = new THREE.Group();
     const camHead = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.25, 0.17, 0.35)), matDarkGrip);
     camHead.position.set(0, 0.56, 0.04);
@@ -414,7 +598,7 @@ export class WorkbenchToolRig {
     this.reticleGroup.add(ring);
     this.reticleGroup.visible = false;
 
-    // Contact Action Flash Light (solder glow / electric spark flash)
+    // Contact Action Flash Light
     this.actionLight = new THREE.PointLight(0xff7b00, 0, 2.4, 2);
     this.actionLight.position.set(0, 0.15, 0);
     this.root.add(this.actionLight);
@@ -424,6 +608,24 @@ export class WorkbenchToolRig {
 
   public getReticleObject(): THREE.Group {
     return this.reticleGroup;
+  }
+
+  public getWorldFxObject(): THREE.Group {
+    return this.worldFxGroup;
+  }
+
+  public setToolsVisible(visible: boolean): void {
+    this.toolsVisible = visible;
+    this.dmmBenchUnit.visible = visible;
+    if (!visible) {
+      this.root.visible = false;
+      this.blackLeadSegs.forEach((s) => {
+        s.visible = false;
+      });
+      this.redLeadSegs.forEach((s) => {
+        s.visible = false;
+      });
+    }
   }
 
   public setThermalSubMode(mode: 'clean' | 'paste'): void {
@@ -455,10 +657,132 @@ export class WorkbenchToolRig {
       this.isOverDevice = true;
       this.targetPos.copy(point);
       this.reticleGroup.position.copy(point);
-      this.reticleGroup.visible = true;
+      this.reticleGroup.visible = !this.scriptedMode;
     } else {
       this.isOverDevice = false;
       this.reticleGroup.visible = false;
+    }
+  }
+
+  // =====================================
+  // SCRIPTED MULTI-PHASE POSE CONTROLLERS
+  // =====================================
+
+  public beginScriptedMode(): void {
+    this.scriptedMode = true;
+    this.dualProbeScriptActive = false;
+    this.blackContactGlow = false;
+    this.redContactGlow = false;
+    this.actionTimer = 0;
+    this.reticleGroup.visible = false;
+  }
+
+  public endScriptedMode(): void {
+    this.scriptedMode = false;
+    this.dualProbeScriptActive = false;
+    this.blackContactGlow = false;
+    this.redContactGlow = false;
+    this.blackContactRing.visible = false;
+    this.redContactRing.visible = false;
+    this.scriptedWireFeed = 0;
+    this.scriptedMoltenHeat = 0;
+    this.scriptedSpinAngle = 0;
+    this.scriptedTiltX = 0;
+    this.scriptedTiltZ = 0;
+    this.scriptedPlunger = 0;
+    this.scriptedBrushSweep = 0;
+
+    // Reset probe local offsets inside mmGroup
+    this.blackProbePivot.position.set(-0.11, 0, 0);
+    this.blackProbePivot.rotation.set(0.22, 0, 0.22);
+    this.redProbePivot.position.set(0.11, 0, 0);
+    this.redProbePivot.rotation.set(0.22, 0, -0.22);
+
+    this.solderWirePivot.position.set(0, 0, 0);
+    this.syringePlungerRod.position.y = 0.96;
+    this.syringeThumbPad.position.y = 1.15;
+    this.syringePasteCore.scale.y = 1;
+    this.syringePasteCore.position.y = 0.42;
+
+    this.toolGroups.screwdriver.rotation.set(0, 0, 0);
+    this.toolGroups.inspect.rotation.set(0.26, 0, -0.22);
+    this.toolGroups.thermal.position.set(0, 0, 0);
+    this.toolGroups.safety.rotation.set(0.22, 0, -0.16);
+    this.actionLight.intensity = 0;
+  }
+
+  public setScriptedDualProbes(
+    blackWorldPos: THREE.Vector3,
+    redWorldPos: THREE.Vector3,
+    blackContact: boolean,
+    redContact: boolean,
+  ): void {
+    this.scriptedMode = true;
+    this.dualProbeScriptActive = true;
+    this.blackProbeTargetWorld.copy(blackWorldPos);
+    this.redProbeTargetWorld.copy(redWorldPos);
+    this.blackContactGlow = blackContact;
+    this.redContactGlow = redContact;
+    this.actionLight.color.setHex(blackContact && redContact ? 0xfacc15 : 0x38bdf8);
+    this.flashIntensity = blackContact && redContact ? 1.55 : blackContact || redContact ? 0.85 : 0;
+  }
+
+  public setScriptedSolder(
+    worldPos: THREE.Vector3,
+    wireFeed: number,
+    moltenHeat: number,
+  ): void {
+    this.scriptedMode = true;
+    this.dualProbeScriptActive = false;
+    this.scriptedWorldPos.copy(worldPos);
+    this.scriptedWireFeed = wireFeed;
+    this.scriptedMoltenHeat = moltenHeat;
+    if (moltenHeat > 0.05) {
+      this.actionLight.color.setHex(0xff6b1a);
+      this.flashIntensity = 0.8 + moltenHeat * 1.9;
+    } else {
+      this.flashIntensity = 0;
+    }
+  }
+
+  public placeSolderBead(
+    index: number,
+    worldPos: THREE.Vector3,
+    moltenHeat: number,
+    scale = 1.0,
+  ): void {
+    const slot = this.solderBeads[index];
+    if (!slot) return;
+    slot.mesh.visible = true;
+    slot.mesh.position.copy(worldPos);
+    slot.mesh.scale.set(scale, scale * 0.72, scale);
+    slot.mat.emissive.setHex(0xff6600);
+    slot.mat.emissiveIntensity = Math.max(0, moltenHeat) * 2.2;
+    slot.mat.roughness = THREE.MathUtils.lerp(0.08, 0.35, Math.min(1, moltenHeat));
+  }
+
+  public clearSolderBeads(): void {
+    this.solderBeads.forEach((b) => {
+      b.mesh.visible = false;
+      b.mat.emissiveIntensity = 0;
+    });
+  }
+
+  public setScriptedTool(worldPos: THREE.Vector3, opts: ScriptedToolOptions = {}): void {
+    this.scriptedMode = true;
+    this.dualProbeScriptActive = false;
+    this.scriptedWorldPos.copy(worldPos);
+    this.scriptedSpinAngle = opts.spinAngle ?? 0;
+    this.scriptedTiltX = opts.tiltX ?? 0;
+    this.scriptedTiltZ = opts.tiltZ ?? 0;
+    this.scriptedPlunger = opts.plunger ?? 0;
+    this.scriptedBrushSweep = opts.brushSweep ?? 0;
+
+    if (opts.arcGlow && opts.arcGlow > 0.05) {
+      this.actionLight.color.setHex(0x60a5fa);
+      this.flashIntensity = opts.arcGlow * 3.2;
+    } else {
+      this.flashIntensity = 0;
     }
   }
 
@@ -497,16 +821,155 @@ export class WorkbenchToolRig {
     }
   }
 
-  public update(delta: number, elapsed: number): void {
-    this.root.visible = this.isOverDevice || this.actionTimer > 0;
-    if (!this.root.visible) return;
+  private updateCableSegments(
+    segments: THREE.Mesh[],
+    probeGroup: THREE.Group,
+    anchorWorld: THREE.Vector3,
+    isVisible: boolean,
+  ): void {
+    if (!isVisible) {
+      segments.forEach((s) => {
+        s.visible = false;
+      });
+      return;
+    }
 
-    // Smoothly track cursor surface position
+    probeGroup.updateMatrixWorld(true);
+    const tail = probeGroup.getObjectByName('tailMarker');
+    if (tail) {
+      tail.getWorldPosition(_vProbeTail);
+    } else {
+      probeGroup.getWorldPosition(_vProbeTail);
+      _vProbeTail.y += 0.9;
+    }
+
+    _vAnchor.copy(anchorWorld);
+    _vCtrl.set(
+      (_vProbeTail.x + _vAnchor.x) * 0.5 + 0.35,
+      Math.max(_vProbeTail.y, _vAnchor.y) + 0.55,
+      (_vProbeTail.z + _vAnchor.z) * 0.5 + 0.25,
+    );
+
+    const n = segments.length;
+    for (let i = 0; i < n; i++) {
+      const t0 = i / n;
+      const t1 = (i + 1) / n;
+      evalQuadBezier(_vProbeTail, _vCtrl, _vAnchor, t0, _vSegStart);
+      evalQuadBezier(_vProbeTail, _vCtrl, _vAnchor, t1, _vSegEnd);
+
+      _vSegMid.addVectors(_vSegStart, _vSegEnd).multiplyScalar(0.5);
+      _vSegDir.subVectors(_vSegEnd, _vSegStart);
+      const len = _vSegDir.length();
+      const seg = segments[i];
+      if (len > 0.001) {
+        seg.visible = true;
+        seg.position.copy(_vSegMid);
+        seg.scale.set(1, len + 0.015, 1);
+        _vSegDir.divideScalar(len);
+        seg.quaternion.setFromUnitVectors(_upAxis, _vSegDir);
+      } else {
+        seg.visible = false;
+      }
+    }
+  }
+
+  public update(delta: number, elapsed: number): void {
+    const showTool = this.toolsVisible && (this.scriptedMode || this.isOverDevice || this.actionTimer > 0);
+    this.root.visible = showTool;
+
+    // Always update Bench Multimeter lead routing smoothly when multimeter tool is active
+    const showMmCables = showTool && this.activeTool === 'multimeter';
+
+    if (this.scriptedMode) {
+      if (this.dualProbeScriptActive && this.activeTool === 'multimeter') {
+        // World-space dual probe mode: root at origin, each probe placed at exact pin world coords!
+        this.root.position.set(0, 0, 0);
+        this.blackProbePivot.position.copy(this.blackProbeTargetWorld);
+        this.blackProbePivot.rotation.set(0.2, 0.12, 0.28);
+        this.redProbePivot.position.copy(this.redProbeTargetWorld);
+        this.redProbePivot.rotation.set(0.22, -0.12, -0.28);
+
+        this.blackContactRing.visible = this.blackContactGlow;
+        if (this.blackContactGlow) {
+          this.blackContactRing.position.set(
+            this.blackProbeTargetWorld.x,
+            this.blackProbeTargetWorld.y + 0.012,
+            this.blackProbeTargetWorld.z,
+          );
+          const s = 1 + Math.sin(elapsed * 9) * 0.15;
+          this.blackContactRing.scale.set(s, s, 1);
+        }
+
+        this.redContactRing.visible = this.redContactGlow;
+        if (this.redContactGlow) {
+          this.redContactRing.position.set(
+            this.redProbeTargetWorld.x,
+            this.redProbeTargetWorld.y + 0.012,
+            this.redProbeTargetWorld.z,
+          );
+          const s = 1 + Math.sin(elapsed * 9 + 1.2) * 0.15;
+          this.redContactRing.scale.set(s, s, 1);
+        }
+
+        this.actionLight.position
+          .copy(this.redProbeTargetWorld)
+          .add(new THREE.Vector3(0, 0.14, 0));
+      } else {
+        this.blackContactRing.visible = false;
+        this.redContactRing.visible = false;
+
+        this.currentPos.copy(this.scriptedWorldPos);
+        this.root.position.copy(this.currentPos);
+        this.actionLight.position.set(0, 0.12, 0);
+
+        if (this.activeTool === 'solder') {
+          this.solderTipMat.emissiveIntensity = 0.75 + this.scriptedMoltenHeat * 1.4;
+          // Feed tin wire smoothly toward the tip as solder wets
+          this.solderWirePivot.position.set(
+            this.scriptedWireFeed * 0.025,
+            -this.scriptedWireFeed * 0.032,
+            0,
+          );
+        } else if (this.activeTool === 'screwdriver') {
+          this.toolGroups.screwdriver.rotation.y = this.scriptedSpinAngle;
+        } else if (this.activeTool === 'inspect') {
+          this.toolGroups.inspect.rotation.set(
+            0.26 + this.scriptedTiltX,
+            0,
+            -0.22 + this.scriptedTiltZ,
+          );
+        } else if (this.activeTool === 'thermal') {
+          if (this.thermalSubMode === 'paste') {
+            const p = Math.max(0, Math.min(1, this.scriptedPlunger));
+            this.syringePlungerRod.position.y = 0.96 - p * 0.24;
+            this.syringeThumbPad.position.y = 1.15 - p * 0.24;
+            this.syringePasteCore.scale.y = Math.max(0.28, 1 - p * 0.6);
+            this.syringePasteCore.position.y = 0.24 + 0.18 * this.syringePasteCore.scale.y;
+          } else {
+            this.toolGroups.thermal.position.set(this.scriptedBrushSweep * 0.12, 0, 0);
+          }
+        }
+      }
+
+      this.actionLight.intensity = this.flashIntensity;
+      this.updateCableSegments(this.blackLeadSegs, this.blackProbePivot, this.blackJackAnchor, showMmCables);
+      this.updateCableSegments(this.redLeadSegs, this.redProbePivot, this.redJackAnchor, showMmCables);
+      return;
+    }
+
+    if (!showTool) {
+      this.updateCableSegments(this.blackLeadSegs, this.blackProbePivot, this.blackJackAnchor, false);
+      this.updateCableSegments(this.redLeadSegs, this.redProbePivot, this.redJackAnchor, false);
+      return;
+    }
+
+    // Standard hover tracking
     const hoverLift = this.actionTimer > 0 ? 0.0 : 0.22 + Math.sin(elapsed * 3.5) * 0.025;
     this.currentPos.x = THREE.MathUtils.damp(this.currentPos.x, this.targetPos.x, 18, delta);
     this.currentPos.z = THREE.MathUtils.damp(this.currentPos.z, this.targetPos.z, 18, delta);
     this.currentPos.y = THREE.MathUtils.damp(this.currentPos.y, this.targetPos.y + hoverLift, 16, delta);
     this.root.position.copy(this.currentPos);
+    this.actionLight.position.set(0, 0.15, 0);
 
     // Reticle pulse
     if (this.reticleGroup.visible) {
@@ -530,7 +993,7 @@ export class WorkbenchToolRig {
       this.actionLight.intensity = 0;
     }
 
-    // Active tool contact kinematics
+    // Quick click feedback kinematics (hover taps / error sparks)
     const activeGroup = this.toolGroups[this.activeTool];
     if (this.actionTimer > 0) {
       this.actionTimer += delta;
@@ -564,6 +1027,9 @@ export class WorkbenchToolRig {
         if (this.activeTool === 'thermal_cam') activeGroup.rotation.x = 0.55;
       }
     }
+
+    this.updateCableSegments(this.blackLeadSegs, this.blackProbePivot, this.blackJackAnchor, showMmCables);
+    this.updateCableSegments(this.redLeadSegs, this.redProbePivot, this.redJackAnchor, showMmCables);
   }
 
   public dispose(): void {

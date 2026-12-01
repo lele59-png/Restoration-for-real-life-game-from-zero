@@ -1,0 +1,228 @@
+import * as THREE from 'three';
+import { DeviceId } from '../types/repair';
+
+export interface PartProcessCoordinates {
+  blackPin: THREE.Vector3;
+  redPin: THREE.Vector3;
+  solderPins: THREE.Vector3[];
+  cleanPoints: THREE.Vector3[];
+  installTarget: THREE.Vector3;
+}
+
+type CoordTuple = [number, number, number];
+
+interface PartCoordDef {
+  blackPin: CoordTuple;
+  redPin: CoordTuple;
+  solderPins?: CoordTuple[];
+  cleanPoints?: CoordTuple[];
+  installTarget?: CoordTuple;
+}
+
+const PART_COORD_MAP: Partial<Record<DeviceId, Record<string, PartCoordDef>>> = {
+  smartphone_android: {
+    sm_battery: {
+      blackPin: [0.06, 0.18, -0.64],
+      redPin: [0.18, 0.18, -0.71],
+      solderPins: [
+        [0.11, 0.18, -0.64],
+        [0.16, 0.18, -0.72],
+      ],
+      installTarget: [-0.34, 0.18, 0.12],
+    },
+    sm_usbc_board: {
+      blackPin: [-0.08, 0.18, 1.5],
+      redPin: [0.08, 0.18, 1.48],
+      cleanPoints: [
+        [-0.14, 0.19, 1.38],
+        [0.14, 0.19, 1.44],
+        [0.0, 0.18, 1.54],
+      ],
+    },
+    sm_mainboard: {
+      blackPin: [0.18, 0.17, -0.66],
+      redPin: [0.36, 0.17, -0.92],
+    },
+  },
+  smartphone_4g: {
+    s4g_battery: {
+      blackPin: [0.04, 0.19, -0.64],
+      redPin: [0.14, 0.19, -0.71],
+      solderPins: [
+        [0.09, 0.19, -0.65],
+        [0.14, 0.19, -0.72],
+      ],
+      installTarget: [-0.32, 0.19, 0.12],
+    },
+    s4g_usb_board: {
+      blackPin: [-0.07, 0.19, 1.52],
+      redPin: [0.07, 0.19, 1.5],
+      cleanPoints: [
+        [-0.14, 0.19, 1.4],
+        [0.14, 0.19, 1.46],
+        [0.0, 0.19, 1.55],
+      ],
+    },
+    s4g_mainboard: {
+      blackPin: [0.14, 0.18, -0.66],
+      redPin: [0.34, 0.18, -0.92],
+    },
+  },
+  smartphone_ios: {
+    ios_battery: {
+      blackPin: [0.04, 0.2, -0.15],
+      redPin: [0.13, 0.2, -0.21],
+      solderPins: [
+        [0.08, 0.2, -0.15],
+        [0.13, 0.2, -0.21],
+      ],
+      installTarget: [-0.25, 0.18, 0.24],
+    },
+    ios_charge_flex: {
+      blackPin: [-0.07, 0.19, 1.48],
+      redPin: [0.07, 0.19, 1.48],
+      cleanPoints: [
+        [-0.12, 0.19, 1.42],
+        [0.12, 0.19, 1.44],
+        [0.0, 0.19, 1.52],
+      ],
+    },
+    ios_mainboard: {
+      blackPin: [0.12, 0.19, -0.18],
+      redPin: [0.38, 0.19, -0.96],
+    },
+  },
+  laptop: {
+    lp_battery: {
+      blackPin: [-0.38, 0.2, 0.37],
+      redPin: [-0.32, 0.2, 0.37],
+    },
+    lp_fan: {
+      blackPin: [0.88, 0.22, -0.45],
+      redPin: [1.02, 0.22, -0.45],
+      cleanPoints: [
+        [0.75, 0.29, -0.62],
+        [1.15, 0.29, -0.62],
+        [0.95, 0.29, -0.82],
+      ],
+    },
+    lp_cpu_die: {
+      blackPin: [-0.24, 0.19, -0.35],
+      redPin: [-0.06, 0.19, -0.49],
+      cleanPoints: [
+        [-0.22, 0.22, -0.42],
+        [-0.08, 0.22, -0.42],
+      ],
+      installTarget: [-0.15, 0.21, -0.42],
+    },
+  },
+  psu: {
+    psu_hv_cap: {
+      blackPin: [-0.92, 0.93, -0.45],
+      redPin: [-0.72, 0.93, -0.45],
+    },
+    psu_fuse: {
+      blackPin: [-0.95, 0.26, 0.62],
+      redPin: [-0.69, 0.26, 0.62],
+      solderPins: [
+        [-0.95, 0.24, 0.62],
+        [-0.69, 0.24, 0.62],
+      ],
+      installTarget: [-0.82, 0.26, 0.62],
+    },
+    psu_out_caps: {
+      blackPin: [0.97, 0.18, 0.25],
+      redPin: [0.73, 0.18, 0.25],
+      solderPins: [
+        [0.75, 0.17, 0.25],
+        [0.95, 0.17, 0.25],
+        [0.75, 0.17, -0.18],
+        [0.95, 0.17, -0.18],
+      ],
+      installTarget: [0.85, 0.42, 0.04],
+    },
+    psu_pcb: {
+      blackPin: [-0.12, 0.18, 0.65],
+      redPin: [0.12, 0.18, 0.65],
+    },
+  },
+  monitor: {
+    mon_driver_board: {
+      blackPin: [-1.2, 0.36, -0.25],
+      redPin: [-1.04, 0.36, -0.25],
+    },
+    mon_led_strip: {
+      blackPin: [-1.48, 0.18, 0.48],
+      redPin: [1.48, 0.18, 0.48],
+      solderPins: [
+        [0.18, 0.18, 0.48],
+        [0.34, 0.18, 0.48],
+        [1.46, 0.18, 0.48],
+      ],
+      installTarget: [0.0, 0.18, 0.48],
+    },
+    mon_tcon: {
+      blackPin: [0.78, 0.24, 0.12],
+      redPin: [1.12, 0.24, 0.12],
+    },
+  },
+  amplifier: {
+    amp_filter_caps: {
+      blackPin: [-0.04, 0.81, -0.42],
+      redPin: [-0.22, 0.81, -0.42],
+    },
+    amp_ic_solder: {
+      blackPin: [0.57, 0.19, -0.52],
+      redPin: [0.79, 0.19, -0.52],
+      solderPins: [
+        [0.57, 0.19, -0.52],
+        [0.625, 0.19, -0.52],
+        [0.68, 0.19, -0.52],
+        [0.735, 0.19, -0.52],
+        [0.79, 0.19, -0.52],
+      ],
+    },
+    amp_pot: {
+      blackPin: [-0.15, 0.34, 0.78],
+      redPin: [0.3, 0.34, 0.78],
+      cleanPoints: [
+        [-0.15, 0.32, 0.78],
+        [0.3, 0.32, 0.78],
+        [0.75, 0.32, 0.78],
+      ],
+    },
+  },
+};
+
+export function getPartProcessCoordinates(
+  deviceId: DeviceId,
+  partId: string,
+  fallbackHit: THREE.Vector3,
+): PartProcessCoordinates {
+  const def = PART_COORD_MAP[deviceId]?.[partId];
+  if (def) {
+    return {
+      blackPin: new THREE.Vector3(...def.blackPin),
+      redPin: new THREE.Vector3(...def.redPin),
+      solderPins: (def.solderPins ?? [def.blackPin, def.redPin]).map((p) => new THREE.Vector3(...p)),
+      cleanPoints: (def.cleanPoints ?? [def.blackPin, def.redPin]).map((p) => new THREE.Vector3(...p)),
+      installTarget: def.installTarget
+        ? new THREE.Vector3(...def.installTarget)
+        : fallbackHit.clone(),
+    };
+  }
+
+  return {
+    blackPin: fallbackHit.clone().add(new THREE.Vector3(-0.11, 0.02, 0.04)),
+    redPin: fallbackHit.clone().add(new THREE.Vector3(0.11, 0.02, -0.04)),
+    solderPins: [
+      fallbackHit.clone().add(new THREE.Vector3(-0.08, 0.02, 0)),
+      fallbackHit.clone().add(new THREE.Vector3(0.08, 0.02, 0)),
+    ],
+    cleanPoints: [
+      fallbackHit.clone().add(new THREE.Vector3(-0.12, 0.02, 0)),
+      fallbackHit.clone().add(new THREE.Vector3(0.12, 0.02, 0)),
+    ],
+    installTarget: fallbackHit.clone(),
+  };
+}

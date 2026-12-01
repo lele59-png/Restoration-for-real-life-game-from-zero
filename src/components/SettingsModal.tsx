@@ -1,4 +1,4 @@
-import { Gauge, Globe, MonitorCog, RotateCcw, Sliders, Volume2, X } from 'lucide-react';
+import { Gauge, Globe, MonitorCog, RotateCcw, Sliders, Volume2, Wrench, X } from 'lucide-react';
 import { getUiText, LANGUAGE_OPTIONS } from '../i18n/translations';
 import {
   DEFAULT_REPAIR_SETTINGS,
@@ -292,6 +292,22 @@ export function SettingsModal({
                 type="checkbox"
                 checked={settings.soundEnabled}
                 onChange={(e) => onChange({ ...settings, soundEnabled: e.target.checked })}
+                className="h-4 w-4 accent-amber-500 shrink-0"
+              />
+            </label>
+
+            <label className="col-span-2 flex items-center justify-between gap-2 rounded-lg border border-slate-800 bg-[#0d131d] px-3.5 py-2.5 cursor-pointer">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <Wrench className="h-3.5 w-3.5 text-amber-400 shrink-0" />
+                <div>
+                  <div className="text-xs font-medium text-slate-200">{sText.serviceToolsLabel}</div>
+                  <div className="text-[10px] text-slate-400">{sText.serviceToolsDesc}</div>
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                checked={settings.showServiceTools}
+                onChange={(e) => onChange({ ...settings, showServiceTools: e.target.checked })}
                 className="h-4 w-4 accent-amber-500 shrink-0"
               />
             </label>

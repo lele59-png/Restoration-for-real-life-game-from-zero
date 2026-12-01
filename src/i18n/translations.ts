@@ -560,6 +560,8 @@ export interface UiTextDictionary {
     fpsHudDesc: string;
     soundLabel: string;
     soundDesc: string;
+    serviceToolsLabel: string;
+    serviceToolsDesc: string;
     closeBtn: string;
   };
   difficultyModal: {
@@ -730,6 +732,13 @@ export interface UiTextDictionary {
       menuBtn: string;
     };
     toolHotkeyPrefix: string;
+    cabinetNeedPickupTitle: string;
+    cabinetStagedTitle: string;
+    cabinetClickDrawerHint: (drawerLabel: string) => string;
+    cabinetReadyInstallHint: string;
+    processLiveBadge: string;
+    toolsToggleShow: string;
+    toolsToggleHide: string;
   };
   appToasts: {
     journalSnapshotSummary: string;
@@ -745,6 +754,7 @@ export interface UiTextDictionary {
   };
   engine: {
     toolNames: Record<ToolId, string>;
+    toolPickedFromRack: (toolName: string) => string;
     readyMessage: string;
     mistakeLimitFail: (max: number) => string;
     coverBlockedWarning: string;
@@ -801,6 +811,33 @@ export interface UiTextDictionary {
       reassembly: (title: string) => string;
       power_test_pass: string;
       power_test_fail: (max: number) => string;
+    };
+    cabinet: {
+      needPickupToast: (partName: string, drawerLabel: string) => string;
+      pickedToTrayToast: (partName: string) => string;
+      alreadyStagedToast: (partName: string) => string;
+      drawerInfoToast: (drawerLabel: string) => string;
+      processProbeBlack: string;
+      processProbeBlackDetail: string;
+      processProbeRed: string;
+      processProbeRedDetail: (modeLabel: string) => string;
+      processProbeHold: string;
+      processDesolder: string;
+      processDesolderDetail: string;
+      processMountNew: string;
+      processMountNewDetail: string;
+      processSolderPin: (pinNum: number, totalPins: number) => string;
+      processSolderPinDetail: string;
+      processReflowPin: (pinNum: number, totalPins: number) => string;
+      processCleanIpa: string;
+      processCleanIpaDetail: string;
+      processPasteSyringe: string;
+      processPasteSyringeDetail: string;
+      processScrew: (idx: number, total: number, isLoosen: boolean) => string;
+      processDischarge: string;
+      processDischargeDetail: string;
+      processSpudger: string;
+      processSpudgerDetail: string;
     };
   };
 }
@@ -863,6 +900,8 @@ export const UI_TEXT: Record<AppLanguage, UiTextDictionary> = {
       fpsHudDesc: 'Pantau prestasi GPU secara langsung di sudut skrin',
       soundLabel: 'Kesan Audio Bengkel (WebAudio)',
       soundDesc: 'Bunyi beep multimeter, skru, dan desisan solder',
+      serviceToolsLabel: 'Papar Alatan Servis 3D di Meja',
+      serviceToolsDesc: 'Tunjukkan rak alatan servis, stesen solder, & alat kerja pada meja',
       closeBtn: 'Simpan & Tutup',
     },
     difficultyModal: {
@@ -1058,6 +1097,13 @@ export const UI_TEXT: Record<AppLanguage, UiTextDictionary> = {
         menuBtn: 'Pilih Peranti Lain',
       },
       toolHotkeyPrefix: 'Kekunci',
+      cabinetNeedPickupTitle: 'Ambil dari Almari Komponen',
+      cabinetStagedTitle: 'Sedia di Talam Baharu',
+      cabinetClickDrawerHint: (d) => `Klik laci "${d}" pada almari di kiri meja`,
+      cabinetReadyInstallHint: 'Komponen sudah di talam — klik sasaran pada peranti',
+      processLiveBadge: 'PROSES BAIK PULIH 3D',
+      toolsToggleShow: 'Alatan Servis: Papar',
+      toolsToggleHide: 'Alatan Servis: Sembunyi',
     },
     appToasts: {
       journalSnapshotSummary: 'Foto manual meja kerja dirakam oleh juruteknik.',
@@ -1081,6 +1127,7 @@ export const UI_TEXT: Record<AppLanguage, UiTextDictionary> = {
         thermal: 'Berus IPA / Pes Termal',
         thermal_cam: 'Kamera Termal IR',
       },
+      toolPickedFromRack: (name) => `Alat servis diambil dari rak: ${name}`,
       readyMessage: 'Meja kerja 3D sedia. Ikut langkah pembaikan di panel kiri atas.',
       mistakeLimitFail: (max) => `Had ${max} kesilapan dicapai! Mulakan semula sesi untuk berlatih prosedur K3.`,
       coverBlockedWarning: 'Buka penutup luar peranti dahulu sebelum menyentuh komponen dalaman!',
@@ -1138,6 +1185,33 @@ export const UI_TEXT: Record<AppLanguage, UiTextDictionary> = {
         reassembly: (t) => `Pemasangan semula selesai: ${t}.`,
         power_test_pass: 'Ujian nyala & pengesahan pasca-servis berjaya.',
         power_test_fail: (max) => `Sesi dihentikan selepas mencapai had ${max} kesilapan keselamatan.`,
+      },
+      cabinet: {
+        needPickupToast: (p, d) => `Ambil ${p} daripada Almari Komponen (${d}) yang bercahaya dahulu!`,
+        pickedToTrayToast: (p) => `${p} diambil ke Talam Baharu! Kini klik komponen sasaran pada peranti.`,
+        alreadyStagedToast: (p) => `${p} sudah tersedia di atas talam — terus klik sasaran pada peranti.`,
+        drawerInfoToast: (d) => `Almari Komponen: ${d}`,
+        processProbeBlack: 'Fasa 1/3 · Probe Hitam (- COM)',
+        processProbeBlackDetail: 'Menyentuh pad Ground / terminal Negatif (-) dengan teliti...',
+        processProbeRed: 'Fasa 2/3 · Probe Merah (+ VΩmA)',
+        processProbeRedDetail: (m) => `Menyentuh pin Positif (+) & membaca nilai ${m}...`,
+        processProbeHold: 'Fasa 3/3 · Bacaan Stabil',
+        processDesolder: 'Fasa 1/3 · Menyahpateri Komponen Rosak',
+        processDesolderDetail: 'Memanaskan kaki pateri lama (350°C) & menanggalkan unit rosak...',
+        processMountNew: 'Fasa 2/3 · Memasang Komponen Baharu',
+        processMountNewDetail: 'Memindahkan alat ganti baharu dari Talam ke papan PCB...',
+        processSolderPin: (i, n) => `Fasa 3/3 · Memateri Kaki Pin ${i}/${n}`,
+        processSolderPinDetail: 'Menyalurkan timah 0.8mm & fluks rosin sehingga sambungan berkilat...',
+        processReflowPin: (i, n) => `Memateri Semula Pin ${i}/${n} (350°C)`,
+        processCleanIpa: 'Membersihkan dengan IPA 99%',
+        processCleanIpaDetail: 'Memberus oksidasi, sisa pes lama & habuk hingga bersih...',
+        processPasteSyringe: 'Menyapu Pes Termal Baharu',
+        processPasteSyringeDetail: 'Menekan picagari pes termal tepat di tengah die CPU...',
+        processScrew: (i, n, isLoosen) => `${isLoosen ? 'Membuka' : 'Mengetatkan'} Skru ${i}/${n}`,
+        processDischarge: 'Menyahcas Voltan Tinggi',
+        processDischargeDetail: 'Merapatkan probe perintang 2.2kΩ merentasi terminal + dan -...',
+        processSpudger: 'Mengumpil / Memasang Penyambung',
+        processSpudgerDetail: 'Menggunakan spudger nilon ESD dengan berhati-hati...',
       },
     },
   },
@@ -1199,6 +1273,8 @@ export const UI_TEXT: Record<AppLanguage, UiTextDictionary> = {
       fpsHudDesc: 'Pantau performa GPU secara langsung di sudut layar',
       soundLabel: 'Efek Audio Bengkel (WebAudio)',
       soundDesc: 'Bunyi beep multimeter, sekrup, dan desis solder',
+      serviceToolsLabel: 'Tampilkan Alat Servis 3D di Meja',
+      serviceToolsDesc: 'Tampilkan rak alat servis, stasiun solder, & alat kerja di meja',
       closeBtn: 'Simpan & Tutup',
     },
     difficultyModal: {
@@ -1394,6 +1470,13 @@ export const UI_TEXT: Record<AppLanguage, UiTextDictionary> = {
         menuBtn: 'Pilih Perangkat Lain',
       },
       toolHotkeyPrefix: 'Tombol',
+      cabinetNeedPickupTitle: 'Ambil dari Lemari Komponen',
+      cabinetStagedTitle: 'Siap di Baki Baru',
+      cabinetClickDrawerHint: (d) => `Klik laci "${d}" pada lemari di kiri meja`,
+      cabinetReadyInstallHint: 'Komponen siap di baki — klik target pada perangkat',
+      processLiveBadge: 'PROSES PERBAIKAN 3D',
+      toolsToggleShow: 'Alat Servis: Tampil',
+      toolsToggleHide: 'Alat Servis: Sembunyi',
     },
     appToasts: {
       journalSnapshotSummary: 'Foto manual meja kerja direkam oleh teknisi.',
@@ -1417,6 +1500,7 @@ export const UI_TEXT: Record<AppLanguage, UiTextDictionary> = {
         thermal: 'Kuas IPA / Pasta Termal',
         thermal_cam: 'Kamera Termal IR',
       },
+      toolPickedFromRack: (name) => `Alat servis diambil dari rak: ${name}`,
       readyMessage: 'Meja kerja 3D siap. Ikuti langkah perbaikan di panel kiri atas.',
       mistakeLimitFail: (max) => `Batas ${max} kesalahan tercapai! Mulai ulang sesi untuk melatih prosedur K3.`,
       coverBlockedWarning: 'Buka casing penutup luar terlebih dahulu sebelum menyentuh komponen dalam!',
@@ -1474,6 +1558,33 @@ export const UI_TEXT: Record<AppLanguage, UiTextDictionary> = {
         reassembly: (t) => `Pemasangan ulang selesai: ${t}.`,
         power_test_pass: 'Uji nyala & verifikasi pasca-servis berhasil.',
         power_test_fail: (max) => `Sesi dihentikan setelah mencapai batas ${max} kesalahan K3.`,
+      },
+      cabinet: {
+        needPickupToast: (p, d) => `Ambil ${p} dari Lemari Komponen (${d}) yang menyala terlebih dahulu!`,
+        pickedToTrayToast: (p) => `${p} diletakkan ke Baki Baru! Sekarang klik komponen target di perangkat.`,
+        alreadyStagedToast: (p) => `${p} sudah siap di baki — klik langsung komponen targetnya.`,
+        drawerInfoToast: (d) => `Lemari Komponen: ${d}`,
+        processProbeBlack: 'Fase 1/3 · Probe Hitam (- COM)',
+        processProbeBlackDetail: 'Menempelkan probe hitam ke pad Ground / Negatif (-) dengan teliti...',
+        processProbeRed: 'Fase 2/3 · Probe Merah (+ VΩmA)',
+        processProbeRedDetail: (m) => `Menempelkan probe merah ke pin Positif (+) & membaca ${m}...`,
+        processProbeHold: 'Fase 3/3 · Bacaan Stabil',
+        processDesolder: 'Fase 1/3 · Lepas Komponen Rusak',
+        processDesolderDetail: 'Memanaskan kaki solderan lama (350°C) & melepas part rusak...',
+        processMountNew: 'Fase 2/3 · Pasang Komponen Baru',
+        processMountNewDetail: 'Memindahkan sparepart baru dari Baki ke soket PCB...',
+        processSolderPin: (i, n) => `Fase 3/3 · Menyolder Kaki Pin ${i}/${n}`,
+        processSolderPinDetail: 'Menyalurkan timah 0.8mm & flux rosin hingga titik solder mengilap...',
+        processReflowPin: (i, n) => `Solder Ulang Pin ${i}/${n} (350°C)`,
+        processCleanIpa: 'Membersihkan dengan IPA 99%',
+        processCleanIpaDetail: 'Menyikat kerak oksidasi, pasta lama & debu hingga bersih...',
+        processPasteSyringe: 'Mengoles Pasta Termal Baru',
+        processPasteSyringeDetail: 'Menekan suntikan pasta termal tepat di tengah die CPU...',
+        processScrew: (i, n, isLoosen) => `${isLoosen ? 'Membuka' : 'Mengencangkan'} Sekrup ${i}/${n}`,
+        processDischarge: 'Mengosongkan Tegangan Tinggi',
+        processDischargeDetail: 'Menghubungkan probe resistor 2.2kΩ di antara kaki + dan -...',
+        processSpudger: 'Membuka / Memasang Konektor',
+        processSpudgerDetail: 'Menggunakan spudger nilon ESD secara hati-hati...',
       },
     },
   },
@@ -1535,6 +1646,8 @@ export const UI_TEXT: Record<AppLanguage, UiTextDictionary> = {
       fpsHudDesc: 'Monitor live GPU frame telemetry in the corner',
       soundLabel: 'Bench Sound Effects (WebAudio)',
       soundDesc: 'Multimeter continuity beep, screw torque, & solder sizzle',
+      serviceToolsLabel: 'Show 3D Service Tools on Bench',
+      serviceToolsDesc: 'Display tool rack, soldering station, & handheld tools on the desk',
       closeBtn: 'Save & Close',
     },
     difficultyModal: {
@@ -1730,6 +1843,13 @@ export const UI_TEXT: Record<AppLanguage, UiTextDictionary> = {
         menuBtn: 'Choose Another Device',
       },
       toolHotkeyPrefix: 'Key',
+      cabinetNeedPickupTitle: 'Pick from Parts Cabinet',
+      cabinetStagedTitle: 'Staged on New Parts Tray',
+      cabinetClickDrawerHint: (d) => `Click glowing drawer "${d}" on the left bench`,
+      cabinetReadyInstallHint: 'Part is staged on tray — click target component on device',
+      processLiveBadge: '3D REPAIR PROCESS',
+      toolsToggleShow: '3D Tools: On',
+      toolsToggleHide: '3D Tools: Off',
     },
     appToasts: {
       journalSnapshotSummary: 'Manual workbench snapshot captured by technician.',
@@ -1753,6 +1873,7 @@ export const UI_TEXT: Record<AppLanguage, UiTextDictionary> = {
         thermal: 'IPA Brush / Paste',
         thermal_cam: 'IR Thermal Camera',
       },
+      toolPickedFromRack: (name) => `Picked service tool from rack: ${name}`,
       readyMessage: '3D workbench ready. Follow the active procedure on the top-left panel.',
       mistakeLimitFail: (max) => `Reached ${max} safety mistakes! Restart the session to practice proper safety.`,
       coverBlockedWarning: 'Remove the outer housing/cover first before touching internal parts!',
@@ -1810,6 +1931,33 @@ export const UI_TEXT: Record<AppLanguage, UiTextDictionary> = {
         reassembly: (t) => `Reassembly completed: ${t}.`,
         power_test_pass: 'Power-on test and post-repair checks passed.',
         power_test_fail: (max) => `Session halted after reaching ${max} safety mistakes.`,
+      },
+      cabinet: {
+        needPickupToast: (p, d) => `Pick ${p} from the glowing Parts Cabinet drawer (${d}) first!`,
+        pickedToTrayToast: (p) => `${p} staged on the New Parts Tray! Now click the target component on the device.`,
+        alreadyStagedToast: (p) => `${p} is already waiting on the tray — click the device target part.`,
+        drawerInfoToast: (d) => `Parts Cabinet: ${d}`,
+        processProbeBlack: 'Phase 1/3 · Black Probe (- COM)',
+        processProbeBlackDetail: 'Seating black probe carefully on Ground / Negative (-) pad...',
+        processProbeRed: 'Phase 2/3 · Red Probe (+ VΩmA)',
+        processProbeRedDetail: (m) => `Touching Positive (+) pin & measuring ${m}...`,
+        processProbeHold: 'Phase 3/3 · Stabilized Reading',
+        processDesolder: 'Phase 1/3 · Desoldering Faulty Part',
+        processDesolderDetail: 'Heating old joints (350°C) & lifting damaged component...',
+        processMountNew: 'Phase 2/3 · Seating Replacement Part',
+        processMountNewDetail: 'Transferring new part from Staging Tray onto PCB pads...',
+        processSolderPin: (i, n) => `Phase 3/3 · Soldering Pin ${i}/${n}`,
+        processSolderPinDetail: 'Feeding 0.8mm rosin-core solder wire for a shiny fillet...',
+        processReflowPin: (i, n) => `Reflowing Pin ${i}/${n} (350°C)`,
+        processCleanIpa: 'Cleaning with 99% IPA',
+        processCleanIpaDetail: 'Brushing oxidation, dried paste & dust clean...',
+        processPasteSyringe: 'Applying Thermal Compound',
+        processPasteSyringeDetail: 'Dispensing thermal paste bead onto center of CPU die...',
+        processScrew: (i, n, isLoosen) => `${isLoosen ? 'Unscrewing' : 'Fastening'} Screw ${i}/${n}`,
+        processDischarge: 'Discharging High Voltage',
+        processDischargeDetail: 'Bridging 2.2kΩ bleeder probe across + and - terminals...',
+        processSpudger: 'Prying / Latching Connector',
+        processSpudgerDetail: 'Using ESD nylon spudger smoothly along seam...',
       },
     },
   },

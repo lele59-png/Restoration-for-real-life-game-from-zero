@@ -40,6 +40,7 @@ export interface RepairSettings {
   renderScale: number; // 0.75, 1.0, 1.25, 1.5
   showFpsCounter: boolean;
   soundEnabled: boolean;
+  showServiceTools: boolean;
 }
 
 export const DEFAULT_REPAIR_SETTINGS: RepairSettings = {
@@ -51,6 +52,7 @@ export const DEFAULT_REPAIR_SETTINGS: RepairSettings = {
   renderScale: 1.0,
   showFpsCounter: true,
   soundEnabled: true,
+  showServiceTools: true,
 };
 
 export type RepairDifficulty = 'easy' | 'normal' | 'hard';
@@ -378,4 +380,28 @@ export interface ServicePayoutSummary {
   totalEarned: number;
   newBalance: number;
 }
+
+export type CabinetDrawerId =
+  | 'drawer_battery'
+  | 'drawer_cap_fuse'
+  | 'drawer_thermal_ipa'
+  | 'drawer_solder_smd';
+
+export interface CabinetPromptState {
+  sparePartId: SparePartId;
+  partName: string;
+  drawerId: CabinetDrawerId;
+  drawerLabel: string;
+  stockQty: number;
+  isStaged: boolean;
+}
+
+export interface ActionProgressState {
+  actionKind: StepActionKind;
+  partName: string;
+  phaseLabel: string;
+  detailLabel: string;
+  progress: number; // 0..1
+}
+
 
