@@ -69,6 +69,30 @@ jobs:
           fi
           grep -n "screenOrientation" "$MANIFEST" || true
 
+      - name: Pasang skrin tampilan (splash)
+        run: |
+          RES=android/app/src/main/res
+          find "$RES" -name "splash.png" -delete
+          find "$RES" -name "splash.xml" -delete
+          mkdir -p "$RES/drawable" "$RES/drawable-nodpi"
+          cp public/pwa-512x512.png "$RES/drawable-nodpi/splash_logo.png"
+          cat > "$RES/drawable/splash.xml" <<EOF
+          <?xml version="1.0" encoding="utf-8"?>
+          <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+              <item>
+                  <shape android:shape="rectangle">
+                      <solid android:color="#080a0f" />
+                  </shape>
+              </item>
+              <item>
+                  <bitmap
+                      android:gravity="center"
+                      android:src="@drawable/splash_logo" />
+              </item>
+          </layer-list>
+          EOF
+          ls -R "$RES" | grep -i splash || true
+
       - name: Set versionCode & versionName
         run: |
           sed -i -E "s/versionCode [0-9]+/versionCode $APP_VERSION_CODE/" android/app/build.gradle
