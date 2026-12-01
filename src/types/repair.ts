@@ -535,3 +535,38 @@ export interface ToolMaintenanceState {
   lastUpdatedAt: string;
 }
 
+export type VisualCheckZone = 'front_display' | 'back_shell' | 'ports_buttons' | 'vents_io';
+
+export interface VisualCheckPoint {
+  id: string;
+  zone: VisualCheckZone;
+  title: string;
+  howToCheck: string;
+  visualFinding: string;
+  suspectedPart: string;
+  severity: 'critical' | 'warning' | 'info';
+  markerLocalPos: [number, number, number];
+  flipDevice: boolean;
+  focusYaw: number;
+  focusPitch: number;
+  focusZoom: number;
+}
+
+export type PowerTestPhase = 'idle' | 'connect_power' | 'press_power' | 'verify_load' | 'passed';
+
+export interface PowerTestProgressState {
+  active: boolean;
+  phase: PowerTestPhase;
+  cableConnected: boolean;
+  powerPressed: boolean;
+  bootProgress: number;
+  loadChecked: {
+    railVoltage: boolean;
+    primaryFunction: boolean;
+    thermalLoad: boolean;
+  };
+  voltageText: string;
+  currentText: string;
+  tempText: string;
+}
+
