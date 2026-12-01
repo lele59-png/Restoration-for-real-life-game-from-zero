@@ -97,6 +97,7 @@ import { ZAmount } from './ZCurrency';
 interface WorkbenchHudProps {
   deviceCase: DeviceCase;
   phoneModelId?: PhoneModelId;
+  repairSessionId?: number;
   currentStepIndex: number;
   currentTool: ToolId;
   multimeterMode: MultimeterMode;
@@ -299,6 +300,7 @@ export function WorkbenchHud({
   activeCustomerOrder = null,
   hotAirSettings,
   toolMaintenance,
+  repairSessionId = 0,
   onHotAirSettingsChange,
   onOpenMaintenance,
   onRequestHint,
@@ -371,7 +373,7 @@ export function WorkbenchHud({
   useEffect(() => {
     setPhoneSimOpen(false);
     setPhoneSimDismissedForTest(false);
-  }, [deviceCase.id, phoneModelId]);
+  }, [deviceCase.id, phoneModelId, repairSessionId]);
 
   const showPhoneSimDuringTest = Boolean(
     isPhoneDevice && powerTestProgress?.active && !phoneSimDismissedForTest,
@@ -979,6 +981,7 @@ export function WorkbenchHud({
             <div className="flex items-end gap-2">
               {showPhoneSimDuringTest && (
                 <PhonePowerSimWidget
+                  key={`test-${repairSessionId}-${phoneModelId ?? deviceCase.id}`}
                   deviceId={deviceCase.id}
                   phoneModelId={phoneModelId}
                   language={lang}
@@ -1003,6 +1006,7 @@ export function WorkbenchHud({
             <>
               {showPhoneSimStandalone && (
                 <PhonePowerSimWidget
+                  key={`standalone-${repairSessionId}-${phoneModelId ?? deviceCase.id}`}
                   deviceId={deviceCase.id}
                   phoneModelId={phoneModelId}
                   language={lang}

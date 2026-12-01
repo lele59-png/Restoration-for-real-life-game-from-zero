@@ -327,6 +327,7 @@ export function PhonePowerSimWidget({
   const [btnPressed, setBtnPressed] = useState(false);
   const bootTimerRef = useRef<number | null>(null);
   const holdTimerRef = useRef<number | null>(null);
+  const needCableTimerRef = useRef<number | null>(null);
   const didLongHoldRef = useRef(false);
 
   const wallpaper = theme.wallpapers[wallpaperIdx % theme.wallpapers.length];
@@ -339,6 +340,10 @@ export function PhonePowerSimWidget({
     if (holdTimerRef.current !== null) {
       window.clearTimeout(holdTimerRef.current);
       holdTimerRef.current = null;
+    }
+    if (needCableTimerRef.current !== null) {
+      window.clearTimeout(needCableTimerRef.current);
+      needCableTimerRef.current = null;
     }
   };
 
@@ -377,7 +382,8 @@ export function PhonePowerSimWidget({
       didLongHoldRef.current = true;
       if (powerTestProgress?.active && powerTestProgress.phase === 'connect_power') {
         setScreenPhase('need_cable');
-        window.setTimeout(() => setScreenPhase('off'), 1200);
+        if (needCableTimerRef.current !== null) window.clearTimeout(needCableTimerRef.current);
+        needCableTimerRef.current = window.setTimeout(() => setScreenPhase('off'), 1200);
         return;
       }
       if (powerTestProgress?.active && powerTestProgress.phase === 'press_power') {
@@ -398,7 +404,8 @@ export function PhonePowerSimWidget({
     // Short press behavior
     if (powerTestProgress?.active && powerTestProgress.phase === 'connect_power') {
       setScreenPhase('need_cable');
-      window.setTimeout(() => setScreenPhase('off'), 1200);
+      if (needCableTimerRef.current !== null) window.clearTimeout(needCableTimerRef.current);
+      needCableTimerRef.current = window.setTimeout(() => setScreenPhase('off'), 1200);
       return;
     }
 
@@ -586,7 +593,7 @@ export function PhonePowerSimWidget({
 
             {/* SCREEN STATE: NEED CABLE */}
             {screenPhase === 'need_cable' && (
-              <div className="relative z-10 flex flex-1 flex-col items-center justify-center px-3 text-center animate-pulse">
+              <div className="relative z-10 flex flex-1 flex-col items-center justify-center px-3 text-center">
                 <BatteryCharging className="h-8 w-8 text-red-400 mb-1.5" />
                 <div className="text-[9px] font-bold text-red-300">
                   {language === 'en'
@@ -602,7 +609,7 @@ export function PhonePowerSimWidget({
             {screenPhase === 'booting' && (
               <div className="relative z-10 flex flex-1 flex-col items-center justify-between py-10 px-3 text-center">
                 <div />
-                <div className="flex flex-col items-center gap-2 animate-pulse">
+                <div className="flex flex-col items-center gap-2">
                   {theme.osKind === 'ios' ? (
                     <AppleLogoSvg />
                   ) : resolvedId === 'redmi_note_11' ? (
@@ -624,7 +631,7 @@ export function PhonePowerSimWidget({
                 </div>
                 <div className="space-y-1">
                   <div className="h-1 w-16 mx-auto overflow-hidden rounded-full bg-slate-800">
-                    <div className="h-full w-full origin-left animate-pulse rounded-full bg-emerald-400" />
+                    <div className="h-full w-full origin-left rounded-full bg-emerald-400" />
                   </div>
                   <div className="text-[8px] font-medium text-slate-400">{theme.bootSub}</div>
                 </div>
@@ -656,13 +663,13 @@ export function PhonePowerSimWidget({
                       12:45
                     </div>
                   )}
-                  <div className="inline-block rounded-full bg-black/35 px-2 py-0.5 text-[7px] font-bold text-white/90 backdrop-blur-sm">
+                  <div className="inline-block rounded-full bg-black/55 px-2 py-0.5 text-[7px] font-bold text-white/95">
                     {theme.osName}
                   </div>
                 </div>
 
                 {/* Lock Screen Status Card / Widgets */}
-                <div className="w-full rounded-xl border border-white/20 bg-black/40 p-1.5 backdrop-blur-md space-y-1">
+                <div className="w-full rounded-xl border border-white/25 bg-black/60 p-1.5 space-y-1">
                   <div className="flex items-center justify-between text-[8px] font-bold text-emerald-300">
                     <span className="flex items-center gap-1">
                       <CheckCircle2 className="h-2.5 w-2.5" />
@@ -679,18 +686,18 @@ export function PhonePowerSimWidget({
                 <div className="w-full space-y-1.5">
                   {theme.osKind === 'ios' ? (
                     <div className="flex items-center justify-between px-2">
-                      <div className="flex h-6 w-6 items-center justify-center rounded-full bg-black/45 text-white backdrop-blur-sm">
+                      <div className="flex h-6 w-6 items-center justify-center rounded-full bg-black/60 text-white">
                         <Flashlight className="h-3 w-3" />
                       </div>
-                      <span className="rounded-full bg-white/15 px-2 py-0.5 text-[7px] font-bold text-white backdrop-blur-sm">
+                      <span className="rounded-full bg-black/50 px-2 py-0.5 text-[7px] font-bold text-white">
                         {unlockText}
                       </span>
-                      <div className="flex h-6 w-6 items-center justify-center rounded-full bg-black/45 text-white backdrop-blur-sm">
+                      <div className="flex h-6 w-6 items-center justify-center rounded-full bg-black/60 text-white">
                         <Camera className="h-3 w-3" />
                       </div>
                     </div>
                   ) : (
-                    <div className="mx-auto flex w-fit items-center gap-1 rounded-full border border-white/30 bg-black/45 px-2.5 py-1 text-[8px] font-bold text-white shadow-lg">
+                    <div className="mx-auto flex w-fit items-center gap-1 rounded-full border border-white/30 bg-black/60 px-2.5 py-1 text-[8px] font-bold text-white shadow-lg">
                       <Unlock className="h-2.5 w-2.5 text-emerald-300" />
                       <span>{unlockText}</span>
                     </div>
@@ -705,7 +712,7 @@ export function PhonePowerSimWidget({
               <div className="relative z-10 flex flex-1 flex-col justify-between px-2.5 pt-3 pb-2">
                 {/* Brand Home Top Widget */}
                 <div className="space-y-1.5">
-                  <div className="rounded-xl border border-white/20 bg-black/35 px-2 py-1.5 backdrop-blur-md">
+                  <div className="rounded-xl border border-white/25 bg-black/55 px-2 py-1.5">
                     <div className="flex items-center justify-between">
                       <span className="font-display text-sm font-black text-white">12:45</span>
                       <span className="rounded bg-emerald-500/25 px-1 py-0.5 text-[7px] font-bold text-emerald-300">
@@ -716,7 +723,7 @@ export function PhonePowerSimWidget({
                   </div>
 
                   {theme.osKind === 'android' && (
-                    <div className="flex items-center gap-1 rounded-full bg-white/20 px-2 py-0.5 text-[7px] font-semibold text-white backdrop-blur-sm">
+                    <div className="flex items-center gap-1 rounded-full bg-black/45 px-2 py-0.5 text-[7px] font-semibold text-white">
                       <span className="font-black text-amber-200">G</span>
                       <span className="truncate opacity-85">Google · {modelSpec?.brand}</span>
                     </div>
@@ -748,7 +755,7 @@ export function PhonePowerSimWidget({
                 <div className="space-y-1">
                   <div
                     className={`flex items-center justify-around rounded-2xl px-1.5 py-1.5 ${
-                      theme.osKind === 'ios' ? 'bg-white/25 backdrop-blur-md' : 'bg-black/40 backdrop-blur-sm'
+                      theme.osKind === 'ios' ? 'bg-white/30' : 'bg-black/60'
                     }`}
                   >
                     <div className={`flex h-6 w-6 items-center justify-center bg-emerald-500 ${theme.iconRadiusClass}`}>
@@ -784,7 +791,7 @@ export function PhonePowerSimWidget({
           className={`absolute right-0 top-[30%] flex h-12 w-[9px] flex-col items-center justify-center rounded-r-md border border-l-0 border-white/30 shadow-lg transition-transform ${
             theme.buttonBgClass
           } ${btnPressed ? '-translate-x-[3px] brightness-90' : 'translate-x-0 hover:brightness-110'} ${
-            isAwaitPowerPress ? 'ring-2 ring-amber-400 animate-pulse' : ''
+            isAwaitPowerPress ? 'ring-2 ring-amber-400' : ''
           }`}
           aria-label="Phone Power Button"
         />

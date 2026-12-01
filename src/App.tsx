@@ -455,6 +455,7 @@ export default function App() {
   const [analysisCompleted, setAnalysisCompleted] = useState(false);
   const [analysisFlipped, setAnalysisFlipped] = useState(false);
   const [sitTriggerToken, setSitTriggerToken] = useState(0);
+  const [repairSessionId, setRepairSessionId] = useState(0);
 
   // Customer Mode & First-Person Workshop State
   const [customerQueue, setCustomerQueue] = useState<CustomerOrder[]>([]);
@@ -1295,6 +1296,7 @@ export default function App() {
       setLastPayout(null);
       setToast(null);
       setMultimeterProbe({ mode: 'dc_volts', partName: null, reading: null, timestamp: 0 });
+      setRepairSessionId((n) => n + 1);
       sessionStartRef.current = Date.now();
       if (engineRef.current) {
         engineRef.current.loadDevice(id, targetDifficulty, resolvedModel, resolvedFault);
@@ -2127,6 +2129,7 @@ export default function App() {
         <WorkbenchHud
           deviceCase={activeDeviceCase}
           phoneModelId={activePhoneModelId}
+          repairSessionId={repairSessionId}
           currentStepIndex={currentStepIndex}
           currentTool={currentTool}
           multimeterMode={multimeterMode}

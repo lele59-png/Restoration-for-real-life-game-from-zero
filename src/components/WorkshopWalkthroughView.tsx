@@ -862,7 +862,7 @@ export function WorkshopWalkthroughView({
           <div className="pointer-events-none fixed inset-x-0 top-0 z-40 h-7 @[640px]:h-9 bg-black/95 border-b border-amber-500/25 transition-all" />
           <div className="pointer-events-auto fixed inset-x-0 bottom-0 z-40 flex h-11 @[640px]:h-12 items-center justify-between gap-3 bg-black/95 border-t border-amber-500/25 px-4 @[640px]:px-8">
             <div className="flex items-center gap-2 min-w-0">
-              <span className="h-2 w-2 rounded-full bg-amber-400 animate-pulse shrink-0" />
+              <span className="h-2 w-2 rounded-full bg-amber-400 shrink-0" />
               <span className="truncate font-display text-xs @[640px]:text-sm font-semibold tracking-wide text-amber-100">
                 {cinematicPhase === 'pickup'
                   ? t.cinematicPickup

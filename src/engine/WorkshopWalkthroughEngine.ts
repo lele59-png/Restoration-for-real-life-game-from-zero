@@ -62,6 +62,7 @@ interface ArticulatedHumanRig {
   leftElbow: THREE.Group;
   rightElbow: THREE.Group;
   parcelGroup: THREE.Group;
+  disposeResources: () => void;
 }
 
 interface CustomerAvatarNode {
@@ -786,7 +787,13 @@ export class WorkshopWalkthroughEngine {
       this.benchChairGroup.add(post, pad);
     });
 
-    // Curved spine + high-back ergonomic backrest (chair sits on +Z facing workbench -Z, so backrest is at +Z)
+    // Curved spine + connecting arm + high-back ergonomic backrest (chair sits on +Z facing workbench -Z, so backrest is at +Z)
+    const spineArm = new THREE.Mesh(
+      this.trackGeo(createRoundedSlabGeo(0.06, 0.028, 0.18, 0.012, 0.005, 3)),
+      chromeMat,
+    );
+    spineArm.position.set(0, 0.432, 0.165);
+
     const spine = new THREE.Mesh(
       this.trackGeo(createPillBarGeo(0.46, 0.028, 0.056, 4)),
       chromeMat,
@@ -808,7 +815,7 @@ export class WorkshopWalkthroughEngine {
     );
     lumbarPad.position.set(0, 0.69, 0.195);
     lumbarPad.rotation.x = 0.08;
-    this.benchChairGroup.add(spine, backrest, lumbarPad);
+    this.benchChairGroup.add(spineArm, spine, backrest, lumbarPad);
 
     // Invisible interaction hit box for chair + subtle floor beacon
     const chairHit = new THREE.Mesh(
@@ -1440,8 +1447,23 @@ export class WorkshopWalkthroughEngine {
   }): ArticulatedHumanRig {
     const seed = hashStringSeed(opts.nameSeed);
     const root = new THREE.Group();
+    const localGeos: THREE.BufferGeometry[] = [];
+    const localMats: THREE.Material[] = [];
+    const localTexs: THREE.Texture[] = [];
+    const regGeo = <T extends THREE.BufferGeometry>(g: T): T => {
+      localGeos.push(g);
+      return this.trackGeo(g);
+    };
+    const regMat = <T extends THREE.Material>(m: T): T => {
+      localMats.push(m);
+      return this.trackMat(m);
+    };
+    const regTex = <T extends THREE.Texture>(t: T): T => {
+      localTexs.push(t);
+      return this.trackTex(t);
+    };
 
-    const faceTex = this.trackTex(
+    const faceTex = regTex(
       createRealisticFaceTexture({
         skinHex: opts.skinHex,
         hairHex: opts.hairHex,
@@ -1451,7 +1473,7 @@ export class WorkshopWalkthroughEngine {
         seed,
       }),
     );
-    const shirtTex = this.trackTex(
+    const shirtTex = regTex(
       createClothingShirtTexture({
         shirtHex: opts.shirtHex,
         accentHex: opts.accentHex,
@@ -1459,32 +1481,32 @@ export class WorkshopWalkthroughEngine {
         isFemale: opts.isFemale,
       }),
     );
-    const pantsTex = this.trackTex(createClothingPantsTexture(opts.pantsHex));
-    const limbSkinTex = this.trackTex(createLimbSkinTexture(opts.skinHex));
-    const shoeTex = this.trackTex(createShoeTexture(opts.accentHex));
+    const pantsTex = regTex(createClothingPantsTexture(opts.pantsHex));
+    const limbSkinTex = regTex(createLimbSkinTexture(opts.skinHex));
+    const shoeTex = regTex(createShoeTexture(opts.accentHex));
 
-    const faceMat = this.trackMat(
+    const faceMat = regMat(
       new THREE.MeshStandardMaterial({ map: faceTex, roughness: 0.56, metalness: 0.02 }),
     );
-    const limbSkinMat = this.trackMat(
+    const limbSkinMat = regMat(
       new THREE.MeshStandardMaterial({ map: limbSkinTex, roughness: 0.6, metalness: 0.02 }),
     );
-    const shirtMat = this.trackMat(
+    const shirtMat = regMat(
       new THREE.MeshStandardMaterial({ map: shirtTex, roughness: 0.78 }),
     );
-    const pantsMat = this.trackMat(
+    const pantsMat = regMat(
       new THREE.MeshStandardMaterial({ map: pantsTex, roughness: 0.84 }),
     );
-    const hairMat = this.trackMat(
+    const hairMat = regMat(
       new THREE.MeshStandardMaterial({ color: opts.hairHex, roughness: 0.82 }),
     );
-    const shoeMat = this.trackMat(
+    const shoeMat = regMat(
       new THREE.MeshStandardMaterial({ map: shoeTex, roughness: 0.68 }),
     );
-    const darkTrimMat = this.trackMat(
+    const darkTrimMat = regMat(
       new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.55, metalness: 0.25 }),
     );
-    const boxMat = this.trackMat(
+    const boxMat = regMat(
       new THREE.MeshStandardMaterial({ color: opts.accentHex, roughness: 0.42, metalness: 0.15 }),
     );
 
@@ -1493,9 +1515,9 @@ export class WorkshopWalkthroughEngine {
     root.add(hipsGroup);
 
     // Legs (hip -> thigh -> knee -> shin -> sneaker)
-    const thighGeo = this.trackGeo(new THREE.CapsuleGeometry(0.072, 0.24, 6, 12));
-    const shinGeo = this.trackGeo(new THREE.CapsuleGeometry(0.06, 0.24, 6, 12));
-    const shoeGeo = this.trackGeo(createRoundedSlabGeo(0.115, 0.082, 0.235, 0.032, 0.01, 4));
+    const thighGeo = regGeo(new THREE.CapsuleGeometry(0.072, 0.24, 6, 12));
+    const shinGeo = regGeo(new THREE.CapsuleGeometry(0.06, 0.24, 6, 12));
+    const shoeGeo = regGeo(createRoundedSlabGeo(0.115, 0.082, 0.235, 0.032, 0.01, 4));
 
     const buildLeg = (sideX: number) => {
       const hip = new THREE.Group();
@@ -1525,7 +1547,7 @@ export class WorkshopWalkthroughEngine {
     hipsGroup.add(torsoGroup);
 
     const belt = new THREE.Mesh(
-      this.trackGeo(createRoundedSlabGeo(0.39, 0.095, 0.225, 0.042, 0.015, 4)),
+      regGeo(createRoundedSlabGeo(0.39, 0.095, 0.225, 0.042, 0.015, 4)),
       pantsMat,
     );
     belt.position.set(0, 0.04, 0);
@@ -1533,19 +1555,19 @@ export class WorkshopWalkthroughEngine {
     const torsoWidth = opts.isFemale ? 0.39 : 0.43;
     const torsoDepth = opts.isFemale ? 0.22 : 0.245;
     const torso = new THREE.Mesh(
-      this.trackGeo(createRoundedSlabGeo(torsoWidth, 0.48, torsoDepth, 0.072, 0.024, 4)),
+      regGeo(createRoundedSlabGeo(torsoWidth, 0.48, torsoDepth, 0.072, 0.024, 4)),
       shirtMat,
     );
     torso.position.set(0, 0.29, 0);
 
     const collarRing = new THREE.Mesh(
-      this.trackGeo(new THREE.CylinderGeometry(0.082, 0.115, 0.055, 14)),
+      regGeo(new THREE.CylinderGeometry(0.082, 0.115, 0.055, 14)),
       shirtMat,
     );
     collarRing.position.set(0, 0.52, 0.005);
 
     const neck = new THREE.Mesh(
-      this.trackGeo(new THREE.CylinderGeometry(0.055, 0.064, 0.13, 14)),
+      regGeo(new THREE.CylinderGeometry(0.055, 0.064, 0.13, 14)),
       limbSkinMat,
     );
     neck.position.set(0, 0.565, 0.005);
@@ -1557,7 +1579,7 @@ export class WorkshopWalkthroughEngine {
     headGroup.position.set(0, 0.675, 0.008);
     torsoGroup.add(headGroup);
 
-    const headGeo = this.trackGeo(
+    const headGeo = regGeo(
       new THREE.SphereGeometry(0.155, 28, 22, -Math.PI / 2, Math.PI * 2),
     );
     const headMesh = new THREE.Mesh(headGeo, faceMat);
@@ -1565,14 +1587,14 @@ export class WorkshopWalkthroughEngine {
     headGroup.add(headMesh);
 
     const noseBridge = new THREE.Mesh(
-      this.trackGeo(new THREE.CapsuleGeometry(0.014, 0.026, 4, 8)),
+      regGeo(new THREE.CapsuleGeometry(0.014, 0.026, 4, 8)),
       limbSkinMat,
     );
     noseBridge.position.set(0, -0.012, 0.146);
     noseBridge.rotation.x = 0.24;
     headGroup.add(noseBridge);
 
-    const earGeo = this.trackGeo(new THREE.SphereGeometry(0.029, 10, 8));
+    const earGeo = regGeo(new THREE.SphereGeometry(0.029, 10, 8));
     [-1, 1].forEach((side) => {
       const ear = new THREE.Mesh(earGeo, limbSkinMat);
       ear.scale.set(0.42, 1.0, 0.72);
@@ -1582,13 +1604,13 @@ export class WorkshopWalkthroughEngine {
 
     if (opts.hasCap) {
       const capCrown = new THREE.Mesh(
-        this.trackGeo(new THREE.SphereGeometry(0.167, 20, 10, 0, Math.PI * 2, 0, Math.PI * 0.52)),
+        regGeo(new THREE.SphereGeometry(0.169, 20, 10, 0, Math.PI * 2, 0, Math.PI * 0.52)),
         boxMat,
       );
-      capCrown.scale.set(0.96, 1.02, 1.0);
-      capCrown.position.set(0, 0.025, -0.01);
+      capCrown.scale.set(0.96, 1.03, 1.01);
+      capCrown.position.set(0, 0.024, -0.006);
       const capBrim = new THREE.Mesh(
-        this.trackGeo(createRoundedSlabGeo(0.26, 0.026, 0.145, 0.04, 0.008, 4)),
+        regGeo(createRoundedSlabGeo(0.26, 0.026, 0.145, 0.04, 0.008, 4)),
         darkTrimMat,
       );
       capBrim.position.set(0, 0.072, 0.13);
@@ -1596,23 +1618,23 @@ export class WorkshopWalkthroughEngine {
       headGroup.add(capCrown, capBrim);
     } else {
       const hairCap = new THREE.Mesh(
-        this.trackGeo(new THREE.SphereGeometry(0.161, 22, 12, 0, Math.PI * 2, 0, Math.PI * 0.56)),
+        regGeo(new THREE.SphereGeometry(0.167, 22, 12, 0, Math.PI * 2, 0, Math.PI * 0.52)),
         hairMat,
       );
-      hairCap.scale.set(0.95, 1.04, 0.99);
-      hairCap.position.set(0, 0.018, -0.016);
+      hairCap.scale.set(0.96, 1.04, 1.01);
+      hairCap.position.set(0, 0.022, -0.006);
 
       const frontHair = new THREE.Mesh(
-        this.trackGeo(createRoundedSlabGeo(0.23, 0.056, 0.095, 0.036, 0.014, 3)),
+        regGeo(createRoundedSlabGeo(0.23, 0.056, 0.095, 0.036, 0.014, 3)),
         hairMat,
       );
-      frontHair.position.set(0, 0.106, 0.088);
+      frontHair.position.set(0, 0.114, 0.092);
       frontHair.rotation.x = 0.34;
       headGroup.add(hairCap, frontHair);
 
       if (opts.isFemale) {
         const backHair = new THREE.Mesh(
-          this.trackGeo(createRoundedSlabGeo(0.275, 0.28, 0.12, 0.06, 0.022, 4)),
+          regGeo(createRoundedSlabGeo(0.275, 0.28, 0.12, 0.06, 0.022, 4)),
           hairMat,
         );
         backHair.position.set(0, -0.068, -0.098);
@@ -1621,39 +1643,78 @@ export class WorkshopWalkthroughEngine {
     }
 
     if (opts.hasGlasses) {
-      const lensMat = this.trackMat(
+      const lensMat = regMat(
         new THREE.MeshPhysicalMaterial({
           color: 0xbae6fd,
           transparent: true,
-          opacity: 0.34,
-          roughness: 0.1,
+          opacity: 0.24,
+          roughness: 0.08,
+          side: THREE.DoubleSide,
+          depthWrite: false,
         }),
       );
+      const addRoundedRectPath = (
+        path: THREE.Path,
+        w: number,
+        h: number,
+        r: number,
+      ) => {
+        const hw = w * 0.5;
+        const hh = h * 0.5;
+        path.moveTo(-hw + r, -hh);
+        path.lineTo(hw - r, -hh);
+        path.quadraticCurveTo(hw, -hh, hw, -hh + r);
+        path.lineTo(hw, hh - r);
+        path.quadraticCurveTo(hw, hh, hw - r, hh);
+        path.lineTo(-hw + r, hh);
+        path.quadraticCurveTo(-hw, hh, -hw, hh - r);
+        path.lineTo(-hw, -hh + r);
+        path.quadraticCurveTo(-hw, -hh, -hw + r, -hh);
+      };
+      const frameShape = new THREE.Shape();
+      addRoundedRectPath(frameShape, 0.08, 0.048, 0.011);
+      const innerHole = new THREE.Path();
+      addRoundedRectPath(innerHole, 0.064, 0.033, 0.007);
+      frameShape.holes.push(innerHole);
+
+      const frameGeo = regGeo(
+        new THREE.ExtrudeGeometry(frameShape, {
+          depth: 0.007,
+          bevelEnabled: true,
+          bevelThickness: 0.0015,
+          bevelSize: 0.0015,
+          bevelSegments: 2,
+          curveSegments: 6,
+        }),
+      );
+      frameGeo.translate(0, 0, -0.0035);
+
+      const lensGeo = regGeo(new THREE.PlaneGeometry(0.064, 0.033));
+      const templeGeo = regGeo(createPillBarGeo(0.006, 0.007, 0.155, 3));
+
       [-0.052, 0.052].forEach((gx) => {
-        const rim = new THREE.Mesh(
-          this.trackGeo(createRoundedSlabGeo(0.082, 0.052, 0.014, 0.014, 0.003, 3)),
-          darkTrimMat,
-        );
-        rim.position.set(gx, 0.008, 0.146);
-        const lens = new THREE.Mesh(
-          this.trackGeo(new THREE.PlaneGeometry(0.066, 0.036)),
-          lensMat,
-        );
-        lens.position.set(gx, 0.008, 0.154);
-        headGroup.add(rim, lens);
+        const side = gx < 0 ? -1 : 1;
+        const rim = new THREE.Mesh(frameGeo, darkTrimMat);
+        rim.position.set(gx, 0.008, 0.155);
+        const lens = new THREE.Mesh(lensGeo, lensMat);
+        lens.position.set(gx, 0.008, 0.155);
+        const temple = new THREE.Mesh(templeGeo, darkTrimMat);
+        temple.position.set(side * 0.115, 0.012, 0.078);
+        temple.rotation.y = -side * 0.31;
+        headGroup.add(rim, lens, temple);
       });
       const bridge = new THREE.Mesh(
-        this.trackGeo(createPillBarGeo(0.036, 0.01, 0.01, 3)),
+        regGeo(createPillBarGeo(0.032, 0.007, 0.007, 3)),
         darkTrimMat,
       );
-      bridge.position.set(0, 0.012, 0.15);
+      bridge.position.set(0, 0.012, 0.156);
       headGroup.add(bridge);
     }
 
     // Articulated Arms (shoulder -> short sleeve upper arm -> elbow -> skin forearm + hand)
-    const upperArmGeo = this.trackGeo(new THREE.CapsuleGeometry(0.056, 0.15, 6, 12));
-    const foreArmGeo = this.trackGeo(new THREE.CapsuleGeometry(0.046, 0.16, 6, 12));
-    const handGeo = this.trackGeo(new THREE.SphereGeometry(0.045, 12, 10));
+    const upperArmGeo = regGeo(new THREE.CapsuleGeometry(0.056, 0.15, 6, 12));
+    const foreArmGeo = regGeo(new THREE.CapsuleGeometry(0.046, 0.16, 6, 12));
+    const handGeo = regGeo(new THREE.SphereGeometry(0.045, 12, 10));
 
     const buildArm = (sideX: number) => {
       const shoulder = new THREE.Group();
@@ -1682,11 +1743,11 @@ export class WorkshopWalkthroughEngine {
     const parcelGroup = new THREE.Group();
     parcelGroup.position.set(-0.04, -0.22, 0.11);
     const parcelBox = new THREE.Mesh(
-      this.trackGeo(createRoundedSlabGeo(0.2, 0.055, 0.15, 0.02, 0.006, 4)),
+      regGeo(createRoundedSlabGeo(0.2, 0.055, 0.15, 0.02, 0.006, 4)),
       boxMat,
     );
     const parcelScreen = new THREE.Mesh(
-      this.trackGeo(createRoundedSlabGeo(0.15, 0.012, 0.095, 0.015, 0.003, 3)),
+      regGeo(createRoundedSlabGeo(0.15, 0.012, 0.095, 0.015, 0.003, 3)),
       darkTrimMat,
     );
     parcelScreen.position.y = 0.028;
@@ -1700,6 +1761,24 @@ export class WorkshopWalkthroughEngine {
         }
       });
     }
+
+    const disposeResources = () => {
+      for (const g of localGeos) {
+        g.dispose();
+        const idx = this.geometries.indexOf(g);
+        if (idx !== -1) this.geometries.splice(idx, 1);
+      }
+      for (const m of localMats) {
+        m.dispose();
+        const idx = this.materials.indexOf(m);
+        if (idx !== -1) this.materials.splice(idx, 1);
+      }
+      for (const t of localTexs) {
+        t.dispose();
+        const idx = this.textures.indexOf(t);
+        if (idx !== -1) this.textures.splice(idx, 1);
+      }
+    };
 
     return {
       root,
@@ -1715,6 +1794,7 @@ export class WorkshopWalkthroughEngine {
       leftElbow: leftArmRig.elbow,
       rightElbow: rightArmRig.elbow,
       parcelGroup,
+      disposeResources,
     };
   }
 
@@ -2269,6 +2349,12 @@ export class WorkshopWalkthroughEngine {
 
           if (p >= 1) {
             rig.root.visible = false;
+            this.benchChairGroup.position.z = 0.72;
+            this.benchChairGroup.rotation.y = 0;
+            this.playerPos.set(-2.45, 1.16, 0.74);
+            this.yaw = 0.02;
+            this.pitch = -0.52;
+            this.syncCameraPose();
             const done = s.onComplete;
             this.sitAnim = null;
             done();
@@ -2303,15 +2389,13 @@ export class WorkshopWalkthroughEngine {
 
           if (sitT < 0.42) {
             s.walkPhase += delta * 9.0;
-            const swing = Math.sin(s.walkPhase) * (1 - sitEase);
-            rig.leftHip.rotation.x = swing * 0.45;
-            rig.rightHip.rotation.x = -swing * 0.45;
-          } else {
-            rig.leftHip.rotation.x = THREE.MathUtils.lerp(0, -1.48, sitEase);
-            rig.rightHip.rotation.x = THREE.MathUtils.lerp(0, -1.48, sitEase);
-            rig.leftKnee.rotation.x = THREE.MathUtils.lerp(0, 1.42, sitEase);
-            rig.rightKnee.rotation.x = THREE.MathUtils.lerp(0, 1.42, sitEase);
           }
+          const walkWeight = 1 - THREE.MathUtils.smoothstep(sitT, 0.28, 0.5);
+          const swing = Math.sin(s.walkPhase) * 0.45 * walkWeight;
+          rig.leftHip.rotation.x = THREE.MathUtils.lerp(swing, -1.48, sitEase);
+          rig.rightHip.rotation.x = THREE.MathUtils.lerp(-swing, -1.48, sitEase);
+          rig.leftKnee.rotation.x = THREE.MathUtils.lerp(Math.max(0, -swing) * 0.65, 1.42, sitEase);
+          rig.rightKnee.rotation.x = THREE.MathUtils.lerp(Math.max(0, swing) * 0.65, 1.42, sitEase);
 
           rig.hipsGroup.position.y = THREE.MathUtils.lerp(0.88, 0.59, sitEase) - cushionDip;
           rig.torsoGroup.rotation.x = THREE.MathUtils.lerp(0.04, 0.11, sitEase);
@@ -2344,6 +2428,12 @@ export class WorkshopWalkthroughEngine {
       this.walkBob = 0;
       if (p >= 1) {
         rig.root.visible = false;
+        this.benchChairGroup.position.z = 0.72;
+        this.benchChairGroup.rotation.y = 0;
+        this.playerPos.set(-2.45, 1.16, 0.74);
+        this.yaw = 0.02;
+        this.pitch = -0.52;
+        this.syncCameraPose();
         const done = s.onComplete;
         this.sitAnim = null;
         done();
@@ -2423,6 +2513,7 @@ export class WorkshopWalkthroughEngine {
             const idx = this.interactMeshes.indexOf(obj);
             if (idx !== -1) this.interactMeshes.splice(idx, 1);
           });
+          node.rig.disposeResources();
           this.customers.delete(id);
           continue;
         }

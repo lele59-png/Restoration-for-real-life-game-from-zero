@@ -1691,9 +1691,22 @@ export class RepairSceneEngine {
 
   public setPhoneScreenAwake(awake: boolean): void {
     if (!this.assembly) return;
+    if (awake) {
+      this.assembly.onPowerDisplay?.();
+      if (this.assembly.isBackDisplayPhone || this.deviceId === 'monitor') {
+        this.displayFlipTarget = 1;
+      }
+    }
     this.assembly.poweredDisplayMaterials.forEach((mat) => {
-      mat.emissive.setHex(awake ? 0xffffff : 0x000000);
-      mat.emissiveIntensity = awake ? 1.32 : 0;
+      if (awake) {
+        mat.color.setHex(0xffffff);
+        mat.emissive.setHex(0xffffff);
+        mat.emissiveIntensity = 1.32;
+      } else {
+        mat.color.setHex(0x111827);
+        mat.emissive.setHex(0x000000);
+        mat.emissiveIntensity = 0;
+      }
       mat.needsUpdate = true;
     });
     this.assembly.powerLedMaterials.forEach((m) => {
