@@ -1,3 +1,5 @@
+import { AnimatePresence, motion } from 'motion/react';
+import { CheckCircle2, Truck } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { TOOL_INFO } from './data/devices';
 import { repairAudio } from './engine/audio';
@@ -9,6 +11,7 @@ import { JournalModal } from './components/JournalModal';
 import { RealLifeGuideModal } from './components/RealLifeGuideModal';
 import { SettingsModal } from './components/SettingsModal';
 import { SparePartsModal } from './components/SparePartsModal';
+import { TechnicianProfileOverlay } from './components/TechnicianProfileOverlay';
 import { ToolMaintenanceModal } from './components/ToolMaintenanceModal';
 import { WorkbenchHud } from './components/WorkbenchHud';
 import { WorkshopWalkthroughView } from './components/WorkshopWalkthroughView';
@@ -19,10 +22,14 @@ import {
   computeServicePayout,
   EMERGENCY_WORKSHOP_GRANT,
   formatRupiah,
+  getDailyLoginBonusRate,
+  getLocalDateKey,
   getRequiredSparePartForStep,
+  isDailyFirstRepairBonusAvailable,
   sanitizeInventoryState,
   SPARE_PART_CATALOG,
   SPARE_PART_MAP,
+  syncDailyLoginCareer,
 } from './data/spareParts';
 import {
   applyToolWearToState,
@@ -335,15 +342,23 @@ function loadSettings(): RepairSettings {
 }
 
 function loadCareer(): CareerProgress {
+  const today = getLocalDateKey();
+  const fallback: CareerProgress = {
+    completedDevices: {},
+    totalRepairs: 0,
+    totalZerEarned: 0,
+    perfectRepairs: 0,
+    hardExpertStreak: 0,
+    streakBonusActive: false,
+    dailyLoginStreak: 1,
+    lastLoginDate: today,
+    lastDailyBonusDate: null,
+  };
   try {
     const raw = localStorage.getItem(CAREER_STORAGE_KEY);
     if (!raw) {
-      return {
-        completedDevices: {},
-        totalRepairs: 0,
-        hardExpertStreak: 0,
-        streakBonusActive: false,
-      };
+      localStorage.setItem(CAREER_STORAGE_KEY, JSON.stringify(fallback));
+      return fallback;
     }
     const p = JSON.parse(raw) as {
       completedDevices?: Record<
@@ -351,8 +366,13 @@ function loadCareer(): CareerProgress {
         { completedAt: string; bestTimeSec: number; safetyMistakes: number }
       >;
       totalRepairs?: number;
+      totalZerEarned?: number;
+      perfectRepairs?: number;
       hardExpertStreak?: number;
       streakBonusActive?: boolean;
+      dailyLoginStreak?: number;
+      lastLoginDate?: string;
+      lastDailyBonusDate?: string | null;
     };
     const migratedCompleted: CareerProgress['completedDevices'] = {};
     if (p.completedDevices) {
@@ -369,19 +389,32 @@ function loadCareer(): CareerProgress {
         : 0;
     const bonusActive =
       typeof p.streakBonusActive === 'boolean' ? p.streakBonusActive : streak >= 3;
-    return {
+    const baseCareer: CareerProgress = {
       completedDevices: migratedCompleted,
       totalRepairs: typeof p.totalRepairs === 'number' ? p.totalRepairs : 0,
+      totalZerEarned: typeof p.totalZerEarned === 'number' ? Math.max(0, p.totalZerEarned) : 0,
+      perfectRepairs: typeof p.perfectRepairs === 'number' ? Math.max(0, p.perfectRepairs) : 0,
       hardExpertStreak: streak,
       streakBonusActive: bonusActive,
+      dailyLoginStreak:
+        typeof p.dailyLoginStreak === 'number' && Number.isFinite(p.dailyLoginStreak)
+          ? Math.max(1, Math.floor(p.dailyLoginStreak))
+          : 1,
+      lastLoginDate: typeof p.lastLoginDate === 'string' ? p.lastLoginDate : '',
+      lastDailyBonusDate:
+        typeof p.lastDailyBonusDate === 'string' ? p.lastDailyBonusDate : null,
     };
+    const synced = syncDailyLoginCareer(baseCareer);
+    if (synced.changed) {
+      try {
+        localStorage.setItem(CAREER_STORAGE_KEY, JSON.stringify(synced.career));
+      } catch {
+        // ignore
+      }
+    }
+    return synced.career;
   } catch {
-    return {
-      completedDevices: {},
-      totalRepairs: 0,
-      hardExpertStreak: 0,
-      streakBonusActive: false,
-    };
+    return fallback;
   }
 }
 
@@ -471,9 +504,12 @@ export default function App() {
     basePay: number;
     safetyBonus: number;
     streakBonus: number;
+    dailyLoginBonus: number;
+    dailyLoginStreak: number;
     totalEarned: number;
   } | null>(null);
   const [manualCatalogOpen, setManualCatalogOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
 
   const [hoveredPart, setHoveredPart] = useState<PartSpec | null>(null);
   const [selectedPart, setSelectedPart] = useState<PartSpec | null>(null);
@@ -521,9 +557,12 @@ export default function App() {
   });
 
   const [toast, setToast] = useState<{
+    id: number;
     tone: 'info' | 'success' | 'warning' | 'danger';
     message: string;
+    category?: 'task' | 'delivery' | 'general';
   } | null>(null);
+  const toastSeqRef = useRef(0);
   const toastTimerRef = useRef<number | null>(null);
   const sessionStartRef = useRef<number>(Date.now());
   const activeDeviceRef = useRef<DeviceId>(activeDeviceId);
@@ -625,8 +664,13 @@ export default function App() {
   );
 
   const showToast = useCallback(
-    (tone: 'info' | 'success' | 'warning' | 'danger', message: string) => {
-      setToast({ tone, message });
+    (
+      tone: 'info' | 'success' | 'warning' | 'danger',
+      message: string,
+      category: 'task' | 'delivery' | 'general' = 'general',
+    ) => {
+      toastSeqRef.current += 1;
+      setToast({ id: toastSeqRef.current, tone, message, category });
       if (toastTimerRef.current) {
         window.clearTimeout(toastTimerRef.current);
       }
@@ -636,6 +680,38 @@ export default function App() {
     },
     [],
   );
+
+  // Sync daily login streak if calendar date rolls over while app is open
+  useEffect(() => {
+    const checkRollover = () => {
+      setCareer((prev) => {
+        const synced = syncDailyLoginCareer(prev);
+        if (!synced.changed) return prev;
+        try {
+          localStorage.setItem(CAREER_STORAGE_KEY, JSON.stringify(synced.career));
+        } catch {
+          // ignore
+        }
+        return synced.career;
+      });
+    };
+    const onVis = () => {
+      if (document.visibilityState === 'visible') checkRollover();
+    };
+    window.addEventListener('focus', checkRollover);
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      window.removeEventListener('focus', checkRollover);
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, []);
+
+  // Ensure profile drawer is never visible inside the 3D workbench
+  useEffect(() => {
+    if (inWorkbench) {
+      setProfileOpen(false);
+    }
+  }, [inWorkbench]);
 
   // Relaxed Random Customer Arrivals when player is in the Workshop
   useEffect(() => {
@@ -844,7 +920,8 @@ export default function App() {
       onLeadTrimState: (state) => setLeadTrimState(state),
       onScrubState: (state) => setScrubState(state),
       onPowerTestProgress: (state) => setPowerTestProgress(state),
-      onFeedbackToast: (tone, msg) => showToast(tone, msg),
+      onFeedbackToast: (tone, msg) =>
+        showToast(tone, msg, tone === 'success' ? 'task' : 'general'),
       onMistake: (count) => {
         setMistakeCount(count);
         const curSessionId = activeJournalSessionIdRef.current;
@@ -888,6 +965,11 @@ export default function App() {
         const completedDevice = activeDeviceRef.current;
         const currentDiff = difficultyRef.current;
         const bonusActiveForThisRepair = careerRef.current.streakBonusActive;
+        const dailyBonusAvailable = isDailyFirstRepairBonusAvailable(careerRef.current);
+        const dailyStreakDays = Math.max(1, careerRef.current.dailyLoginStreak ?? 1);
+        const dailyBonusRate = dailyBonusAvailable
+          ? getDailyLoginBonusRate(dailyStreakDays)
+          : 0;
         const localizedCase = getLocalizedDeviceCase(
           completedDevice,
           lang,
@@ -900,13 +982,17 @@ export default function App() {
           mistakes,
           inventoryRef.current.balance,
           bonusActiveForThisRepair,
+          dailyBonusRate,
+          dailyStreakDays,
         );
 
         const activeCust = activeCustomerOrderRef.current;
         if (activeCust) {
           const basePay = activeCust.quotedReward;
           const streakBonus = bonusActiveForThisRepair ? Math.round(basePay * 0.15) : 0;
-          const totalEarned = basePay + streakBonus + payout.safetyBonus;
+          const dailyLoginBonus =
+            dailyBonusRate > 0 ? Math.round(basePay * dailyBonusRate) : 0;
+          const totalEarned = basePay + streakBonus + dailyLoginBonus + payout.safetyBonus;
           setLastPayout({
             deviceId: completedDevice,
             basePay,
@@ -914,6 +1000,9 @@ export default function App() {
             safetyBonus: payout.safetyBonus,
             streakBonus,
             streakBonusApplied: bonusActiveForThisRepair,
+            dailyLoginBonus,
+            dailyLoginBonusRate: dailyBonusRate,
+            dailyLoginStreak: dailyStreakDays,
             totalEarned,
             newBalance: inventoryRef.current.balance + totalEarned,
           });
@@ -922,6 +1011,8 @@ export default function App() {
             basePay,
             safetyBonus: payout.safetyBonus,
             streakBonus,
+            dailyLoginBonus,
+            dailyLoginStreak: dailyStreakDays,
             totalEarned,
           });
         } else {
@@ -931,6 +1022,10 @@ export default function App() {
               payout.streakBonus && payout.streakBonus > 0
                 ? ` · +15% Streak +${formatRupiah(payout.streakBonus)}`
                 : '';
+            const dailyTag =
+              payout.dailyLoginBonus && payout.dailyLoginBonus > 0
+                ? ` · Daily ${dailyStreakDays}d +${formatRupiah(payout.dailyLoginBonus)}`
+                : '';
             const tx: SparePartTransaction = {
               id: `tx_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
               kind: 'reward',
@@ -938,7 +1033,7 @@ export default function App() {
               detail: `${misc.txServiceDetail(
                 formatRupiah(payout.basePay),
                 payout.safetyBonus > 0 ? formatRupiah(payout.safetyBonus) : null,
-              )}${streakTag}`,
+              )}${streakTag}${dailyTag}`,
               amountDelta: payout.totalEarned,
               timestamp: new Date().toISOString(),
             };
@@ -963,16 +1058,31 @@ export default function App() {
               : lang === 'id'
                 ? 'Streak 3x Hard/Expert Tanpa Kesalahan K3! Bonus saldo +15% aktif untuk servis berikutnya!'
                 : 'Streak 3x Sukar/Pakar Tanpa Kesilapan K3! Bonus baki +15% aktif untuk pembaikan seterusnya!';
-          showToast('success', unlockMsg);
+          showToast('success', unlockMsg, 'task');
+        } else if (dailyBonusAvailable && !activeCust) {
+          const dailyPct = Math.round(dailyBonusRate * 100);
+          const dailyMsg =
+            lang === 'en'
+              ? `Repair complete! Daily Login Streak (${dailyStreakDays}d) +${dailyPct}% bonus applied!`
+              : lang === 'id'
+                ? `Servis selesai! Bonus Login Harian (${dailyStreakDays}h) +${dailyPct}% diterapkan!`
+                : `Servis selesai! Bonus Log Masuk Harian (${dailyStreakDays}h) +${dailyPct}% ditambah!`;
+          showToast('success', dailyMsg, 'task');
         }
 
+        const todayKey = getLocalDateKey();
         setCareer((prev) => {
           const prevRecord = prev.completedDevices[completedDevice];
           const computedStreak = qualifiesForStreak ? prev.hardExpertStreak + 1 : 0;
+          const earnedNow = activeCust ? 0 : payout.totalEarned;
           const next: CareerProgress = {
+            ...prev,
             totalRepairs: prev.totalRepairs + 1,
+            totalZerEarned: (prev.totalZerEarned ?? 0) + earnedNow,
+            perfectRepairs: (prev.perfectRepairs ?? 0) + (mistakes === 0 ? 1 : 0),
             hardExpertStreak: computedStreak,
             streakBonusActive: computedStreak >= 3,
+            lastDailyBonusDate: dailyBonusAvailable ? todayKey : prev.lastDailyBonusDate,
             completedDevices: {
               ...prev.completedDevices,
               [completedDevice]: {
@@ -1385,7 +1495,15 @@ export default function App() {
       if (!pendingCustomerPayout) return;
       const lang = settingsRef.current.language;
       const misc = APP_MISC_TEXT[lang] ?? APP_MISC_TEXT.ms;
-      const { order, basePay, safetyBonus, streakBonus, totalEarned } = pendingCustomerPayout;
+      const {
+        order,
+        basePay,
+        safetyBonus,
+        streakBonus,
+        dailyLoginBonus,
+        dailyLoginStreak,
+        totalEarned,
+      } = pendingCustomerPayout;
       const localizedCase = getLocalizedDeviceCase(order.deviceId, lang);
 
       if (method === 'cash') {
@@ -1397,6 +1515,8 @@ export default function App() {
       const methodTag = method === 'cash' ? 'Cash' : 'Online QR';
       const streakTag =
         streakBonus > 0 ? ` · +15% Streak +${formatRupiah(streakBonus)}` : '';
+      const dailyTag =
+        dailyLoginBonus > 0 ? ` · Daily ${dailyLoginStreak}d +${formatRupiah(dailyLoginBonus)}` : '';
       updateInventory((prev) => {
         const tx: SparePartTransaction = {
           id: `tx_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -1405,7 +1525,7 @@ export default function App() {
           detail: `${methodTag} · ${misc.txServiceDetail(
             formatRupiah(basePay),
             safetyBonus > 0 ? formatRupiah(safetyBonus) : null,
-          )}${streakTag}`,
+          )}${streakTag}${dailyTag}`,
           amountDelta: totalEarned,
           timestamp: new Date().toISOString(),
         };
@@ -1414,6 +1534,19 @@ export default function App() {
           balance: prev.balance + totalEarned,
           transactions: [tx, ...prev.transactions].slice(0, 60),
         };
+      });
+
+      setCareer((prev) => {
+        const next: CareerProgress = {
+          ...prev,
+          totalZerEarned: (prev.totalZerEarned ?? 0) + totalEarned,
+        };
+        try {
+          localStorage.setItem(CAREER_STORAGE_KEY, JSON.stringify(next));
+        } catch {
+          // ignore
+        }
+        return next;
       });
 
       setCustomerQueue((prev) => prev.filter((c) => c.id !== order.id));
@@ -1426,7 +1559,7 @@ export default function App() {
           : lang === 'id'
             ? `Pembayaran ${methodTag} diterima: +${formatRupiah(totalEarned)}`
             : `Bayaran ${methodTag} diterima: +${formatRupiah(totalEarned)}`;
-      showToast('success', paidMsg);
+      showToast('success', paidMsg, 'task');
     },
     [pendingCustomerPayout, showToast, updateInventory],
   );
@@ -1645,8 +1778,20 @@ export default function App() {
       }
       setShortageNotice((cur) => (cur?.partId === partId ? null : cur));
       const autoStaged = tryAutoStagePurchasedPart([partId], { [partId]: prevQty === 0 });
-      if (!autoStaged) {
-        showToast('success', ui.appToasts.purchasedToast(quantity, item.name, formatRupiah(price)));
+      if (autoStaged) {
+        const deliveredMsg =
+          lang === 'en'
+            ? `Parts delivery received: ${quantity}× ${item.name} placed on workbench!`
+            : lang === 'id'
+              ? `Pengiriman komponen diterima: ${quantity}× ${item.name} langsung di meja kerja!`
+              : `Penghantaran komponen diterima: ${quantity}× ${item.name} terus di meja kerja!`;
+        showToast('success', deliveredMsg, 'delivery');
+      } else {
+        showToast(
+          'success',
+          ui.appToasts.purchasedToast(quantity, item.name, formatRupiah(price)),
+          'delivery',
+        );
       }
     },
     [showToast, tryAutoStagePurchasedPart, updateInventory],
@@ -1711,8 +1856,16 @@ export default function App() {
       needed.map((n) => n.partId),
       wasOutMap,
     );
-    if (!autoStaged) {
-      showToast('success', misc.txRestockOk(formatRupiah(totalCost)));
+    if (autoStaged) {
+      const restockDeliverMsg =
+        lang === 'en'
+          ? `Parts delivery (${formatRupiah(totalCost)}) received & placed on workbench!`
+          : lang === 'id'
+            ? `Pengiriman stok (${formatRupiah(totalCost)}) diterima & ditaruh di meja kerja!`
+            : `Penghantaran stok (${formatRupiah(totalCost)}) diterima & terus di meja kerja!`;
+      showToast('success', restockDeliverMsg, 'delivery');
+    } else {
+      showToast('success', misc.txRestockOk(formatRupiah(totalCost)), 'delivery');
     }
   }, [showToast, tryAutoStagePurchasedPart, updateInventory]);
 
@@ -2112,6 +2265,8 @@ export default function App() {
         <WorkshopWalkthroughView
           settings={settings}
           difficulty={difficulty}
+          career={career}
+          journalSessions={journalSessions}
           inventory={inventory}
           customerQueue={customerQueue}
           activeCustomerOrder={activeCustomerOrder}
@@ -2119,6 +2274,7 @@ export default function App() {
           maintenanceIssuesCount={maintenanceSummary.totalIssues}
           sitTriggerToken={sitTriggerToken}
           onChangeLanguage={(language) => handleSettingsChange({ ...settings, language })}
+          onOpenProfile={() => setProfileOpen(true)}
           onOpenManualCatalog={() => setManualCatalogOpen(true)}
           onEnterWorkbench={() => {
             const pendingTarget = pendingBenchTargetRef.current;
@@ -2173,6 +2329,7 @@ export default function App() {
           inventory={inventory}
           onSelectDevice={handleRequestDeviceService}
           onChangeLanguage={(language) => handleSettingsChange({ ...settings, language })}
+          onOpenProfile={() => setProfileOpen(true)}
           onOpenDifficulty={() => setDifficultyOpen(true)}
           onOpenJournal={(deviceId) => handleOpenJournal(deviceId)}
           onOpenInventory={(deviceId) => handleOpenInventory(deviceId ?? null, null)}
@@ -2182,24 +2339,48 @@ export default function App() {
         />
       )}
 
-      {/* Home / Workshop Feedback Toast */}
-      {!inWorkbench && toast && (
-        <div className="pointer-events-none fixed top-14 inset-x-0 z-50 flex justify-center px-4">
-          <div
-            className={`pointer-events-auto max-w-md rounded-lg border px-3 py-2 text-xs font-medium shadow-xl ${
-              toast.tone === 'danger'
-                ? 'border-red-500/60 bg-[#2a1215] text-red-100'
-                : toast.tone === 'warning'
-                  ? 'border-amber-500/60 bg-[#271d0f] text-amber-100'
-                  : toast.tone === 'success'
-                    ? 'border-emerald-500/60 bg-[#0e261d] text-emerald-100'
-                    : 'border-sky-500/50 bg-[#101c2d] text-sky-100'
-            }`}
-          >
-            {toast.message}
-          </div>
-        </div>
+      {/* Expandable Half-Screen Profile (Hidden in Workbench, Tap Anywhere to Close) */}
+      {!inWorkbench && (
+        <TechnicianProfileOverlay
+          open={profileOpen}
+          career={career}
+          inventory={inventory}
+          journalSessions={journalSessions}
+          language={lang}
+          onClose={() => setProfileOpen(false)}
+        />
       )}
+
+      {/* Animated Slide-In Notification Toast (Workshop & Modal Layers) */}
+      <AnimatePresence mode="wait">
+        {(!inWorkbench || inventoryOpen || maintenanceOpen) && toast && (
+          <div className="pointer-events-none fixed top-14 right-3 z-[75] flex justify-end px-2">
+            <motion.div
+              key={toast.id}
+              initial={{ opacity: 0, x: 56, y: -6, scale: 0.95 }}
+              animate={{ opacity: 1, x: 0, y: 0, scale: 1 }}
+              exit={{ opacity: 0, x: 56, scale: 0.95 }}
+              transition={{ type: 'spring', stiffness: 420, damping: 30 }}
+              className={`pointer-events-auto flex items-center gap-2 max-w-md rounded-xl border px-3.5 py-2 text-xs font-medium shadow-2xl ${
+                toast.tone === 'danger'
+                  ? 'border-red-500/60 bg-[#2a1215] text-red-100'
+                  : toast.tone === 'warning'
+                    ? 'border-amber-500/60 bg-[#271d0f] text-amber-100'
+                    : toast.tone === 'success'
+                      ? 'border-emerald-500/60 bg-[#0e261d] text-emerald-100'
+                      : 'border-sky-500/50 bg-[#101c2d] text-sky-100'
+              }`}
+            >
+              {toast.category === 'delivery' ? (
+                <Truck className="h-4 w-4 text-amber-300 shrink-0" />
+              ) : toast.category === 'task' || toast.tone === 'success' ? (
+                <CheckCircle2 className="h-4 w-4 text-emerald-300 shrink-0" />
+              ) : null}
+              <span>{toast.message}</span>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
 
       {/* 3D Workbench HUD */}
       {inWorkbench && (
@@ -2217,6 +2398,7 @@ export default function App() {
           hoveredPart={hoveredPart}
           selectedPart={selectedPart}
           toast={toast}
+          suppressToast={inventoryOpen || maintenanceOpen}
           powerTestOpen={powerTestOpen}
           telemetry={telemetry}
           settings={settings}
@@ -2325,6 +2507,8 @@ export default function App() {
         basePay={pendingCustomerPayout?.basePay ?? 0}
         safetyBonus={pendingCustomerPayout?.safetyBonus ?? 0}
         streakBonus={pendingCustomerPayout?.streakBonus ?? 0}
+        dailyLoginBonus={pendingCustomerPayout?.dailyLoginBonus ?? 0}
+        dailyLoginStreak={pendingCustomerPayout?.dailyLoginStreak ?? 0}
         totalEarned={pendingCustomerPayout?.totalEarned ?? 0}
         language={lang}
         onCompletePayment={handleCompleteCustomerPayment}

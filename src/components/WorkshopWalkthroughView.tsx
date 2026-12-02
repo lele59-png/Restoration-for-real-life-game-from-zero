@@ -32,21 +32,26 @@ import {
 } from '../engine/WorkshopWalkthroughEngine';
 import {
   AppLanguage,
+  CareerProgress,
   CustomerOrder,
   CustomerSpeechBubble,
   DeviceId,
   PerformanceTelemetry,
   RepairDifficulty,
+  RepairJournalSession,
   RepairSettings,
   SparePartsInventoryState,
   SupplySection,
 } from '../types/repair';
 import { CustomerPortrait } from './CustomerPortrait';
+import { TechnicianProfileTrigger } from './TechnicianProfileOverlay';
 import { ZAmount } from './ZCurrency';
 
 interface WorkshopWalkthroughViewProps {
   settings: RepairSettings;
   difficulty: RepairDifficulty;
+  career: CareerProgress;
+  journalSessions: RepairJournalSession[];
   inventory: SparePartsInventoryState;
   customerQueue: CustomerOrder[];
   activeCustomerOrder: CustomerOrder | null;
@@ -54,6 +59,7 @@ interface WorkshopWalkthroughViewProps {
   maintenanceIssuesCount?: number;
   sitTriggerToken?: number;
   onChangeLanguage: (lang: AppLanguage) => void;
+  onOpenProfile: () => void;
   onOpenManualCatalog: () => void;
   onEnterWorkbench: () => void;
   onOpenCustomerCounter: (order: CustomerOrder) => void;
@@ -298,6 +304,8 @@ const WALK_TEXT: Record<
 export function WorkshopWalkthroughView({
   settings,
   difficulty,
+  career,
+  journalSessions,
   inventory,
   customerQueue,
   activeCustomerOrder,
@@ -305,6 +313,7 @@ export function WorkshopWalkthroughView({
   maintenanceIssuesCount = 0,
   sitTriggerToken = 0,
   onChangeLanguage,
+  onOpenProfile,
   onOpenManualCatalog,
   onEnterWorkbench,
   onOpenCustomerCounter,
@@ -902,7 +911,14 @@ export function WorkshopWalkthroughView({
       <div className="pointer-events-none fixed inset-x-0 top-0 z-20 safe-px pt-1.5 flex flex-col items-center gap-1">
         <header className="pointer-events-auto flex w-full max-w-7xl items-center justify-between gap-1.5 rounded-xl border border-slate-700/80 bg-[#0d1420]/95 px-2 py-1 shadow-xl">
           <div className="flex items-center gap-1.5 @[640px]:gap-2 min-w-0 shrink-0">
-            <div className="font-display text-[11px] @[720px]:text-xs @[1040px]:text-base font-bold tracking-wide text-slate-100 whitespace-nowrap shrink-0">
+            <TechnicianProfileTrigger
+              career={career}
+              inventory={inventory}
+              journalSessions={journalSessions}
+              language={lang}
+              onOpen={onOpenProfile}
+            />
+            <div className="hidden @[640px]:block font-display text-[11px] @[720px]:text-xs @[1040px]:text-base font-bold tracking-wide text-slate-100 whitespace-nowrap shrink-0">
               <span className="hidden @[1040px]:inline">restoration from </span>
               <span className="text-red-500">zer0</span>
             </div>

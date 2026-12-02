@@ -1,3 +1,4 @@
+import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useState } from 'react';
 import {
   AlertTriangle,
@@ -26,6 +27,7 @@ import {
   ShoppingBag,
   Smartphone,
   Thermometer,
+  Truck,
   Wind,
   Wrench,
   X,
@@ -110,7 +112,13 @@ interface WorkbenchHudProps {
   dockCollapsed: boolean;
   hoveredPart: PartSpec | null;
   selectedPart: PartSpec | null;
-  toast: { tone: 'info' | 'success' | 'warning' | 'danger'; message: string } | null;
+  toast: {
+    id?: number;
+    tone: 'info' | 'success' | 'warning' | 'danger';
+    message: string;
+    category?: 'task' | 'delivery' | 'general';
+  } | null;
+  suppressToast?: boolean;
   powerTestOpen: boolean;
   telemetry: PerformanceTelemetry;
   settings: RepairSettings;
@@ -296,6 +304,7 @@ export function WorkbenchHud({
   hoveredPart,
   selectedPart,
   toast,
+  suppressToast = false,
   powerTestOpen,
   telemetry,
   settings,
@@ -1042,29 +1051,41 @@ export function WorkbenchHud({
           </div>
         )}
 
-        {/* Feedback Toast */}
-        {toast && (
-          <div
-            onClick={() => {
-              if (!isPickupOrShortageToast || !cabinetPrompt) return;
-              if (liveCabinetStockQty > 0) {
-                onPickupCabinetPart();
-              } else {
-                onOpenInventory(cabinetPrompt.sparePartId);
-              }
-            }}
-            className={`pointer-events-auto flex items-center gap-2 max-w-xl rounded-lg border px-3 py-1.5 text-[11px] @[640px]:text-xs font-medium shadow-lg ${toastClasses} ${
-              isPickupOrShortageToast ? 'cursor-pointer hover:brightness-110 transition' : ''
-            }`}
-          >
-            <span>{toast.message}</span>
-            {isPickupOrShortageToast && (
-              <span className="rounded bg-amber-500 px-1.5 py-0.5 text-[10px] font-bold text-slate-950 whitespace-nowrap shrink-0">
-                {liveCabinetStockQty > 0 ? extra.toastActionPick : extra.toastActionShop}
-              </span>
-            )}
-          </div>
-        )}
+        {/* Slide-In Feedback Toast (Task Completion & Parts Delivery) */}
+        <AnimatePresence mode="wait">
+          {toast && !suppressToast && (
+            <motion.div
+              key={toast.id ?? toast.message}
+              initial={{ opacity: 0, x: 48, y: -6, scale: 0.95 }}
+              animate={{ opacity: 1, x: 0, y: 0, scale: 1 }}
+              exit={{ opacity: 0, x: 48, scale: 0.95 }}
+              transition={{ type: 'spring', stiffness: 420, damping: 30 }}
+              onClick={() => {
+                if (!isPickupOrShortageToast || !cabinetPrompt) return;
+                if (liveCabinetStockQty > 0) {
+                  onPickupCabinetPart();
+                } else {
+                  onOpenInventory(cabinetPrompt.sparePartId);
+                }
+              }}
+              className={`pointer-events-auto flex items-center gap-2 max-w-xl rounded-lg border px-3 py-1.5 text-[11px] @[640px]:text-xs font-medium shadow-lg ${toastClasses} ${
+                isPickupOrShortageToast ? 'cursor-pointer hover:brightness-110 transition' : ''
+              }`}
+            >
+              {toast.category === 'delivery' ? (
+                <Truck className="h-3.5 w-3.5 text-amber-300 shrink-0" />
+              ) : toast.category === 'task' || toast.tone === 'success' ? (
+                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-300 shrink-0" />
+              ) : null}
+              <span>{toast.message}</span>
+              {isPickupOrShortageToast && (
+                <span className="rounded bg-amber-500 px-1.5 py-0.5 text-[10px] font-bold text-slate-950 whitespace-nowrap shrink-0">
+                  {liveCabinetStockQty > 0 ? extra.toastActionPick : extra.toastActionShop}
+                </span>
+              )}
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
 
       {/* MIDDLE LEFT/RIGHT CORNERS ONLY */}
@@ -1511,6 +1532,9 @@ export function WorkbenchHud({
                     {hud.powerResultModal.baseService} {formatRupiah(lastPayout.basePay)}
                     {lastPayout.streakBonus && lastPayout.streakBonus > 0
                       ? ` · +15% Streak +${formatRupiah(lastPayout.streakBonus)}`
+                      : ''}
+                    {lastPayout.dailyLoginBonus && lastPayout.dailyLoginBonus > 0
+                      ? ` · Daily ${lastPayout.dailyLoginStreak ?? 1}d +${formatRupiah(lastPayout.dailyLoginBonus)}`
                       : ''}
                     {lastPayout.safetyBonus > 0
                       ? ` · ${hud.powerResultModal.zeroMistakeBonus} +${formatRupiah(lastPayout.safetyBonus)}`

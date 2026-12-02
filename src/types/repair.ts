@@ -288,8 +288,13 @@ export interface DevicePowerState {
 export interface CareerProgress {
   completedDevices: Partial<Record<DeviceId, { completedAt: string; bestTimeSec: number; safetyMistakes: number }>>;
   totalRepairs: number;
+  totalZerEarned?: number;
+  perfectRepairs?: number;
   hardExpertStreak: number;
   streakBonusActive: boolean;
+  dailyLoginStreak: number;
+  lastLoginDate: string;
+  lastDailyBonusDate: string | null;
 }
 
 export type PartNoteStatus = 'rusak' | 'cek' | 'diperbaiki';
@@ -454,6 +459,9 @@ export interface ServicePayoutSummary {
   safetyBonus: number;
   streakBonus?: number;
   streakBonusApplied?: boolean;
+  dailyLoginBonus?: number;
+  dailyLoginBonusRate?: number;
+  dailyLoginStreak?: number;
   totalEarned: number;
   newBalance: number;
 }

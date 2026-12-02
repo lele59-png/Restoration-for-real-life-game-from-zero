@@ -274,6 +274,8 @@ interface CustomerPaymentModalProps {
   basePay: number;
   safetyBonus: number;
   streakBonus?: number;
+  dailyLoginBonus?: number;
+  dailyLoginStreak?: number;
   totalEarned: number;
   language: AppLanguage;
   onCompletePayment: (method: 'cash' | 'online_qr') => void;
@@ -350,6 +352,8 @@ export function CustomerPaymentModal({
   basePay,
   safetyBonus,
   streakBonus = 0,
+  dailyLoginBonus = 0,
+  dailyLoginStreak = 0,
   totalEarned,
   language,
   onCompletePayment,
@@ -433,6 +437,19 @@ export function CustomerPaymentModal({
                     : 'Bonus Streak (+15%)'}
               </span>
               <ZAmount amount={streakBonus} showPlus />
+            </div>
+          )}
+          {dailyLoginBonus > 0 && (
+            <div className="flex items-center justify-between text-sky-300">
+              <span className="flex items-center gap-1">
+                <ShieldCheck className="h-3.5 w-3.5" />
+                {language === 'en'
+                  ? `Daily Streak Bonus (${dailyLoginStreak}d)`
+                  : language === 'id'
+                    ? `Bonus Login Harian (${dailyLoginStreak}h)`
+                    : `Bonus Harian (${dailyLoginStreak}h)`}
+              </span>
+              <ZAmount amount={dailyLoginBonus} showPlus />
             </div>
           )}
           <div className="border-t border-slate-800 pt-1.5 flex items-center justify-between font-bold text-amber-300 text-sm">

@@ -1,5 +1,6 @@
 import { DEVICE_CASES } from './devices';
 import {
+  CareerProgress,
   DeviceId,
   PhoneFaultType,
   RepairDifficulty,
@@ -590,12 +591,74 @@ export function getDeviceMissingPartsCount(
   return missing;
 }
 
+export function getLocalDateKey(date = new Date()): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function getYesterdayDateKey(date = new Date()): string {
+  const prev = new Date(date.getFullYear(), date.getMonth(), date.getDate() - 1);
+  return getLocalDateKey(prev);
+}
+
+export function getDailyLoginBonusRate(dailyLoginStreak: number): number {
+  const streak = Math.max(1, Math.floor(dailyLoginStreak || 1));
+  const pct = Math.min(15, 5 + (streak - 1) * 2);
+  return pct / 100;
+}
+
+export function isDailyFirstRepairBonusAvailable(
+  career: Pick<CareerProgress, 'lastDailyBonusDate'>,
+  now = new Date(),
+): boolean {
+  const today = getLocalDateKey(now);
+  return career.lastDailyBonusDate !== today;
+}
+
+export function syncDailyLoginCareer(
+  career: CareerProgress,
+  now = new Date(),
+): { career: CareerProgress; changed: boolean; isNewDay: boolean } {
+  const today = getLocalDateKey(now);
+  const yesterday = getYesterdayDateKey(now);
+  const currentStreak =
+    typeof career.dailyLoginStreak === 'number' && Number.isFinite(career.dailyLoginStreak)
+      ? Math.max(1, Math.floor(career.dailyLoginStreak))
+      : 1;
+
+  if (career.lastLoginDate === today) {
+    if (career.dailyLoginStreak !== currentStreak) {
+      return {
+        career: { ...career, dailyLoginStreak: currentStreak },
+        changed: true,
+        isNewDay: false,
+      };
+    }
+    return { career, changed: false, isNewDay: false };
+  }
+
+  const nextStreak = career.lastLoginDate === yesterday ? currentStreak + 1 : 1;
+  return {
+    career: {
+      ...career,
+      dailyLoginStreak: nextStreak,
+      lastLoginDate: today,
+    },
+    changed: true,
+    isNewDay: true,
+  };
+}
+
 export function computeServicePayout(
   deviceId: DeviceId,
   difficulty: RepairDifficulty,
   safetyMistakes: number,
   currentBalance: number,
   streakBonusActive = false,
+  dailyLoginBonusRate = 0,
+  dailyLoginStreak = 0,
 ): ServicePayoutSummary {
   const basePay = DEVICE_REPAIR_REWARDS[deviceId];
   const difficultyMultiplier =
@@ -608,8 +671,10 @@ export function computeServicePayout(
           : 1.0;
   const scaledPay = Math.round(basePay * difficultyMultiplier);
   const streakBonus = streakBonusActive ? Math.round(scaledPay * 0.15) : 0;
+  const dailyLoginBonus =
+    dailyLoginBonusRate > 0 ? Math.round(scaledPay * dailyLoginBonusRate) : 0;
   const safetyBonus = safetyMistakes === 0 ? 35 : 0;
-  const totalEarned = scaledPay + streakBonus + safetyBonus;
+  const totalEarned = scaledPay + streakBonus + dailyLoginBonus + safetyBonus;
   return {
     deviceId,
     basePay: scaledPay,
@@ -617,6 +682,9 @@ export function computeServicePayout(
     safetyBonus,
     streakBonus,
     streakBonusApplied: streakBonusActive,
+    dailyLoginBonus,
+    dailyLoginBonusRate,
+    dailyLoginStreak,
     totalEarned,
     newBalance: currentBalance + totalEarned,
   };

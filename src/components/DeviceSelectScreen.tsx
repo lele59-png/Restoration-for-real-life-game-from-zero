@@ -44,6 +44,7 @@ import {
   RepairSettings,
   SparePartsInventoryState,
 } from '../types/repair';
+import { TechnicianProfileTrigger } from './TechnicianProfileOverlay';
 
 interface DeviceSelectScreenProps {
   career: CareerProgress;
@@ -53,6 +54,7 @@ interface DeviceSelectScreenProps {
   inventory: SparePartsInventoryState;
   onSelectDevice: (id: DeviceId, phoneModelId?: PhoneModelId, phoneFault?: PhoneFaultType) => void;
   onChangeLanguage: (lang: AppLanguage) => void;
+  onOpenProfile?: () => void;
   onOpenDifficulty: () => void;
   onOpenJournal: (deviceId?: DeviceId) => void;
   onOpenInventory: (deviceId?: DeviceId) => void;
@@ -82,6 +84,7 @@ export function DeviceSelectScreen({
   inventory,
   onSelectDevice,
   onChangeLanguage,
+  onOpenProfile,
   onOpenDifficulty,
   onOpenJournal,
   onOpenInventory,
@@ -131,6 +134,15 @@ export function DeviceSelectScreen({
       {/* Compact 1-Row Top Bar */}
       <header className="safe-px flex items-center justify-between gap-2 border-b border-slate-800/90 py-1.5 @[840px]:py-2 max-w-7xl w-full mx-auto shrink-0">
         <div className="flex items-center gap-2.5 min-w-0">
+          {onOpenProfile && (
+            <TechnicianProfileTrigger
+              career={career}
+              inventory={inventory}
+              journalSessions={journalSessions}
+              language={lang}
+              onOpen={onOpenProfile}
+            />
+          )}
           <div className="font-display text-sm @[640px]:text-base @[960px]:text-lg font-bold tracking-wide text-slate-100 whitespace-nowrap shrink-0">
             restoration from <span className="text-red-500">zer0</span>
           </div>
