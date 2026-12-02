@@ -5768,6 +5768,75 @@ export class RepairSceneEngine {
     return nowOpen;
   }
 
+  public isPartNeededForActiveStep(partId: SparePartId): boolean {
+    if (!this.analysisCompleted) return false;
+    const step = this.getActiveDeviceCase()?.steps[this.currentStepIndex];
+    if (!step) return false;
+    const targets = this.getEffectiveStepTargets(step);
+    const remainingTarget = targets.find((t) => !this.completedSubTargets.has(t)) ?? targets[0];
+    const neededSpareId = getRequiredSparePartForStep(
+      this.deviceId,
+      step.actionKind,
+      remainingTarget,
+    );
+    if (!neededSpareId || neededSpareId !== partId) return false;
+    return !this.stagedStepPartKeys.has(`${step.id}:${neededSpareId}`);
+  }
+
+  public pickupRequiredSparePart(): boolean {
+    const lang = this.settings.language;
+    const ui = getUiText(lang);
+    const deviceCase = this.getActiveDeviceCase(lang);
+    const step = deviceCase.steps[this.currentStepIndex];
+    if (!step) return false;
+
+    const targets = this.getEffectiveStepTargets(step);
+    const remainingTarget = targets.find((t) => !this.completedSubTargets.has(t)) ?? targets[0];
+    const neededSpareId = getRequiredSparePartForStep(
+      this.deviceId,
+      step.actionKind,
+      remainingTarget,
+    );
+    if (!neededSpareId) return false;
+
+    const key = `${step.id}:${neededSpareId}`;
+    if (this.stagedStepPartKeys.has(key)) {
+      return true;
+    }
+
+    const localizedPartName =
+      getLocalizedSparePart(SPARE_PART_MAP[neededSpareId], lang)?.name ?? neededSpareId;
+
+    if (this.callbacks.onConsumeSparePart) {
+      const res = this.callbacks.onConsumeSparePart({
+        deviceId: this.deviceId,
+        stepId: step.id,
+        actionKind: step.actionKind,
+        targetPartId: remainingTarget ?? '',
+      });
+      if (!res.ok && res.sparePartId && res.sparePartName) {
+        repairAudio.playErrorBuzz();
+        this.callbacks.onSparePartShortage?.(
+          res.sparePartId,
+          res.sparePartName,
+          res.unitPrice ?? 0,
+        );
+        return false;
+      }
+    }
+
+    this.stagedStepPartKeys.add(key);
+    this.paidConsumableSteps.add(step.id);
+    repairAudio.playCabinetDrawer('pick');
+    this.cabinet.startPickupAnimation(neededSpareId);
+    this.emitCabinetPrompt();
+    this.callbacks.onFeedbackToast(
+      'success',
+      ui.engine.cabinet.pickedToTrayToast(localizedPartName),
+    );
+    return true;
+  }
+
   private handleCabinetDrawerClick(drawerId: CabinetDrawerId): void {
     const lang = this.settings.language;
     const ui = getUiText(lang);
@@ -5810,33 +5879,7 @@ export class RepairSceneEngine {
         return;
       }
 
-      if (this.callbacks.onConsumeSparePart) {
-        const res = this.callbacks.onConsumeSparePart({
-          deviceId: this.deviceId,
-          stepId: step.id,
-          actionKind: step.actionKind,
-          targetPartId: remainingTarget ?? '',
-        });
-        if (!res.ok && res.sparePartId && res.sparePartName) {
-          repairAudio.playErrorBuzz();
-          this.callbacks.onSparePartShortage?.(
-            res.sparePartId,
-            res.sparePartName,
-            res.unitPrice ?? 0,
-          );
-          return;
-        }
-      }
-
-      this.stagedStepPartKeys.add(key);
-      this.paidConsumableSteps.add(step.id);
-      repairAudio.playCabinetDrawer('pick');
-      this.cabinet.startPickupAnimation(neededSpareId);
-      this.emitCabinetPrompt();
-      this.callbacks.onFeedbackToast(
-        'success',
-        ui.engine.cabinet.pickedToTrayToast(localizedPartName),
-      );
+      this.pickupRequiredSparePart();
       return;
     }
 

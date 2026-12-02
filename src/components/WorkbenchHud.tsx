@@ -165,6 +165,7 @@ interface WorkbenchHudProps {
   onFocusJumperPads?: () => void;
   onTrimLengthChange?: (mm: number) => void;
   onFocusTrimPin?: (pinIndex?: number) => void;
+  onPickupCabinetPart: () => void;
   onToggleCabinet: () => void;
   onToggleDock: () => void;
   onToggleNotes: () => void;
@@ -220,6 +221,12 @@ const EXTRA_HUD_LABELS = {
     stockOutPrefix: 'Stok Habis:',
     stockOutDesc: 'Beli stok dahulu sebelum memasang ke 3D.',
     openShop: 'Buka Stor',
+    pickToBench: 'Ambil ke Meja',
+    goToShop: 'Beli di Kedai',
+    tapToPickHint: (d: string) => `Tekan notifikasi ini atau klik laci "${d}" untuk terus letak ke meja kerja`,
+    tapToShopHint: 'Stok habis — tekan untuk terus ke kedai, beli & letak di meja kerja',
+    toastActionPick: 'Tekan: Ambil ke Meja',
+    toastActionShop: 'Tekan: Ke Kedai',
     clarifyHint: 'Perjelas',
     areaPrefix: 'Kawasan:',
     realCheckPrefix: 'Semakan Nyata:',
@@ -236,6 +243,12 @@ const EXTRA_HUD_LABELS = {
     stockOutPrefix: 'Stok Habis:',
     stockOutDesc: 'Beli stok dulu sebelum memasang ke 3D.',
     openShop: 'Buka Toko',
+    pickToBench: 'Ambil ke Meja',
+    goToShop: 'Beli di Toko',
+    tapToPickHint: (d: string) => `Tekan notifikasi ini atau klik laci "${d}" untuk taruh ke meja kerja`,
+    tapToShopHint: 'Stok habis — tekan untuk langsung ke toko, beli & taruh di meja kerja',
+    toastActionPick: 'Tekan: Ambil ke Meja',
+    toastActionShop: 'Tekan: Ke Toko',
     clarifyHint: 'Perjelas',
     areaPrefix: 'Area:',
     realCheckPrefix: 'Cek Nyata:',
@@ -252,6 +265,12 @@ const EXTRA_HUD_LABELS = {
     stockOutPrefix: 'Out of Stock:',
     stockOutDesc: 'Purchase stock first before fitting onto 3D board.',
     openShop: 'Open Store',
+    pickToBench: 'Take to Bench',
+    goToShop: 'Buy in Store',
+    tapToPickHint: (d: string) => `Tap here or click drawer "${d}" to place on workbench`,
+    tapToShopHint: 'Out of stock — tap to go straight to store, buy & place on bench',
+    toastActionPick: 'Tap: Take to Bench',
+    toastActionShop: 'Tap: Open Store',
     clarifyHint: 'More Detail',
     areaPrefix: 'Area:',
     realCheckPrefix: 'Bench Check:',
@@ -332,6 +351,7 @@ export function WorkbenchHud({
   onFocusJumperPads,
   onTrimLengthChange,
   onFocusTrimPin,
+  onPickupCabinetPart,
   onToggleCabinet,
   onToggleDock,
   onToggleNotes,
@@ -426,6 +446,18 @@ export function WorkbenchHud({
   const localizedShortageName = shortageNotice
     ? getLocalizedSparePart(SPARE_PART_MAP[shortageNotice.partId], lang)?.name ?? shortageNotice.partName
     : '';
+
+  const liveCabinetStockQty = cabinetPrompt
+    ? (inventory.stock[cabinetPrompt.sparePartId]?.quantity ?? cabinetPrompt.stockQty)
+    : 0;
+
+  const isPickupOrShortageToast = Boolean(
+    toast &&
+      toast.tone === 'warning' &&
+      cabinetPrompt &&
+      !cabinetPrompt.isStaged &&
+      toast.message.includes(cabinetPrompt.partName),
+  );
 
   return (
     <div className="pointer-events-none fixed inset-0 z-10 flex flex-col justify-between h-full overflow-hidden">
@@ -724,12 +756,33 @@ export function WorkbenchHud({
         {/* 3D Component Cabinet Pickup Prompt */}
         {analysisCompleted && cabinetPrompt && !isCompleted && (
           <div
-            className={`pointer-events-auto flex w-full max-w-4xl flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-1.5 text-[11px] @[640px]:text-xs shadow-lg ${
+            onClick={() => {
+              if (cabinetPrompt.isStaged) return;
+              if (liveCabinetStockQty > 0) {
+                onPickupCabinetPart();
+              } else {
+                onOpenInventory(cabinetPrompt.sparePartId);
+              }
+            }}
+            role={!cabinetPrompt.isStaged ? 'button' : undefined}
+            tabIndex={!cabinetPrompt.isStaged ? 0 : undefined}
+            onKeyDown={(e) => {
+              if (cabinetPrompt.isStaged) return;
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                if (liveCabinetStockQty > 0) {
+                  onPickupCabinetPart();
+                } else {
+                  onOpenInventory(cabinetPrompt.sparePartId);
+                }
+              }
+            }}
+            className={`pointer-events-auto flex w-full max-w-4xl flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-1.5 text-[11px] @[640px]:text-xs shadow-lg transition ${
               cabinetPrompt.isStaged
                 ? 'border-emerald-500/50 bg-[#0d221c] text-emerald-100'
-                : cabinetPrompt.stockQty === 0
-                  ? 'border-red-500/55 bg-[#241115] text-red-100'
-                  : 'border-amber-500/55 bg-[#20190d] text-amber-100'
+                : liveCabinetStockQty === 0
+                  ? 'border-red-500/55 bg-[#241115] text-red-100 cursor-pointer hover:brightness-110'
+                  : 'border-amber-500/55 bg-[#20190d] text-amber-100 cursor-pointer hover:brightness-110'
             }`}
           >
             <div className="flex items-start gap-2 min-w-0 flex-1">
@@ -737,7 +790,7 @@ export function WorkbenchHud({
                 className={`h-4 w-4 shrink-0 mt-0.5 ${
                   cabinetPrompt.isStaged
                     ? 'text-emerald-400'
-                    : cabinetPrompt.stockQty === 0
+                    : liveCabinetStockQty === 0
                       ? 'text-red-400'
                       : 'text-amber-400'
                 }`}
@@ -752,25 +805,53 @@ export function WorkbenchHud({
                   ·{' '}
                   {cabinetPrompt.isStaged
                     ? hud.cabinetReadyInstallHint
-                    : hud.cabinetClickDrawerHint(cabinetPrompt.drawerLabel)}
+                    : liveCabinetStockQty === 0
+                      ? extra.tapToShopHint
+                      : extra.tapToPickHint(cabinetPrompt.drawerLabel)}
                 </span>
               </div>
             </div>
             <div className="flex items-center gap-1.5 shrink-0">
-              {cabinetPrompt.stockQty === 0 && !cabinetPrompt.isStaged ? (
+              {!cabinetPrompt.isStaged && liveCabinetStockQty === 0 ? (
                 <button
-                  onClick={() => onOpenInventory(cabinetPrompt.sparePartId)}
-                  className="rounded-lg bg-amber-500 px-2.5 py-0.5 text-[10px] @[640px]:text-[11px] font-bold text-slate-950 hover:bg-amber-400 transition-colors whitespace-nowrap"
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onOpenInventory(cabinetPrompt.sparePartId);
+                  }}
+                  className="flex items-center gap-1 rounded-lg bg-amber-500 px-2.5 py-0.5 text-[10px] @[640px]:text-[11px] font-bold text-slate-950 hover:bg-amber-400 transition-colors whitespace-nowrap"
                 >
-                  {extra.openShop}
+                  <ShoppingBag className="h-3 w-3" />
+                  <span>{extra.goToShop}</span>
                 </button>
+              ) : !cabinetPrompt.isStaged ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onPickupCabinetPart();
+                    }}
+                    className="flex items-center gap-1 rounded-lg bg-amber-500 px-2.5 py-0.5 text-[10px] @[640px]:text-[11px] font-bold text-slate-950 hover:bg-amber-400 transition-colors whitespace-nowrap"
+                  >
+                    <Package className="h-3 w-3" />
+                    <span>{extra.pickToBench}</span>
+                  </button>
+                  <span className="rounded-md border border-slate-700/80 bg-[#0d1522] px-2 py-0.5 font-mono-tabular text-[10px] font-semibold text-slate-200 whitespace-nowrap">
+                    {cabinetPrompt.drawerLabel} · {extra.stockPrefix} {liveCabinetStockQty}
+                  </span>
+                </>
               ) : (
                 <span className="rounded-md border border-slate-700/80 bg-[#0d1522] px-2 py-0.5 font-mono-tabular text-[10px] font-semibold text-slate-200 whitespace-nowrap">
-                  {cabinetPrompt.drawerLabel} · {extra.stockPrefix} {cabinetPrompt.stockQty}
+                  {cabinetPrompt.drawerLabel} · {extra.stockPrefix} {liveCabinetStockQty}
                 </span>
               )}
               <button
-                onClick={onToggleCabinet}
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onToggleCabinet();
+                }}
                 className="rounded-lg border border-slate-600/80 bg-slate-800/90 px-2 py-0.5 text-[10px] font-semibold text-slate-100 hover:bg-slate-700 transition-colors whitespace-nowrap"
               >
                 {cabinetOpen
@@ -859,7 +940,8 @@ export function WorkbenchHud({
         {/* Spare Part Shortage Action Banner */}
         {shortageNotice && (
           <div
-            className="pointer-events-auto flex w-full max-w-3xl flex-wrap items-center justify-between gap-2 rounded-xl border border-red-500/50 bg-[#221116]/96 px-3 py-2 text-xs shadow-lg"
+            onClick={() => onOpenInventory(shortageNotice.partId)}
+            className="pointer-events-auto flex w-full max-w-3xl flex-wrap items-center justify-between gap-2 rounded-xl border border-red-500/50 bg-[#221116]/96 px-3 py-2 text-xs shadow-lg cursor-pointer hover:brightness-110 transition"
             role="alert"
           >
             <div className="flex items-center gap-2 min-w-0">
@@ -873,7 +955,11 @@ export function WorkbenchHud({
             <div className="flex items-center gap-1.5 shrink-0">
               {inventory.balance >= shortageNotice.unitPrice && (
                 <button
-                  onClick={() => onQuickBuySparePart(shortageNotice.partId)}
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onQuickBuySparePart(shortageNotice.partId);
+                  }}
                   className="flex items-center gap-1 rounded-lg bg-amber-500 px-2.5 py-1 text-[11px] font-bold text-slate-950 hover:bg-amber-400 transition-colors whitespace-nowrap"
                 >
                   <ShoppingBag className="h-3 w-3" />
@@ -881,13 +967,21 @@ export function WorkbenchHud({
                 </button>
               )}
               <button
-                onClick={() => onOpenInventory(shortageNotice.partId)}
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenInventory(shortageNotice.partId);
+                }}
                 className="rounded-lg border border-slate-600 bg-slate-800 px-2.5 py-1 text-[11px] font-semibold text-slate-100 hover:bg-slate-700 transition-colors whitespace-nowrap"
               >
                 {extra.openShop}
               </button>
               <button
-                onClick={onDismissShortageNotice}
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onDismissShortageNotice();
+                }}
                 className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
               >
                 <X className="h-3.5 w-3.5" />
@@ -951,9 +1045,24 @@ export function WorkbenchHud({
         {/* Feedback Toast */}
         {toast && (
           <div
-            className={`pointer-events-auto max-w-xl rounded-lg border px-3 py-1.5 text-[11px] @[640px]:text-xs font-medium shadow-lg ${toastClasses}`}
+            onClick={() => {
+              if (!isPickupOrShortageToast || !cabinetPrompt) return;
+              if (liveCabinetStockQty > 0) {
+                onPickupCabinetPart();
+              } else {
+                onOpenInventory(cabinetPrompt.sparePartId);
+              }
+            }}
+            className={`pointer-events-auto flex items-center gap-2 max-w-xl rounded-lg border px-3 py-1.5 text-[11px] @[640px]:text-xs font-medium shadow-lg ${toastClasses} ${
+              isPickupOrShortageToast ? 'cursor-pointer hover:brightness-110 transition' : ''
+            }`}
           >
-            {toast.message}
+            <span>{toast.message}</span>
+            {isPickupOrShortageToast && (
+              <span className="rounded bg-amber-500 px-1.5 py-0.5 text-[10px] font-bold text-slate-950 whitespace-nowrap shrink-0">
+                {liveCabinetStockQty > 0 ? extra.toastActionPick : extra.toastActionShop}
+              </span>
+            )}
           </div>
         )}
       </div>

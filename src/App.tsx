@@ -540,6 +540,10 @@ export default function App() {
   const actionProgressRef = useRef<ActionProgressState | null>(actionProgress);
   const activeCustomerOrderRef = useRef<CustomerOrder | null>(activeCustomerOrder);
   const careerRef = useRef<CareerProgress>(career);
+  const inWorkbenchRef = useRef<boolean>(inWorkbench);
+  const inventoryHighlightPartRef = useRef<SparePartId | null>(inventoryHighlightPart);
+  const shortageNoticeRef = useRef(shortageNotice);
+  const cabinetPromptRef = useRef<CabinetPromptState | null>(cabinetPrompt);
   const pendingBenchTargetRef = useRef<{
     deviceId: DeviceId;
     difficulty: RepairDifficulty;
@@ -558,6 +562,10 @@ export default function App() {
   settingsOpenRef.current = settingsOpen;
   actionProgressRef.current = actionProgress;
   activeCustomerOrderRef.current = activeCustomerOrder;
+  inWorkbenchRef.current = inWorkbench;
+  inventoryHighlightPartRef.current = inventoryHighlightPart;
+  shortageNoticeRef.current = shortageNotice;
+  cabinetPromptRef.current = cabinetPrompt;
   careerRef.current = career;
 
   const handleTelemetry = useCallback((next: PerformanceTelemetry) => {
@@ -1559,6 +1567,43 @@ export default function App() {
     [],
   );
 
+  const tryAutoStagePurchasedPart = useCallback(
+    (partIds: SparePartId[], wasOutOfStockMap: Partial<Record<SparePartId, boolean>>): boolean => {
+      const engine = engineRef.current;
+      if (!inWorkbenchRef.current || !engine) return false;
+      const targetPartId = partIds.find(
+        (id) =>
+          engine.isPartNeededForActiveStep(id) &&
+          (wasOutOfStockMap[id] ||
+            inventoryHighlightPartRef.current === id ||
+            shortageNoticeRef.current?.partId === id),
+      );
+      if (!targetPartId) return false;
+      const staged = engine.pickupRequiredSparePart();
+      if (!staged) return false;
+      setInventoryOpen(false);
+      setInventoryHighlightPart(null);
+      setInventorySupplySection('all');
+      setShortageNotice(null);
+      return true;
+    },
+    [],
+  );
+
+  const handlePickupCabinetPart = useCallback(() => {
+    const neededId = cabinetPromptRef.current?.sparePartId;
+    if (!neededId) return;
+    const qty = inventoryRef.current.stock[neededId]?.quantity ?? 0;
+    if (qty <= 0) {
+      handleOpenInventory(activeDeviceRef.current, neededId);
+      return;
+    }
+    const picked = engineRef.current?.pickupRequiredSparePart();
+    if (!picked && (inventoryRef.current.stock[neededId]?.quantity ?? 0) <= 0) {
+      handleOpenInventory(activeDeviceRef.current, neededId);
+    }
+  }, [handleOpenInventory]);
+
   const handleBuySparePart = useCallback(
     (partId: SparePartId, quantity: number, price: number, isBulk = false) => {
       const lang = settingsRef.current.language;
@@ -1569,8 +1614,9 @@ export default function App() {
         showToast('warning', ui.appToasts.insufficientFundsToast);
         return;
       }
+      const prevQty = inventoryRef.current.stock[partId]?.quantity ?? 0;
       const item = getLocalizedSparePart(rawItem, lang);
-      updateInventory((prev) => {
+      const nextInv = updateInventory((prev) => {
         const cur = prev.stock[partId];
         const tx: SparePartTransaction = {
           id: `tx_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -1594,10 +1640,16 @@ export default function App() {
           transactions: [tx, ...prev.transactions].slice(0, 60),
         };
       });
+      if (inWorkbenchRef.current) {
+        engineRef.current?.syncInventoryStock(nextInv.stock);
+      }
       setShortageNotice((cur) => (cur?.partId === partId ? null : cur));
-      showToast('success', ui.appToasts.purchasedToast(quantity, item.name, formatRupiah(price)));
+      const autoStaged = tryAutoStagePurchasedPart([partId], { [partId]: prevQty === 0 });
+      if (!autoStaged) {
+        showToast('success', ui.appToasts.purchasedToast(quantity, item.name, formatRupiah(price)));
+      }
     },
-    [showToast, updateInventory],
+    [showToast, tryAutoStagePurchasedPart, updateInventory],
   );
 
   const handleRestockAllMinimum = useCallback(() => {
@@ -1605,6 +1657,7 @@ export default function App() {
     const misc = APP_MISC_TEXT[lang] ?? APP_MISC_TEXT.ms;
     const cur = inventoryRef.current;
     const needed: Array<{ partId: SparePartId; addQty: number; cost: number }> = [];
+    const wasOutMap: Partial<Record<SparePartId, boolean>> = {};
     let totalCost = 0;
 
     for (const item of SPARE_PART_CATALOG) {
@@ -1615,6 +1668,7 @@ export default function App() {
         const addQty = min - qty;
         const cost = addQty * item.unitPrice;
         needed.push({ partId: item.id, addQty, cost });
+        wasOutMap[item.id] = qty === 0;
         totalCost += cost;
       }
     }
@@ -1624,7 +1678,7 @@ export default function App() {
       return;
     }
 
-    updateInventory((prev) => {
+    const nextInv = updateInventory((prev) => {
       const nextStock = { ...prev.stock };
       let totalPcs = 0;
       for (const n of needed) {
@@ -1649,9 +1703,18 @@ export default function App() {
         transactions: [tx, ...prev.transactions].slice(0, 60),
       };
     });
+    if (inWorkbenchRef.current) {
+      engineRef.current?.syncInventoryStock(nextInv.stock);
+    }
     setShortageNotice(null);
-    showToast('success', misc.txRestockOk(formatRupiah(totalCost)));
-  }, [showToast, updateInventory]);
+    const autoStaged = tryAutoStagePurchasedPart(
+      needed.map((n) => n.partId),
+      wasOutMap,
+    );
+    if (!autoStaged) {
+      showToast('success', misc.txRestockOk(formatRupiah(totalCost)));
+    }
+  }, [showToast, tryAutoStagePurchasedPart, updateInventory]);
 
   const handleAdjustManualUse = useCallback(
     (partId: SparePartId) => {
@@ -2215,6 +2278,7 @@ export default function App() {
           onFocusJumperPads={() => engineRef.current?.focusJumperPads()}
           onTrimLengthChange={(mm) => engineRef.current?.setLeadTrimLength(mm)}
           onFocusTrimPin={(pinIdx) => engineRef.current?.focusLeadTrimPins(pinIdx)}
+          onPickupCabinetPart={handlePickupCabinetPart}
           onToggleCabinet={() => {
             engineRef.current?.toggleCabinet();
           }}
