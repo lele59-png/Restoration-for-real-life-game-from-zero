@@ -38,6 +38,7 @@ import {
   SparePartId,
   SparePartStockEntry,
   StepActionKind,
+  StepSubTargetProgress,
   ThermalPalette,
   ThermalProbeState,
   ToolId,
@@ -172,6 +173,8 @@ export interface EngineCallbacks {
   onAnalysisStateChange?: (completed: boolean) => void;
   onAnalysisFlipChange?: (flipped: boolean) => void;
   onPcbStateChange?: (state: PcbState) => void;
+  onMultimeterModeChange?: (mode: MultimeterMode) => void;
+  onSubTargetProgress?: (progress: StepSubTargetProgress | null) => void;
   onContextLost: (lost: boolean) => void;
   onReady?: () => void;
 }
@@ -461,7 +464,7 @@ export class RepairSceneEngine {
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = !this.isSoftwareGl;
     this.controls.dampingFactor = 0.065;
-    this.controls.minDistance = 0.65;
+    this.controls.minDistance = 0.36;
     this.controls.maxDistance = 9.5;
     this.controls.maxPolarAngle = Math.PI * 0.46;
     this.controls.minPolarAngle = 0.12;
@@ -743,6 +746,7 @@ export class RepairSceneEngine {
     this.explodedTarget = 0;
     this.explodedCurrent = 0;
     this.currentTool = 'inspect';
+    this.multimeterMode = 'dc_volts';
     this.toolRig.endScriptedMode();
     this.toolRig.clearSolderBeads();
     this.toolRig.clearCompletedJoints();
@@ -807,8 +811,10 @@ export class RepairSceneEngine {
     this.callbacks.onPowerTestProgress?.(null);
     this.callbacks.onAnalysisStateChange?.(false);
     this.callbacks.onAnalysisFlipChange?.(false);
+    this.callbacks.onMultimeterModeChange?.('dc_volts');
     this.emitPcbState();
     this.emitCabinetPrompt();
+    this.emitSubTargetProgress();
     this.emitPowerState();
     this.syncSolderSessionForStep();
     this.syncTrimSessionForStep();
@@ -935,6 +941,7 @@ export class RepairSceneEngine {
       this.cabinet.setLanguage(next.language, aniso);
       this.toolRack.setLanguage(next.language, aniso);
       this.emitCabinetPrompt();
+      this.emitSubTargetProgress();
       this.refreshThermalSnapshot();
       this.emitPowerState();
       this.emitJumperWireState();
@@ -1215,10 +1222,172 @@ export class RepairSceneEngine {
     } else if (preset === 'top') {
       _camGoalPos.set(0, 5.1 * distScale, 0.45);
     } else if (preset === 'macro') {
-      _camGoalPos.set(0.65, 2.05 * distScale, 1.95 * distScale);
+      if (this.focusFaultyComponent(distScale)) {
+        return;
+      }
+      _camGoalPos.set(0.45, 1.45 * distScale, 1.35 * distScale);
     } else {
       _camGoalPos.set(-3.2 * distScale, 2.8 * distScale, 3.1 * distScale);
     }
+  }
+
+  private getMacroTargetPartId(): string | null {
+    if (!this.assembly) return null;
+    const deviceCase = this.getActiveDeviceCase();
+    const step = deviceCase.steps[this.currentStepIndex];
+
+    const COMPONENT_FOCUS_ACTIONS = new Set<StepActionKind>([
+      'measure_multimeter',
+      'desolder_replace',
+      'reflow_solder',
+      'clean_thermal',
+      'apply_thermal',
+      'trim_leads',
+      'pull_excess_trace',
+      'scrape_pad',
+      'tin_pad',
+      'solder_jumper',
+      'apply_epoxy',
+      'disconnect_battery',
+      'safety_discharge',
+      'reconnect_battery',
+    ]);
+
+    if (this.analysisCompleted && step && COMPONENT_FOCUS_ACTIONS.has(step.actionKind)) {
+      const effectiveTargets = this.getEffectiveStepTargets(step);
+      const nextTarget =
+        effectiveTargets.find((id) => !this.completedSubTargets.has(id)) ?? effectiveTargets[0];
+      if (nextTarget && this.assembly.parts.has(nextTarget)) {
+        return nextTarget;
+      }
+    }
+
+    const REPAIR_PRIORITY_ACTIONS = new Set<StepActionKind>([
+      'desolder_replace',
+      'reflow_solder',
+      'pull_excess_trace',
+      'scrape_pad',
+      'tin_pad',
+      'solder_jumper',
+      'clean_thermal',
+      'apply_thermal',
+      'trim_leads',
+    ]);
+
+    let firstRepairTarget: string | null = null;
+    for (const s of deviceCase.steps) {
+      if (!REPAIR_PRIORITY_ACTIONS.has(s.actionKind)) continue;
+      for (const id of this.getEffectiveStepTargets(s)) {
+        if (!this.assembly.parts.has(id)) continue;
+        if (!firstRepairTarget) firstRepairTarget = id;
+        const alreadyFixed =
+          s.actionKind === 'clean_thermal'
+            ? this.cleanedParts.has(id)
+            : this.repairedParts.has(id);
+        if (!alreadyFixed) {
+          return id;
+        }
+      }
+    }
+    if (firstRepairTarget) return firstRepairTarget;
+
+    for (const s of deviceCase.steps) {
+      if (s.actionKind !== 'measure_multimeter') continue;
+      for (const id of this.getEffectiveStepTargets(s)) {
+        if (this.assembly.parts.has(id)) return id;
+      }
+    }
+
+    for (const [id, spec] of Object.entries(deviceCase.parts)) {
+      if ((spec.faultSymptom || spec.readings.faulty) && this.assembly.parts.has(id)) {
+        return id;
+      }
+    }
+
+    if (step) {
+      const fallbackId = this.getEffectiveStepTargets(step).find((id) =>
+        this.assembly?.parts.has(id),
+      );
+      if (fallbackId) return fallbackId;
+    }
+
+    return null;
+  }
+
+  private focusFaultyComponent(distScale = 1.0): boolean {
+    if (!this.assembly) return false;
+
+    if (this.analysisCompleted && this.solderSession && this.solderSession.pins.length > 0) {
+      this.focusSolderPins(this.solderSession.activePinIndex);
+      return true;
+    }
+    if (this.analysisCompleted && this.trimSession && this.trimSession.pins.length > 0) {
+      this.focusLeadTrimPins(this.trimSession.activePinIndex);
+      return true;
+    }
+
+    const targetPartId = this.getMacroTargetPartId();
+    if (!targetPartId) return false;
+    const partNode = this.assembly.parts.get(targetPartId);
+    if (!partNode) return false;
+
+    this.assembly.root.updateMatrixWorld(true);
+
+    const focusCenter = new THREE.Vector3();
+    let spanRadius = 0.3;
+
+    const isTracePointFocus =
+      this.phoneFault === 'broken_trace' &&
+      (targetPartId === 'sm_mainboard' ||
+        targetPartId === 's4g_mainboard' ||
+        targetPartId === 'ios_mainboard');
+
+    if (isTracePointFocus) {
+      const coords = getPartProcessCoordinates(
+        this.deviceId,
+        targetPartId,
+        partNode.group.position.clone(),
+        this.phoneFault,
+      );
+      focusCenter.copy(coords.installTarget).add(partNode.group.position);
+      const partParent = partNode.group.parent;
+      if (partParent) {
+        partParent.updateMatrixWorld(true);
+        focusCenter.applyMatrix4(partParent.matrixWorld);
+      }
+      spanRadius = 0.22;
+    } else {
+      const box = new THREE.Box3().setFromObject(partNode.group);
+      if (!box.isEmpty()) {
+        box.getCenter(focusCenter);
+        const size = new THREE.Vector3();
+        box.getSize(size);
+        spanRadius = Math.max(0.18, Math.min(0.95, size.length() * 0.48));
+      } else {
+        const coords = getPartProcessCoordinates(
+          this.deviceId,
+          targetPartId,
+          partNode.group.position.clone(),
+          this.phoneFault,
+        );
+        focusCenter.copy(coords.installTarget).add(partNode.group.position);
+        const partParent = partNode.group.parent;
+        if (partParent) {
+          partParent.updateMatrixWorld(true);
+          focusCenter.applyMatrix4(partParent.matrixWorld);
+        }
+      }
+    }
+
+    const camDist = Math.max(0.78, Math.min(2.35, 0.58 + spanRadius * 1.65)) * distScale;
+    _camGoalTarget.copy(focusCenter);
+    _camGoalPos.set(
+      focusCenter.x + camDist * 0.22,
+      focusCenter.y + camDist * 0.92,
+      focusCenter.z + camDist * 0.72,
+    );
+    this.camTransitionActive = true;
+    return true;
   }
 
   public getSafetyMistakes(): number {
@@ -1440,13 +1609,13 @@ export class RepairSceneEngine {
     const midY = (blackPin.y + redPin.y) * 0.5;
     const midZ = (blackPin.z + redPin.z) * 0.5;
     const span = blackPin.distanceTo(redPin);
-    const distMul = Math.max(0.84, Math.min(1.45, 0.72 + span * 0.62)) * zoomScale;
+    const distMul = Math.max(0.46, Math.min(1.25, 0.42 + span * 0.65)) * zoomScale;
 
-    _camGoalTarget.set(midX, midY + 0.02, midZ);
+    _camGoalTarget.set(midX, midY + 0.015, midZ);
     _camGoalPos.set(
-      midX + 0.16 * distMul,
-      midY + 0.96 * distMul,
-      midZ + 0.72 * distMul,
+      midX + 0.12 * distMul,
+      midY + 0.68 * distMul,
+      midZ + 0.52 * distMul,
     );
     this.camTransitionActive = true;
   }
@@ -2205,6 +2374,7 @@ export class RepairSceneEngine {
       !partSpec.isCover &&
       !this.isDeviceCoverRemoved() &&
       !(this.currentTool === 'safety' && step.actionKind === 'safety_esd') &&
+      !(!this.analysisCompleted && this.currentTool === 'multimeter') &&
       this.currentTool !== 'inspect'
     ) {
       this.safetyMistakes++;
@@ -2424,23 +2594,36 @@ export class RepairSceneEngine {
         step.actionKind === 'reflow_solder' ||
         step.actionKind === 'tin_pad' ||
         step.actionKind === 'solder_jumper') &&
-      (this.currentTool === 'solder' || this.currentTool === 'hot_air') &&
-      this.solderSession
+      (this.currentTool === 'solder' || this.currentTool === 'hot_air')
     ) {
       this.updatePointerNdc(e);
       _raycaster.setFromCamera(_pointer, this.camera);
       const hit = this.pickTarget(e);
-      const nearPinIdx = this.findClosestPinToRay(
-        this.solderSession.pins,
-        this.solderSession.pinDone,
-      );
-      const hitTargetPart =
-        hit?.kind === 'part' && hit.partId === this.solderSession.partId;
-
-      if (nearPinIdx !== -1 || hitTargetPart) {
-        if (!this.checkToolReady(this.currentTool)) {
+      const effectiveTargets = this.getEffectiveStepTargets(step);
+      if (
+        hit?.kind === 'part' &&
+        effectiveTargets.includes(hit.partId) &&
+        !this.completedSubTargets.has(hit.partId) &&
+        this.solderSession?.partId !== hit.partId
+      ) {
+        if (!this.checkSafetyAndStagingForPart(hit.partId, hit.point)) {
           return;
         }
+        this.syncSolderSessionForStep(hit.partId);
+      }
+
+      if (this.solderSession) {
+        const nearPinIdx = this.findClosestPinToRay(
+          this.solderSession.pins,
+          this.solderSession.pinDone,
+        );
+        const hitTargetPart =
+          hit?.kind === 'part' && hit.partId === this.solderSession.partId;
+
+        if (nearPinIdx !== -1 || hitTargetPart) {
+          if (!this.checkToolReady(this.currentTool)) {
+            return;
+          }
         const refPoint =
           nearPinIdx !== -1
             ? this.solderSession.pins[nearPinIdx]
@@ -2498,6 +2681,7 @@ export class RepairSceneEngine {
           return;
         }
       }
+    }
     }
 
     // 3. Free Hot Air Blower continuous airflow/pre-heat when holding over any board part
@@ -2916,6 +3100,7 @@ export class RepairSceneEngine {
       !partSpec.isCover &&
       !this.isDeviceCoverRemoved() &&
       !(this.currentTool === 'safety' && step?.actionKind === 'safety_esd') &&
+      !(!this.analysisCompleted && this.currentTool === 'multimeter') &&
       this.currentTool !== 'inspect'
     ) {
       this.safetyMistakes++;
@@ -2951,6 +3136,29 @@ export class RepairSceneEngine {
       ) {
         this.safetyMistakes++;
         this.registerMistake(hitPoint, ui.engine.needDischargeWarning(partSpec.name));
+        return;
+      }
+
+      // Fast-fail before running probe animation if dial mode doesn't match the step's required mode
+      if (
+        step &&
+        step.actionKind === 'measure_multimeter' &&
+        effectiveTargets.includes(partId) &&
+        step.requiredMultimeterMode &&
+        step.requiredMultimeterMode !== this.multimeterMode
+      ) {
+        repairAudio.playErrorBuzz();
+        if (this.difficulty === 'easy' || this.difficulty === 'normal') {
+          this.callbacks.onFeedbackToast(
+            'warning',
+            ui.engine.multimeterWrongMode(step.requiredMultimeterMode),
+          );
+        } else {
+          this.registerMistake(
+            hitPoint,
+            ui.engine.multimeterWrongMode(step.requiredMultimeterMode),
+          );
+        }
         return;
       }
 
@@ -3023,7 +3231,7 @@ export class RepairSceneEngine {
                   ),
                 );
               }
-            } else if (this.difficulty === 'easy') {
+            } else if (this.difficulty === 'easy' || this.difficulty === 'normal') {
               this.callbacks.onFeedbackToast(
                 'warning',
                 ui.engine.multimeterWrongMode(step.requiredMultimeterMode),
@@ -3035,7 +3243,7 @@ export class RepairSceneEngine {
               );
             }
           } else if (step && step.actionKind === 'measure_multimeter') {
-            if (this.difficulty === 'easy') {
+            if (this.difficulty === 'easy' || this.difficulty === 'normal') {
               this.callbacks.onFeedbackToast(
                 'info',
                 ui.engine.multimeterMeasured(
@@ -3795,10 +4003,7 @@ export class RepairSceneEngine {
       if (step.id === 'lp_step_4') return ['lp_fan', 'lp_cpu_die'];
       if (step.id === 'psu_step_4') return ['psu_fuse', 'psu_pcb'];
       if (step.id === 'mon_step_4') return ['mon_led_strip', 'mon_tcon'];
-      if (step.id === 'amp_step_4') return ['amp_ic_solder', 'amp_filter_caps'];
-      if (step.id === 'pb_step_4') return ['pb_battery', 'pb_usbc_port'];
       if (step.id === 'inv_step_4') return ['inv_fuse', 'inv_trafo'];
-      if (step.id === 'adp_step_4') return ['adp_out_caps', 'adp_pcb'];
     }
     return step.targetPartIds;
   }
@@ -3816,6 +4021,27 @@ export class RepairSceneEngine {
     return true;
   }
 
+  private emitSubTargetProgress(): void {
+    if (!this.callbacks.onSubTargetProgress) return;
+    const step = this.getActiveDeviceCase()?.steps[this.currentStepIndex];
+    if (!step) {
+      this.callbacks.onSubTargetProgress(null);
+      return;
+    }
+    const targets = this.getEffectiveStepTargets(step);
+    if (targets.length <= 1 || step.actionKind === 'apply_glue') {
+      this.callbacks.onSubTargetProgress(null);
+      return;
+    }
+    const doneIds = targets.filter((id) => this.completedSubTargets.has(id));
+    const remainingIds = targets.filter((id) => !this.completedSubTargets.has(id));
+    this.callbacks.onSubTargetProgress({
+      doneIds,
+      remainingIds,
+      totalCount: targets.length,
+    });
+  }
+
   private markSubTargetOrAdvance(partId: string, msg: string): void {
     const step = this.getActiveDeviceCase().steps[this.currentStepIndex];
     if (!step) return;
@@ -3826,7 +4052,22 @@ export class RepairSceneEngine {
       this.completedSubTargets.clear();
       this.advanceStep(msg);
     } else {
-      this.callbacks.onFeedbackToast('info', msg);
+      const lang = this.settings.language;
+      const ui = getUiText(lang);
+      const deviceCase = this.getActiveDeviceCase(lang);
+      const remainingIds = targets.filter((id) => !this.completedSubTargets.has(id));
+      const doneCount = targets.length - remainingIds.length;
+      const nextPartId = remainingIds[0];
+      const nextPartName = nextPartId ? (deviceCase.parts[nextPartId]?.name ?? nextPartId) : '';
+      this.emitSubTargetProgress();
+      this.emitPcbState();
+      this.emitCabinetPrompt();
+      this.syncSolderSessionForStep();
+      this.syncTrimSessionForStep();
+      const progressNote = nextPartName
+        ? ` · ${ui.engine.subTargetRemaining(doneCount, targets.length, nextPartName)}`
+        : '';
+      this.callbacks.onFeedbackToast('info', `${msg}${progressNote}`);
     }
   }
 
@@ -3874,6 +4115,7 @@ export class RepairSceneEngine {
     this.syncToolRigSubMode();
     this.emitPcbState();
     this.emitCabinetPrompt();
+    this.emitSubTargetProgress();
     this.refreshThermalSnapshot();
     this.emitPowerState();
     this.syncSolderSessionForStep();
@@ -4990,7 +5232,7 @@ export class RepairSceneEngine {
     }
   }
 
-  private syncSolderSessionForStep(): void {
+  private syncSolderSessionForStep(preferredPartId?: string): void {
     const lang = this.settings.language;
     const deviceCase = this.getActiveDeviceCase(lang);
     const step = deviceCase.steps[this.currentStepIndex];
@@ -5011,7 +5253,12 @@ export class RepairSceneEngine {
     }
 
     const targets = this.getEffectiveStepTargets(step);
-    const remainingPartId = targets.find((t) => !this.completedSubTargets.has(t)) ?? targets[0];
+    const remainingPartId =
+      (preferredPartId &&
+      targets.includes(preferredPartId) &&
+      !this.completedSubTargets.has(preferredPartId)
+        ? preferredPartId
+        : targets.find((t) => !this.completedSubTargets.has(t))) ?? targets[0];
     if (!remainingPartId) return;
 
     if (

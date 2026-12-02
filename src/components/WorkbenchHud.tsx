@@ -77,6 +77,7 @@ import {
   SparePartCatalogItem,
   SparePartId,
   SparePartsInventoryState,
+  StepSubTargetProgress,
   ThermalPalette,
   ThermalProbeState,
   ToolId,
@@ -130,6 +131,7 @@ interface WorkbenchHudProps {
   lastPayout: ServicePayoutSummary | null;
   cabinetPrompt: CabinetPromptState | null;
   cabinetOpen: boolean;
+  subTargetProgress?: StepSubTargetProgress | null;
   actionProgress: ActionProgressState | null;
   solderThermalState?: SolderThermalState | null;
   jumperWireState?: JumperWireState | null;
@@ -295,6 +297,7 @@ export function WorkbenchHud({
   lastPayout,
   cabinetPrompt,
   cabinetOpen,
+  subTargetProgress = null,
   actionProgress,
   solderThermalState = null,
   jumperWireState = null,
@@ -606,11 +609,11 @@ export function WorkbenchHud({
         </header>
 
         {/* Compact Active Step Guide Strip */}
-        <div className="pointer-events-auto w-full max-w-4xl rounded-xl border border-slate-800 bg-[#0e141f]/94 px-2.5 py-1 shadow-md">
+        <div className="pointer-events-auto w-full max-w-4xl rounded-xl border border-slate-800 bg-[#0e141f]/94 px-2.5 py-1.5 shadow-md">
           {!analysisCompleted ? (
-            <div className="flex flex-col @[640px]:flex-row @[640px]:items-center @[640px]:justify-between gap-0.5 @[640px]:gap-3">
-              <div className="min-w-0">
-                <div className="flex items-center gap-2 text-[11px] @[640px]:text-xs font-bold text-sky-300 truncate">
+            <div className="flex flex-col @[640px]:flex-row @[640px]:items-center @[640px]:justify-between gap-1 @[640px]:gap-3">
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] @[640px]:text-xs font-bold text-sky-300 whitespace-normal break-words leading-snug">
                   <span>
                     {lang === 'en'
                       ? 'Phase 1 · Workbench Fault Analysis (Locked Before Disassembly)'
@@ -619,7 +622,7 @@ export function WorkbenchHud({
                         : 'Fasa 1 · Analisis Kerosakan di Meja Kerja (Kunci Bongkar Aktif)'}
                   </span>
                 </div>
-                <p className="text-[11px] text-slate-200 leading-tight truncate">
+                <p className="text-[11px] text-slate-200 leading-snug whitespace-normal break-words mt-0.5">
                   {lang === 'en'
                     ? 'Inspect all 3 zones on the 3D device (or probe/thermal scan) before unlocking disassembly.'
                     : lang === 'id'
@@ -627,15 +630,15 @@ export function WorkbenchHud({
                       : 'Semak semua 3 zon pada peranti 3D (atau imbas DMM/termal) sebelum membuka kunci bongkar.'}
                 </p>
               </div>
-              <div className="hidden @[960px]:block max-w-xs truncate text-[11px] text-amber-300 shrink-0 font-semibold">
+              <div className="hidden @[960px]:block max-w-sm text-[11px] text-amber-300 shrink-0 font-semibold whitespace-normal break-words leading-snug">
                 {deviceCase.realLifeSymptom}
               </div>
             </div>
           ) : isCompleted ? (
             <div className="flex items-center justify-between gap-2 text-xs">
-              <div className="flex items-center gap-2 text-emerald-300 font-semibold truncate">
+              <div className="flex items-center gap-2 text-emerald-300 font-semibold min-w-0 whitespace-normal break-words leading-snug">
                 <CheckCircle2 className="h-4 w-4 shrink-0" />
-                <span className="truncate">{hud.stepCompletedBadge} · {hud.readyPowerTest}</span>
+                <span>{hud.stepCompletedBadge} · {hud.readyPowerTest}</span>
               </div>
               <button
                 onClick={onRestartDevice}
@@ -645,9 +648,9 @@ export function WorkbenchHud({
               </button>
             </div>
           ) : activeStep ? (
-            <div className="flex flex-col @[640px]:flex-row @[640px]:items-center @[640px]:justify-between gap-0.5 @[640px]:gap-3">
-              <div className="min-w-0">
-                <div className="flex items-center gap-2 text-[11px] @[640px]:text-xs font-bold text-amber-300 truncate">
+            <div className="flex flex-col @[640px]:flex-row @[640px]:items-center @[640px]:justify-between gap-1 @[640px]:gap-3">
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] @[640px]:text-xs font-bold text-amber-300 whitespace-normal break-words leading-snug">
                   <span>
                     {hud.stepPrefix} {currentStepIndex + 1}: {activeStep.title}
                   </span>
@@ -661,12 +664,28 @@ export function WorkbenchHud({
                       : ''}
                   </span>
                 </div>
-                <p className="text-[11px] text-slate-200 leading-tight truncate">
+                <p className="text-[11px] text-slate-200 leading-snug whitespace-normal break-words mt-0.5">
                   {activeStep.instruction}
                 </p>
+                {subTargetProgress && subTargetProgress.remainingIds.length > 0 && (
+                  <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] font-semibold text-amber-200 leading-snug">
+                    <span className="rounded bg-amber-500/20 border border-amber-400/40 px-1.5 py-0.5 font-mono-tabular text-amber-300">
+                      {subTargetProgress.doneIds.length}/{subTargetProgress.totalCount}
+                    </span>
+                    <span className="whitespace-normal break-words">
+                      {ui.engine.subTargetRemaining(
+                        subTargetProgress.doneIds.length,
+                        subTargetProgress.totalCount,
+                        subTargetProgress.remainingIds
+                          .map((id) => deviceCase.parts[id]?.name ?? id)
+                          .join(', '),
+                      )}
+                    </span>
+                  </div>
+                )}
               </div>
               {stepSpareParts.length > 0 ? (
-                <div className="flex items-center gap-1.5 shrink-0">
+                <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                   {stepSpareParts.map((sp) => {
                     const qty = inventory.stock[sp.id]?.quantity ?? 0;
                     const out = qty === 0;
@@ -681,7 +700,7 @@ export function WorkbenchHud({
                         }`}
                       >
                         <Package className="h-3 w-3 text-amber-400 shrink-0" />
-                        <span className="truncate max-w-[140px]">{sp.name.split(' (')[0]}</span>
+                        <span className="truncate max-w-[160px]">{sp.name.split(' (')[0]}</span>
                         <span
                           className={`font-mono-tabular ${
                             out ? 'text-red-300 font-bold' : 'text-emerald-300'
@@ -694,7 +713,7 @@ export function WorkbenchHud({
                   })}
                 </div>
               ) : (
-                <div className="hidden @[960px]:block max-w-xs truncate text-[11px] text-slate-400 shrink-0">
+                <div className="hidden @[960px]:block max-w-sm text-[11px] text-slate-400 shrink-0 whitespace-normal break-words leading-snug">
                   {extra.tipPrefix} {activeStep.realLifeTip}
                 </div>
               )}
@@ -705,7 +724,7 @@ export function WorkbenchHud({
         {/* 3D Component Cabinet Pickup Prompt */}
         {analysisCompleted && cabinetPrompt && !isCompleted && (
           <div
-            className={`pointer-events-auto flex w-full max-w-4xl items-center justify-between gap-2 rounded-xl border px-3 py-1.5 text-[11px] @[640px]:text-xs shadow-lg ${
+            className={`pointer-events-auto flex w-full max-w-4xl flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-1.5 text-[11px] @[640px]:text-xs shadow-lg ${
               cabinetPrompt.isStaged
                 ? 'border-emerald-500/50 bg-[#0d221c] text-emerald-100'
                 : cabinetPrompt.stockQty === 0
@@ -713,9 +732,9 @@ export function WorkbenchHud({
                   : 'border-amber-500/55 bg-[#20190d] text-amber-100'
             }`}
           >
-            <div className="flex items-center gap-2 min-w-0">
+            <div className="flex items-start gap-2 min-w-0 flex-1">
               <Package
-                className={`h-4 w-4 shrink-0 ${
+                className={`h-4 w-4 shrink-0 mt-0.5 ${
                   cabinetPrompt.isStaged
                     ? 'text-emerald-400'
                     : cabinetPrompt.stockQty === 0
@@ -723,7 +742,7 @@ export function WorkbenchHud({
                       : 'text-amber-400'
                 }`}
               />
-              <div className="min-w-0 truncate">
+              <div className="min-w-0 whitespace-normal break-words leading-snug">
                 <span className="font-bold">
                   {cabinetPrompt.isStaged ? hud.cabinetStagedTitle : hud.cabinetNeedPickupTitle}:
                 </span>{' '}
@@ -776,7 +795,7 @@ export function WorkbenchHud({
               </span>
             </div>
             <div className="flex items-center justify-between gap-2 text-xs">
-              <span className="font-bold text-slate-100 truncate">{actionProgress.phaseLabel}</span>
+              <span className="font-bold text-slate-100 whitespace-normal break-words">{actionProgress.phaseLabel}</span>
               <span className="text-[11px] text-slate-300 truncate shrink-0 max-w-[45%]">
                 {actionProgress.partName}
               </span>
@@ -787,7 +806,7 @@ export function WorkbenchHud({
                 style={{ width: `${Math.round(Math.min(1, Math.max(0, actionProgress.progress)) * 100)}%` }}
               />
             </div>
-            <div className="text-[10px] text-slate-400 truncate">{actionProgress.detailLabel}</div>
+            <div className="text-[10px] text-slate-400 whitespace-normal break-words leading-snug">{actionProgress.detailLabel}</div>
           </div>
         )}
 
@@ -1029,6 +1048,13 @@ export function WorkbenchHud({
                 <MultimeterWidget
                   mode={multimeterMode}
                   probe={multimeterProbe}
+                  requiredModeHint={
+                    diffProfiles[difficulty].showTargetHighlights &&
+                    analysisCompleted &&
+                    activeStep?.actionKind === 'measure_multimeter'
+                      ? (activeStep.requiredMultimeterMode ?? null)
+                      : null
+                  }
                   batteryLevel={toolMaintenance.tools.multimeter?.level ?? 100}
                   onModeChange={onMultimeterModeChange}
                   onOpenMaintenance={() => onOpenMaintenance('multimeter')}

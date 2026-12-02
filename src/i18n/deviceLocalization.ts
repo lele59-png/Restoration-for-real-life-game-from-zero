@@ -1325,10 +1325,15 @@ const DEVICE_OVERLAYS_EN: Record<DeviceId, DeviceCaseOverlay> = {
         instruction: 'Select Precision Driver (2) and click the midframe screws to lock down the EMI shield plate.',
         realLifeTip: 'Verify every screw length matches its hole before closing the rear glass.',
       },
+      sm_step_glue: {
+        title: 'Apply B-7000 Frame Adhesive Bead',
+        instruction: 'Select Liquid / Glue Tool (6) and click the chassis or Back Glass Panel to apply an even B-7000 adhesive bead around the frame edge before closing.',
+        realLifeTip: 'Lay a thin, uniform bead strictly along the outer frame lip so glue never reaches camera lenses or connectors.',
+      },
       sm_step_10: {
-        title: 'Reinstall Tempered Back Glass',
-        instruction: 'Select Inspect (1) and click the Back Glass Panel to close the Android chassis.',
-        realLifeTip: 'Always test boot, fast charging, cameras, and touch before applying permanent B7000 frame glue.',
+        title: 'Press & Seal Tempered Back Glass',
+        instruction: 'Select Inspect (1) and click the Back Glass Panel to seat and press it flush onto the glued frame.',
+        realLifeTip: 'Press every corner evenly so B-7000 adhesive bonds tightly with zero gaps.',
       },
       sm_step_11: {
         title: 'Power Test & USB-C Fast Charge Check',

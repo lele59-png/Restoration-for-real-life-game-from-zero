@@ -70,6 +70,7 @@ import {
   SparePartId,
   SparePartsInventoryState,
   SparePartTransaction,
+  StepSubTargetProgress,
   SupplySection,
   ThermalPalette,
   ThermalProbeState,
@@ -447,6 +448,7 @@ export default function App() {
   const [activeHint, setActiveHint] = useState<RepairHint | null>(null);
   const [cabinetPrompt, setCabinetPrompt] = useState<CabinetPromptState | null>(null);
   const [cabinetOpen, setCabinetOpen] = useState(false);
+  const [subTargetProgress, setSubTargetProgress] = useState<StepSubTargetProgress | null>(null);
   const [actionProgress, setActionProgress] = useState<ActionProgressState | null>(null);
   const [solderThermalState, setSolderThermalState] = useState<SolderThermalState | null>(null);
   const [jumperWireState, setJumperWireState] = useState<JumperWireState | null>(null);
@@ -821,12 +823,14 @@ export default function App() {
         setActiveHint(null);
       },
       onToolSelected: (tool) => setCurrentTool(tool),
+      onMultimeterModeChange: (mode) => setMultimeterMode(mode),
       onAnalysisStateChange: (completed) => setAnalysisCompleted(completed),
       onAnalysisFlipChange: (flipped) => setAnalysisFlipped(flipped),
       onPcbStateChange: (pcb) => setPcbState(pcb),
       onActionProgress: (state) => setActionProgress(state),
       onCabinetPromptChange: (prompt) => setCabinetPrompt(prompt),
       onCabinetOpenChange: (isOpen) => setCabinetOpen(isOpen),
+      onSubTargetProgress: (progress) => setSubTargetProgress(progress),
       onSolderThermalState: (state) => setSolderThermalState(state),
       onJumperWireState: (state) => setJumperWireState(state),
       onLeadTrimState: (state) => setLeadTrimState(state),
@@ -1166,6 +1170,8 @@ export default function App() {
       engine.syncInventoryStock(inventoryRef.current.stock);
       engine.syncToolMaintenance(toolMaintenanceRef.current);
       engine.setHotAirSettings(hotAirSettingsRef.current);
+      setMultimeterMode('dc_volts');
+      engine.setMultimeterMode('dc_volts');
       sessionStartRef.current = Date.now();
     });
 
@@ -1299,12 +1305,15 @@ export default function App() {
       setShortageNotice(null);
       setLastPayout(null);
       setToast(null);
+      setMultimeterMode('dc_volts');
+      setSubTargetProgress(null);
       setMultimeterProbe({ mode: 'dc_volts', partName: null, reading: null, timestamp: 0 });
       setRepairSessionId((n) => n + 1);
       sessionStartRef.current = Date.now();
       if (engineRef.current) {
         engineRef.current.loadDevice(id, targetDifficulty, resolvedModel, resolvedFault);
         engineRef.current.syncInventoryStock(inventoryRef.current.stock);
+        engineRef.current.setMultimeterMode('dc_volts');
         engineRef.current.setTool('inspect');
       } else {
         void tryEnterTrueLandscape(true);
@@ -2165,6 +2174,7 @@ export default function App() {
           lastPayout={lastPayout}
           cabinetPrompt={cabinetPrompt}
           cabinetOpen={cabinetOpen}
+          subTargetProgress={subTargetProgress}
           actionProgress={actionProgress}
           solderThermalState={solderThermalState}
           jumperWireState={jumperWireState}

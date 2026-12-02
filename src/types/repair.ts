@@ -638,3 +638,8 @@ export interface PowerTestProgressState {
   tempText: string;
 }
 
+export interface StepSubTargetProgress {
+  doneIds: string[];
+  remainingIds: string[];
+  totalCount: number;
+}

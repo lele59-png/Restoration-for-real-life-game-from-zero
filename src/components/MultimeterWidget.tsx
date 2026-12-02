@@ -5,6 +5,7 @@ import { AppLanguage, MultimeterMode, MultimeterProbeState } from '../types/repa
 interface MultimeterWidgetProps {
   mode: MultimeterMode;
   probe: MultimeterProbeState;
+  requiredModeHint?: MultimeterMode | null;
   batteryLevel?: number;
   language?: AppLanguage;
   onModeChange: (mode: MultimeterMode) => void;
@@ -41,6 +42,7 @@ const BATTERY_COPY: Record<
 export function MultimeterWidget({
   mode,
   probe,
+  requiredModeHint = null,
   batteryLevel = 100,
   language = 'ms',
   onModeChange,
@@ -110,6 +112,7 @@ export function MultimeterWidget({
       <div className="grid grid-cols-4 gap-1">
         {MODE_ORDER.map((id) => {
           const active = mode === id;
+          const isSuggested = !active && requiredModeHint === id;
           const m = modes[id];
           return (
             <button
@@ -118,7 +121,9 @@ export function MultimeterWidget({
               className={`rounded-md py-1 text-center transition-colors ${
                 active
                   ? 'bg-amber-500 text-slate-950 font-bold'
-                  : 'bg-slate-800/90 text-slate-300 hover:bg-slate-700'
+                  : isSuggested
+                    ? 'bg-sky-500/25 text-sky-200 ring-1 ring-sky-400 hover:bg-sky-500/35'
+                    : 'bg-slate-800/90 text-slate-300 hover:bg-slate-700'
               }`}
             >
               <div className="font-mono-tabular text-[10px] @[640px]:text-[11px]">{m.short}</div>
@@ -148,7 +153,7 @@ export function MultimeterWidget({
 
       {/* Real-Life Interpretation */}
       {reading && !isDead && (
-        <div className="phone-hide-verbose mt-1.5 border-t border-slate-800 pt-1 text-[10px] leading-snug text-slate-200 line-clamp-2">
+        <div className="mt-1.5 border-t border-slate-800 pt-1 text-[10px] leading-snug text-slate-200 whitespace-normal break-words">
           {reading.interpretation}
         </div>
       )}

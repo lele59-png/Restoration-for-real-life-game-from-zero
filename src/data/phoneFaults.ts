@@ -347,19 +347,19 @@ export function applyPhoneFaultCaseOverlay(
       },
       {
         id: 'pf_step_unscrew',
-        title: T(lang, 'Buka 2 Skrup Pentalobe (P2)', 'Lepas 2 Sekrup Pentalobe (P2)', 'Remove 2 Pentalobe Screws (P2)'),
+        title: T(lang, 'Buka 2 Skru Pentalobe (P2)', 'Lepas 2 Sekrup Pentalobe (P2)', 'Remove 2 Pentalobe Screws (P2)'),
         actionKind: 'unscrew',
         requiredTool: 'screwdriver',
         targetPartIds: [pIds.screwId],
         instruction: T(
           lang,
-          'Pilih Pemutar Skru (2) dan klik kedua-dua skrup Pentalobe di bahagian bawah.',
+          'Pilih Pemutar Skru (2) dan klik kedua-dua skru Pentalobe di bahagian bawah.',
           'Pilih Obeng Presisi (2) dan klik kedua sekrup Pentalobe di bawah.',
           'Select Precision Driver (2) and remove both bottom Pentalobe screws.',
         ),
         realLifeTip: T(
           lang,
-          'Guna mata Pentalobe 0.8mm khas agar kepala skrup tidak haus.',
+          'Guna mata Pentalobe 0.8mm khas agar kepala skru tidak haus.',
           'Pakai mata obeng Pentalobe 0.8mm agar kepala sekrup tidak aus.',
           'Use a 0.8mm P2 driver so titanium screw heads never strip.',
         ),
@@ -397,7 +397,7 @@ export function applyPhoneFaultCaseOverlay(
         ),
         realLifeTip: T(
           lang,
-          'Susun skrup pelat EMI mengikut panjang supaya tidak merosakkan lapisan PCB.',
+          'Susun skru pelat EMI mengikut panjang supaya tidak merosakkan lapisan PCB.',
           'Susun sekrup pelat EMI sesuai panjangnya agar tidak merusak PCB.',
           'Keep Tri-Point shield screws organized by length to prevent long-screw damage.',
         ),
@@ -559,17 +559,17 @@ export function applyPhoneFaultCaseOverlay(
       },
       {
         id: 'pf_step_fasten',
-        title: T(lang, 'Ketatkan 2 Skrup Pentalobe (P2)', 'Kencangkan 2 Sekrup Pentalobe (P2)', 'Fasten 2 Pentalobe Screws'),
+        title: T(lang, 'Ketatkan 2 Skru Pentalobe (P2)', 'Kencangkan 2 Sekrup Pentalobe (P2)', 'Fasten 2 Pentalobe Screws'),
         actionKind: 'fasten_screws',
         requiredTool: 'screwdriver',
         targetPartIds: [pIds.screwId],
         instruction: T(
           lang,
-          'Pilih Pemutar Skru (2) dan klik kedua-dua skrup Pentalobe di bahagian bawah.',
+          'Pilih Pemutar Skru (2) dan klik kedua-dua skru Pentalobe di bahagian bawah.',
           'Pilih Obeng Presisi (2) dan klik sekrup Pentalobe bawah.',
           'Select Precision Driver (2) and fasten both bottom Pentalobe screws.',
         ),
-        realLifeTip: T(lang, 'Jangan pusing terlalu kuat agar skrup kecil tidak haus.', 'Putar dengan torsi halus.', 'Snug gently without over-torquing.'),
+        realLifeTip: T(lang, 'Jangan pusing terlalu kuat agar skru kecil tidak haus.', 'Putar dengan torsi halus.', 'Snug gently without over-torquing.'),
       },
     );
   } else {
@@ -673,14 +673,14 @@ export function applyPhoneFaultCaseOverlay(
     diagRepairSteps = [
       {
         id: 'pf_swb_measure',
-        title: T(lang, 'Ukur Voltan Baterai Kembung (DC V)', 'Ukur Tegangan Baterai Kembung (DC V)', 'Measure Swollen Battery (DC V)'),
+        title: T(lang, 'Ukur Voltan Bateri Kembung (DC V)', 'Ukur Tegangan Baterai Kembung (DC V)', 'Measure Swollen Battery (DC V)'),
         actionKind: 'measure_multimeter',
         requiredTool: 'multimeter',
         requiredMultimeterMode: 'dc_volts',
         targetPartIds: [pIds.batteryId],
         instruction: T(
           lang,
-          'Pilih Multimeter (4), set ke DC Volts (V⎓), dan sentuh Baterai kembung untuk sahkan voltan jatuh.',
+          'Pilih Multimeter (4), set ke DC Volts (V⎓), dan sentuh Bateri kembung untuk sahkan voltan jatuh.',
           'Pilih Multimeter (4), atur ke DC Volts (V⎓), dan sentuh Baterai kembung untuk mengecek tegangannya.',
           'Select Multimeter (4), set to DC Volts (V⎓), and probe the swollen battery.',
         ),

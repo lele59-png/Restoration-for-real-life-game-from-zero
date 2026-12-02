@@ -872,6 +872,7 @@ export interface UiTextDictionary {
     wrongToolInspect: (partName: string, note: string) => string;
     multimeterWrongMode: (reqMode: MultimeterMode) => string;
     multimeterMeasured: (partName: string, display: string, unit: string, interp: string) => string;
+    subTargetRemaining: (doneCount: number, totalCount: number, nextPartName: string) => string;
     esdSecured: string;
     dischargedSuccess: (partName: string) => string;
     batteryDisconnected: (partName: string) => string;
@@ -973,6 +974,27 @@ export interface UiTextDictionary {
     };
   };
 }
+
+const MULTIMETER_MODE_DISPLAY: Record<AppLanguage, Record<MultimeterMode, string>> = {
+  ms: {
+    dc_volts: 'DC Volts (V⎓)',
+    resistance: 'Rintangan (Ω)',
+    continuity: 'Keterusan (🔊)',
+    capacitance: 'Kapasitans (µF)',
+  },
+  id: {
+    dc_volts: 'DC Volts (V⎓)',
+    resistance: 'Resistansi (Ω)',
+    continuity: 'Kontinuitas (🔊)',
+    capacitance: 'Kapasitansi (µF)',
+  },
+  en: {
+    dc_volts: 'DC Volts (V⎓)',
+    resistance: 'Resistance (Ω)',
+    continuity: 'Continuity (🔊)',
+    capacitance: 'Capacitance (µF)',
+  },
+};
 
 export const UI_TEXT: Record<AppLanguage, UiTextDictionary> = {
   ms: {
@@ -1304,8 +1326,11 @@ export const UI_TEXT: Record<AppLanguage, UiTextDictionary> = {
       thermalCoverWarning: (p) => `Kamera Termal pada ${p}: Penutup memantul sinar IR — buka penutup dahulu!`,
       thermalInspectInfo: (p, t, d) => `Imbasan IR ${p} (${t.toFixed(1)}°C): ${d}`,
       wrongToolInspect: (p, n) => `${p} — ${n}`,
-      multimeterWrongMode: (m) => `Tukar julat Multimeter ke mode ${m.toUpperCase()} di widget sebelah kanan dahulu!`,
+      multimeterWrongMode: (m) =>
+        `Tukar julat Multimeter ke mode ${MULTIMETER_MODE_DISPLAY.ms[m]} di widget sebelah kanan dahulu!`,
       multimeterMeasured: (p, d, u, i) => `Multimeter ${p}: ${d} ${u} — ${i}`,
+      subTargetRemaining: (done, total, nextPartName) =>
+        `(${done}/${total}) Seterusnya: ${nextPartName}`,
       esdSecured: 'Gelang anti-statik ESD dipasang & dibumikan ke meja kerja dengan selamat.',
       dischargedSuccess: (p) => `Muatan ${p} dinyahcas dengan selamat! Voltan turun ke <1V DC.`,
       batteryDisconnected: (p) => `Penyambung FPC ${p} diputuskan dengan selamat.`,
@@ -1336,7 +1361,7 @@ export const UI_TEXT: Record<AppLanguage, UiTextDictionary> = {
         `Langkah ${num}: Fokus pada kategori ${focus}. Semak penggunaan alat ${tool}${modeNote}.`,
       hintDetailed: (partName, instruction) => `Sasarkan komponen "${partName}". ${instruction}`,
       hintFallbackCategory: 'Komponen Sasaran',
-      hintMultimeterModeNote: (m) => ` (mode ${m})`,
+      hintMultimeterModeNote: (m) => ` (mode ${MULTIMETER_MODE_DISPLAY.ms[m]})`,
       powerState: {
         hvDischargedStatus: 'Nyahcas Selamat',
         hvChargedStatus: 'Voltan Tinggi Berbahaya',
@@ -1738,8 +1763,11 @@ export const UI_TEXT: Record<AppLanguage, UiTextDictionary> = {
       thermalCoverWarning: (p) => `Kamera Termal pada ${p}: Casing memantulkan sinar IR — buka penutup dahulu!`,
       thermalInspectInfo: (p, t, d) => `Pindai IR ${p} (${t.toFixed(1)}°C): ${d}`,
       wrongToolInspect: (p, n) => `${p} — ${n}`,
-      multimeterWrongMode: (m) => `Pindahkan dial Multimeter ke mode ${m.toUpperCase()} di widget kanan dahulu!`,
+      multimeterWrongMode: (m) =>
+        `Pindahkan dial Multimeter ke mode ${MULTIMETER_MODE_DISPLAY.id[m]} di widget kanan dahulu!`,
       multimeterMeasured: (p, d, u, i) => `Multimeter ${p}: ${d} ${u} — ${i}`,
+      subTargetRemaining: (done, total, nextPartName) =>
+        `(${done}/${total}) Selanjutnya: ${nextPartName}`,
       esdSecured: 'Gelang anti-statis ESD terpasang dan terhubung aman ke ground meja.',
       dischargedSuccess: (p) => `Muatan ${p} dikosongkan dengan aman! Tegangan turun ke <1V DC.`,
       batteryDisconnected: (p) => `Konektor FPC ${p} berhasil diputus dengan aman.`,
@@ -1770,7 +1798,7 @@ export const UI_TEXT: Record<AppLanguage, UiTextDictionary> = {
         `Langkah ${num}: Fokus ke kategori ${focus}. Gunakan alat ${tool}${modeNote}.`,
       hintDetailed: (partName, instruction) => `Target komponen "${partName}". ${instruction}`,
       hintFallbackCategory: 'Komponen Target',
-      hintMultimeterModeNote: (m) => ` (mode ${m})`,
+      hintMultimeterModeNote: (m) => ` (mode ${MULTIMETER_MODE_DISPLAY.id[m]})`,
       powerState: {
         hvDischargedStatus: 'Aman Terkosongkan',
         hvChargedStatus: 'Tegangan Tinggi Berbahaya',
@@ -2172,8 +2200,11 @@ export const UI_TEXT: Record<AppLanguage, UiTextDictionary> = {
       thermalCoverWarning: (p) => `IR Thermal on ${p}: Outer cover reflects IR — remove cover first!`,
       thermalInspectInfo: (p, t, d) => `IR Scan ${p} (${t.toFixed(1)}°C): ${d}`,
       wrongToolInspect: (p, n) => `${p} — ${n}`,
-      multimeterWrongMode: (m) => `Switch Multimeter dial to ${m.toUpperCase()} in the right-hand meter widget first!`,
+      multimeterWrongMode: (m) =>
+        `Switch Multimeter dial to ${MULTIMETER_MODE_DISPLAY.en[m]} in the right-hand meter widget first!`,
       multimeterMeasured: (p, d, u, i) => `Multimeter ${p}: ${d} ${u} — ${i}`,
+      subTargetRemaining: (done, total, nextPartName) =>
+        `(${done}/${total}) Next: ${nextPartName}`,
       esdSecured: 'ESD anti-static wrist strap attached and grounded to workbench safely.',
       dischargedSuccess: (p) => `${p} safely discharged! Voltage dropped below 1V DC.`,
       batteryDisconnected: (p) => `${p} FPC connector safely unplugged.`,
@@ -2204,7 +2235,7 @@ export const UI_TEXT: Record<AppLanguage, UiTextDictionary> = {
         `Step ${num}: Focus on ${focus}. Use ${tool}${modeNote}.`,
       hintDetailed: (partName, instruction) => `Target "${partName}". ${instruction}`,
       hintFallbackCategory: 'Target Part',
-      hintMultimeterModeNote: (m) => ` (${m} mode)`,
+      hintMultimeterModeNote: (m) => ` (${MULTIMETER_MODE_DISPLAY.en[m]})`,
       powerState: {
         hvDischargedStatus: 'Safely Discharged',
         hvChargedStatus: 'High Voltage Live',
