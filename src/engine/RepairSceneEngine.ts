@@ -23,6 +23,7 @@ import {
   MultimeterProbeState,
   PartMountKind,
   PartSpec,
+  PcbState,
   PerformanceTelemetry,
   PhoneFaultType,
   PhoneModelId,
@@ -45,7 +46,7 @@ import {
 } from '../types/repair';
 import { getRequiredJumperGauge, getTraceLineLabel } from '../data/phoneFaults';
 import { createRoundedSlabGeo } from './geoUtils';
-import { getPartMountKind } from '../data/devices';
+import { getPartMountKind, THT_PART_IDS } from '../data/devices';
 import {
   createDefaultToolMaintenanceState,
   TOOL_MAINTENANCE_SPECS,
@@ -170,6 +171,7 @@ export interface EngineCallbacks {
   onPowerTestProgress?: (state: PowerTestProgressState | null) => void;
   onAnalysisStateChange?: (completed: boolean) => void;
   onAnalysisFlipChange?: (flipped: boolean) => void;
+  onPcbStateChange?: (state: PcbState) => void;
   onContextLost: (lost: boolean) => void;
   onReady?: () => void;
 }
@@ -230,6 +232,11 @@ export class RepairSceneEngine {
   private glueApplied = false;
   private displayFlipCurrent = 0;
   private displayFlipTarget = 0;
+  private pcbOpenTarget = 0;
+  private pcbOpenCurrent = 0;
+  private pcbFlipTarget = 0;
+  private pcbFlipCurrent = 0;
+  private pendingPinRefocus: 'solder' | 'trim' | null = null;
   private analysisCompleted = false;
   private analysisFocusPoint: VisualCheckPoint | null = null;
   private analysisMarkerGroup!: THREE.Group;
@@ -274,6 +281,9 @@ export class RepairSceneEngine {
     partId: string;
     partName: string;
     mountKind: PartMountKind;
+    upsideDown: boolean;
+    parentGroup: THREE.Group | null;
+    localPins: THREE.Vector3[];
     phase: 'desolder' | 'solder' | 'reflow' | 'tin_pad' | 'solder_jumper';
     pins: THREE.Vector3[];
     pinTempsC: number[];
@@ -293,6 +303,9 @@ export class RepairSceneEngine {
     stepId: string;
     partId: string;
     partName: string;
+    upsideDown: boolean;
+    parentGroup: THREE.Group | null;
+    localPins: THREE.Vector3[];
     pins: THREE.Vector3[];
     trimmedPins: boolean[];
     activePinIndex: number;
@@ -658,6 +671,7 @@ export class RepairSceneEngine {
   ): void {
     this.setThermalViewActive(false);
     this.disposeThermalMaterials();
+    this.toolRig.setPcbJointContainer(null);
 
     if (this.assembly) {
       this.scene.remove(this.assembly.root);
@@ -692,6 +706,11 @@ export class RepairSceneEngine {
     this.glueApplied = false;
     this.displayFlipCurrent = 0;
     this.displayFlipTarget = 0;
+    this.pcbOpenTarget = 0;
+    this.pcbOpenCurrent = 0;
+    this.pcbFlipTarget = 0;
+    this.pcbFlipCurrent = 0;
+    this.pendingPinRefocus = null;
     this.analysisCompleted = false;
     this.analysisFocusPoint = null;
     if (this.analysisMarkerGroup) {
@@ -788,6 +807,7 @@ export class RepairSceneEngine {
     this.callbacks.onPowerTestProgress?.(null);
     this.callbacks.onAnalysisStateChange?.(false);
     this.callbacks.onAnalysisFlipChange?.(false);
+    this.emitPcbState();
     this.emitCabinetPrompt();
     this.emitPowerState();
     this.syncSolderSessionForStep();
@@ -1410,6 +1430,165 @@ export class RepairSceneEngine {
     };
   }
 
+  public focusMultimeterPins(blackPin: THREE.Vector3, redPin: THREE.Vector3): void {
+    const width = this.container.clientWidth || window.innerWidth;
+    const height = this.container.clientHeight || window.innerHeight;
+    const isShortLandscape = height < 460 || width / Math.max(1, height) > 1.9;
+    const zoomScale = isShortLandscape ? 1.14 : 1.0;
+
+    const midX = (blackPin.x + redPin.x) * 0.5;
+    const midY = (blackPin.y + redPin.y) * 0.5;
+    const midZ = (blackPin.z + redPin.z) * 0.5;
+    const span = blackPin.distanceTo(redPin);
+    const distMul = Math.max(0.84, Math.min(1.45, 0.72 + span * 0.62)) * zoomScale;
+
+    _camGoalTarget.set(midX, midY + 0.02, midZ);
+    _camGoalPos.set(
+      midX + 0.16 * distMul,
+      midY + 0.96 * distMul,
+      midZ + 0.72 * distMul,
+    );
+    this.camTransitionActive = true;
+  }
+
+  public getPcbState(): PcbState {
+    const rig = this.assembly?.pcbAssembly;
+    if (!rig) {
+      return {
+        supported: false,
+        opened: false,
+        flipped: false,
+        coverRemoved: true,
+        needsFlipForCurrentStep: false,
+        needsSeatForCurrentStep: false,
+      };
+    }
+
+    const coverNode = rig.coverPartId ? this.assembly?.parts.get(rig.coverPartId) : null;
+    const coverRemoved = coverNode ? coverNode.targetRemoved >= 0.5 : this.isDeviceCoverRemoved();
+    const opened = this.pcbOpenTarget >= 0.5;
+    const flipped = this.pcbFlipTarget >= 0.5;
+    const step = this.getActiveDeviceCase()?.steps[this.currentStepIndex];
+
+    let needsFlipForCurrentStep = false;
+    let needsSeatForCurrentStep = false;
+    if (step) {
+      const targets = this.getEffectiveStepTargets(step);
+      const isThtStep =
+        (step.actionKind === 'desolder_replace' ||
+          step.actionKind === 'reflow_solder' ||
+          step.actionKind === 'trim_leads') &&
+        targets.some((id) => THT_PART_IDS.has(id) || getPartMountKind(this.deviceId, id) === 'tht');
+      if (isThtStep && !flipped) {
+        needsFlipForCurrentStep = true;
+      }
+      if (
+        (step.actionKind === 'fasten_screws' ||
+          step.actionKind === 'reinstall_cover' ||
+          step.actionKind === 'power_test') &&
+        (opened || flipped)
+      ) {
+        needsSeatForCurrentStep = true;
+      }
+    }
+
+    return {
+      supported: true,
+      opened,
+      flipped,
+      coverRemoved,
+      needsFlipForCurrentStep,
+      needsSeatForCurrentStep,
+    };
+  }
+
+  private emitPcbState(): void {
+    this.callbacks.onPcbStateChange?.(this.getPcbState());
+  }
+
+  public togglePcbOpen(): void {
+    const rig = this.assembly?.pcbAssembly;
+    if (!rig || this.repairFailed || this.activeSequence) return;
+    const lang = this.settings.language;
+    const ui = getUiText(lang);
+
+    if (!this.analysisCompleted) {
+      repairAudio.playErrorBuzz();
+      this.callbacks.onFeedbackToast('warning', this.getAnalysisGateMessage(lang));
+      return;
+    }
+
+    const state = this.getPcbState();
+    if (!state.opened && !state.coverRemoved) {
+      repairAudio.playErrorBuzz();
+      this.callbacks.onFeedbackToast('warning', ui.engine.needCoverBeforePcbOpen);
+      return;
+    }
+
+    if (this.solderSession?.isTouching) {
+      this.solderSession.isTouching = false;
+      this.controls.enabled = true;
+      this.toolRig.endScriptedMode();
+    }
+
+    if (state.opened) {
+      this.pcbFlipTarget = 0;
+      this.pcbOpenTarget = 0;
+      this.callbacks.onFeedbackToast('info', ui.engine.pcbSeatedToast);
+    } else {
+      this.pcbOpenTarget = 1;
+      this.callbacks.onFeedbackToast('info', ui.engine.pcbOpenedToast);
+    }
+
+    repairAudio.unlock();
+    repairAudio.playCoverSnap(this.deviceId, 'connector');
+    if (this.solderSession) this.pendingPinRefocus = 'solder';
+    else if (this.trimSession) this.pendingPinRefocus = 'trim';
+    this.emitPcbState();
+  }
+
+  public togglePcbFlip(): void {
+    const rig = this.assembly?.pcbAssembly;
+    if (!rig || this.repairFailed || this.activeSequence) return;
+    const lang = this.settings.language;
+    const ui = getUiText(lang);
+
+    if (!this.analysisCompleted) {
+      repairAudio.playErrorBuzz();
+      this.callbacks.onFeedbackToast('warning', this.getAnalysisGateMessage(lang));
+      return;
+    }
+
+    const state = this.getPcbState();
+    if (!state.coverRemoved) {
+      repairAudio.playErrorBuzz();
+      this.callbacks.onFeedbackToast('warning', ui.engine.needCoverBeforePcbOpen);
+      return;
+    }
+    if (!state.opened) {
+      repairAudio.playErrorBuzz();
+      this.callbacks.onFeedbackToast('warning', ui.engine.needPcbOpenForFlip);
+      return;
+    }
+
+    if (this.solderSession?.isTouching) {
+      this.solderSession.isTouching = false;
+      this.controls.enabled = true;
+      this.toolRig.endScriptedMode();
+    }
+
+    this.pcbFlipTarget = state.flipped ? 0 : 1;
+    repairAudio.unlock();
+    repairAudio.playCoverSnap(this.deviceId, 'connector');
+    this.callbacks.onFeedbackToast(
+      'info',
+      this.pcbFlipTarget >= 0.5 ? ui.engine.pcbFlippedToast : ui.engine.pcbReturnedToast,
+    );
+    if (this.solderSession) this.pendingPinRefocus = 'solder';
+    else if (this.trimSession) this.pendingPinRefocus = 'trim';
+    this.emitPcbState();
+  }
+
   public focusSolderPins(pinIndex?: number): void {
     const s = this.solderSession;
     if (!s || s.pins.length === 0) return;
@@ -1596,6 +1775,16 @@ export class RepairSceneEngine {
 
     if (!currentStep || currentStep.actionKind !== 'power_test') {
       this.registerMistake(null, ui.engine.powerTestBlocked);
+      return;
+    }
+
+    if (
+      this.assembly?.pcbAssembly &&
+      (this.pcbOpenTarget >= 0.5 || this.pcbFlipTarget >= 0.5)
+    ) {
+      repairAudio.playErrorBuzz();
+      this.callbacks.onFeedbackToast('warning', ui.engine.needPcbSeatBeforeClose);
+      this.emitPcbState();
       return;
     }
 
@@ -2069,6 +2258,44 @@ export class RepairSceneEngine {
     ) {
       this.safetyMistakes++;
       this.registerMistake(hitPoint, ui.engine.needEsdWarning);
+      return false;
+    }
+
+    const screwCoverPair: Record<string, string> = {
+      sm_screws: 'sm_backcover',
+      s4g_screws: 's4g_backcover',
+      pb_screws: 'pb_cover',
+    };
+    const reqCoverForScrew = screwCoverPair[partId];
+    if (reqCoverForScrew) {
+      const coverNode = this.assembly?.parts.get(reqCoverForScrew);
+      if (coverNode && coverNode.targetRemoved < 0.5) {
+        this.safetyMistakes++;
+        this.registerMistake(hitPoint, `${ui.engine.coverFirstForScrews} (${partSpec.name})`);
+        return false;
+      }
+    }
+
+    const isThtWorkStep =
+      (step.actionKind === 'desolder_replace' ||
+        step.actionKind === 'reflow_solder' ||
+        step.actionKind === 'trim_leads') &&
+      (THT_PART_IDS.has(partId) || getPartMountKind(this.deviceId, partId) === 'tht');
+    if (isThtWorkStep && this.assembly?.pcbAssembly && this.pcbFlipTarget < 0.5) {
+      repairAudio.playErrorBuzz();
+      this.callbacks.onFeedbackToast('warning', `${ui.engine.needPcbFlipForTht} (${partSpec.name})`);
+      this.emitPcbState();
+      return false;
+    }
+
+    if (
+      (step.actionKind === 'fasten_screws' || step.actionKind === 'reinstall_cover') &&
+      this.assembly?.pcbAssembly &&
+      (this.pcbOpenTarget >= 0.5 || this.pcbFlipTarget >= 0.5)
+    ) {
+      repairAudio.playErrorBuzz();
+      this.callbacks.onFeedbackToast('warning', ui.engine.needPcbSeatBeforeClose);
+      this.emitPcbState();
       return false;
     }
 
@@ -2739,9 +2966,18 @@ export class RepairSceneEngine {
         hitPoint,
         this.phoneFault,
       );
-      const partOffset = partNode.group.position;
-      coords.blackPin.add(partOffset);
-      coords.redPin.add(partOffset);
+      const partParent = partNode.group.parent;
+      if (partParent) {
+        partParent.updateMatrixWorld(true);
+        coords.blackPin.add(partNode.group.position).applyMatrix4(partParent.matrixWorld);
+        coords.redPin.add(partNode.group.position).applyMatrix4(partParent.matrixWorld);
+      } else {
+        const partOffset = partNode.group.position;
+        coords.blackPin.add(partOffset);
+        coords.redPin.add(partOffset);
+      }
+
+      this.focusMultimeterPins(coords.blackPin, coords.redPin);
 
       this.startSequence({
         kind: 'measure_multimeter',
@@ -2968,6 +3204,44 @@ export class RepairSceneEngine {
       return;
     }
 
+    const screwCoverPair: Record<string, string> = {
+      sm_screws: 'sm_backcover',
+      s4g_screws: 's4g_backcover',
+      pb_screws: 'pb_cover',
+    };
+    const reqCoverForScrew = screwCoverPair[partId];
+    if (reqCoverForScrew) {
+      const coverNode = this.assembly?.parts.get(reqCoverForScrew);
+      if (coverNode && coverNode.targetRemoved < 0.5) {
+        this.safetyMistakes++;
+        this.registerMistake(hitPoint, `${ui.engine.coverFirstForScrews} (${partSpec.name})`);
+        return;
+      }
+    }
+
+    if (
+      (step.actionKind === 'fasten_screws' || step.actionKind === 'reinstall_cover') &&
+      this.assembly?.pcbAssembly &&
+      (this.pcbOpenTarget >= 0.5 || this.pcbFlipTarget >= 0.5)
+    ) {
+      repairAudio.playErrorBuzz();
+      this.callbacks.onFeedbackToast('warning', ui.engine.needPcbSeatBeforeClose);
+      this.emitPcbState();
+      return;
+    }
+
+    const isThtStepForPart =
+      (step.actionKind === 'desolder_replace' ||
+        step.actionKind === 'reflow_solder' ||
+        step.actionKind === 'trim_leads') &&
+      (THT_PART_IDS.has(partId) || getPartMountKind(this.deviceId, partId) === 'tht');
+    if (isThtStepForPart && this.assembly?.pcbAssembly && this.pcbFlipTarget < 0.5) {
+      repairAudio.playErrorBuzz();
+      this.callbacks.onFeedbackToast('warning', `${ui.engine.needPcbFlipForTht} (${partSpec.name})`);
+      this.emitPcbState();
+      return;
+    }
+
     // 4. Require picking replacement parts / consumables from the 3D Almari Komponen first!
     const neededSpareId = getRequiredSparePartForStep(this.deviceId, step.actionKind, partId);
     if (
@@ -2994,12 +3268,26 @@ export class RepairSceneEngine {
       hitPoint,
       this.phoneFault,
     );
-    const partOffset = partNode.group.position;
-    coords.blackPin.add(partOffset);
-    coords.redPin.add(partOffset);
-    coords.installTarget.add(partOffset);
-    coords.solderPins.forEach((p) => p.add(partOffset));
-    coords.cleanPoints.forEach((p) => p.add(partOffset));
+    const partParent = partNode.group.parent;
+    if (partParent) {
+      partParent.updateMatrixWorld(true);
+      coords.blackPin.add(partNode.group.position).applyMatrix4(partParent.matrixWorld);
+      coords.redPin.add(partNode.group.position).applyMatrix4(partParent.matrixWorld);
+      coords.installTarget.add(partNode.group.position).applyMatrix4(partParent.matrixWorld);
+      coords.solderPins.forEach((p) => p.add(partNode.group.position).applyMatrix4(partParent.matrixWorld));
+      coords.thtUndersidePins.forEach((p) =>
+        p.add(partNode.group.position).applyMatrix4(partParent.matrixWorld),
+      );
+      coords.cleanPoints.forEach((p) => p.add(partNode.group.position).applyMatrix4(partParent.matrixWorld));
+    } else {
+      const partOffset = partNode.group.position;
+      coords.blackPin.add(partOffset);
+      coords.redPin.add(partOffset);
+      coords.installTarget.add(partOffset);
+      coords.solderPins.forEach((p) => p.add(partOffset));
+      coords.thtUndersidePins.forEach((p) => p.add(partOffset));
+      coords.cleanPoints.forEach((p) => p.add(partOffset));
+    }
 
     const getScrewWorldPositions = (): THREE.Vector3[] => {
       if (!partNode.screwMeshes || partNode.screwMeshes.length === 0) {
@@ -3584,6 +3872,7 @@ export class RepairSceneEngine {
       this.emitToolWear(completedStep.requiredTool, 1);
     }
     this.syncToolRigSubMode();
+    this.emitPcbState();
     this.emitCabinetPrompt();
     this.refreshThermalSnapshot();
     this.emitPowerState();
@@ -4535,6 +4824,47 @@ export class RepairSceneEngine {
         }
       });
 
+      // Interactive PCB Open (lift) + Flip 180° (lift before flip; unflip before seating!)
+      if (this.assembly.pcbAssembly) {
+        const rig = this.assembly.pcbAssembly;
+        const effectiveOpenTarget =
+          this.pcbOpenTarget < 0.5 && this.pcbFlipCurrent > 0.18 ? 1 : this.pcbOpenTarget;
+        const effectiveFlipTarget =
+          this.pcbFlipTarget >= 0.5 && this.pcbOpenCurrent < 0.72 ? 0 : this.pcbFlipTarget;
+
+        this.pcbOpenCurrent = THREE.MathUtils.damp(
+          this.pcbOpenCurrent,
+          effectiveOpenTarget,
+          6.8,
+          delta,
+        );
+        this.pcbFlipCurrent = THREE.MathUtils.damp(
+          this.pcbFlipCurrent,
+          effectiveFlipTarget,
+          6.2,
+          delta,
+        );
+
+        rig.pivot.position.lerpVectors(rig.restingPos, rig.openedPos, this.pcbOpenCurrent);
+        rig.pivot.rotation[rig.flipAxis] = rig.flipSign * Math.PI * this.pcbFlipCurrent;
+        rig.pivot.updateMatrixWorld(true);
+      }
+      this.refreshActivePinWorldPositions();
+
+      if (
+        this.pendingPinRefocus &&
+        Math.abs(this.pcbOpenCurrent - this.pcbOpenTarget) < 0.035 &&
+        Math.abs(this.pcbFlipCurrent - this.pcbFlipTarget) < 0.035
+      ) {
+        const mode = this.pendingPinRefocus;
+        this.pendingPinRefocus = null;
+        if (mode === 'solder' && this.solderSession) {
+          this.focusSolderPins(this.solderSession.activePinIndex);
+        } else if (mode === 'trim' && this.trimSession) {
+          this.focusLeadTrimPins(this.trimSession.activePinIndex);
+        }
+      }
+
       // Spin cooling fans smoothly when device is powered on!
       if (this.poweredOn && this.assembly.animatedFans.length > 0) {
         this.assembly.animatedFans.forEach((fan) => {
@@ -4635,6 +4965,31 @@ export class RepairSceneEngine {
     }
   }
 
+  private refreshActivePinWorldPositions(): void {
+    if (this.solderSession) {
+      const parent = this.solderSession.parentGroup;
+      if (parent) {
+        parent.updateMatrixWorld(true);
+        for (let i = 0; i < this.solderSession.localPins.length; i++) {
+          this.solderSession.pins[i]
+            .copy(this.solderSession.localPins[i])
+            .applyMatrix4(parent.matrixWorld);
+        }
+      }
+    }
+    if (this.trimSession) {
+      const parent = this.trimSession.parentGroup;
+      if (parent) {
+        parent.updateMatrixWorld(true);
+        for (let i = 0; i < this.trimSession.localPins.length; i++) {
+          this.trimSession.pins[i]
+            .copy(this.trimSession.localPins[i])
+            .applyMatrix4(parent.matrixWorld);
+        }
+      }
+    }
+  }
+
   private syncSolderSessionForStep(): void {
     const lang = this.settings.language;
     const deviceCase = this.getActiveDeviceCase(lang);
@@ -4648,6 +5003,7 @@ export class RepairSceneEngine {
         step.actionKind !== 'solder_jumper')
     ) {
       this.solderSession = null;
+      this.toolRig.setPcbJointContainer(null);
       this.toolRig.updateSolderPins(null);
       this.callbacks.onSolderThermalState?.(null);
       this.callbacks.onJumperWireState?.(null);
@@ -4676,20 +5032,35 @@ export class RepairSceneEngine {
       partNode.group.position.clone(),
       this.phoneFault,
     );
-    const partOffset = partNode.group.position;
-    coords.blackPin.add(partOffset);
-    coords.redPin.add(partOffset);
-    coords.installTarget.add(partOffset);
-    coords.solderPins.forEach((p) => p.add(partOffset));
-
-    const pinCount = Math.max(1, coords.solderPins.length);
     const mountKind = getPartMountKind(this.deviceId, remainingPartId);
+    const pcbRig = this.assembly?.pcbAssembly;
+    const isPcbMounted = Boolean(pcbRig?.mountedPartIds.has(remainingPartId));
+    const upsideDown = mountKind === 'tht' && Boolean(pcbRig);
+    const parentGroup = isPcbMounted ? pcbRig!.jointContainer : this.assembly!.root;
+    this.toolRig.setPcbJointContainer(parentGroup);
+
+    const partOffset = partNode.group.position;
+    const rawPins = upsideDown ? coords.thtUndersidePins : coords.solderPins;
+    const localPins = rawPins.map((p) => p.clone().add(partOffset));
+
+    parentGroup.updateMatrixWorld(true);
+    const worldPins = localPins.map((lp) => lp.clone().applyMatrix4(parentGroup.matrixWorld));
+
+    coords.blackPin.add(partOffset).applyMatrix4(parentGroup.matrixWorld);
+    coords.redPin.add(partOffset).applyMatrix4(parentGroup.matrixWorld);
+    coords.installTarget.add(partOffset).applyMatrix4(parentGroup.matrixWorld);
+    coords.solderPins = worldPins;
+
+    const pinCount = Math.max(1, localPins.length);
     this.toolRig.clearSolderBeads();
     this.solderSession = {
       stepId: step.id,
       partId: remainingPartId,
       partName: partSpec.name,
       mountKind,
+      upsideDown,
+      parentGroup,
+      localPins,
       phase:
         step.actionKind === 'tin_pad'
           ? 'tin_pad'
@@ -4698,7 +5069,7 @@ export class RepairSceneEngine {
             : step.actionKind === 'desolder_replace'
               ? 'desolder'
               : 'reflow',
-      pins: coords.solderPins,
+      pins: worldPins,
       pinTempsC: Array(pinCount).fill(26),
       pinProgress: Array(pinCount).fill(0),
       pinDone: Array(pinCount).fill(false),
@@ -4711,12 +5082,13 @@ export class RepairSceneEngine {
       coords,
     };
     this.toolRig.updateSolderPins(
-      this.solderSession.pins,
+      this.solderSession.localPins,
       this.solderSession.pinTempsC,
       this.solderSession.pinDone,
       0,
       0,
       mountKind,
+      upsideDown,
     );
     this.emitSolderThermalState(true);
     this.emitJumperWireState();
@@ -4757,21 +5129,38 @@ export class RepairSceneEngine {
       partNode.group.position.clone(),
       this.phoneFault,
     );
+    const pcbRig = this.assembly?.pcbAssembly;
+    const isPcbMounted = Boolean(pcbRig?.mountedPartIds.has(remainingPartId));
+    const upsideDown = Boolean(pcbRig);
+    const parentGroup = isPcbMounted ? pcbRig!.jointContainer : this.assembly!.root;
     const partOffset = partNode.group.position;
-    coords.solderPins.forEach((p) => p.add(partOffset));
+    const rawPins = upsideDown ? coords.thtUndersidePins : coords.solderPins;
+    const localPins = rawPins.map((p) => p.clone().add(partOffset));
+
+    parentGroup.updateMatrixWorld(true);
+    const worldPins = localPins.map((lp) => lp.clone().applyMatrix4(parentGroup.matrixWorld));
 
     if (!this.savedJointPartIds.has(remainingPartId)) {
       this.savedJointPartIds.add(remainingPartId);
-      this.toolRig.saveCompletedJoints(remainingPartId, coords.solderPins, 'tht');
+      this.toolRig.saveCompletedJoints(
+        remainingPartId,
+        localPins,
+        'tht',
+        upsideDown,
+        parentGroup,
+      );
     }
 
-    const pinCount = Math.max(1, coords.solderPins.length);
+    const pinCount = Math.max(1, localPins.length);
     const trimmedPins = Array(pinCount).fill(false);
     this.trimSession = {
       stepId: step.id,
       partId: remainingPartId,
       partName: partSpec.name,
-      pins: coords.solderPins,
+      upsideDown,
+      parentGroup,
+      localPins,
+      pins: worldPins,
       trimmedPins,
       activePinIndex: 0,
       trimLengthMm: 2.8,
@@ -4913,10 +5302,11 @@ export class RepairSceneEngine {
           s.pinProgress[idx] = Math.min(1, s.pinProgress[idx] + delta / 0.92);
           this.toolRig.placeSolderBead(
             idx,
-            s.pins[idx],
+            s.localPins[idx],
             THREE.MathUtils.clamp((temp - 183) / 200, 0.1, 1),
             0.35 + s.pinProgress[idx] * 0.65,
             s.mountKind,
+            s.upsideDown,
           );
         }
 
@@ -4957,7 +5347,7 @@ export class RepairSceneEngine {
           s.pinDone[idx] = true;
           this.emitToolWear(isHotAir ? 'hot_air' : 'solder', 0.55);
           repairAudio.playSolderPinTick(idx);
-          this.toolRig.placeSolderBead(idx, s.pins[idx], 0.2, 1.0, s.mountKind);
+          this.toolRig.placeSolderBead(idx, s.localPins[idx], 0.2, 1.0, s.mountKind, s.upsideDown);
           this.particles.emit(s.pins[idx], 'smoke', 6);
 
           const nextUndone = s.pinDone.findIndex((d) => !d);
@@ -4983,7 +5373,22 @@ export class RepairSceneEngine {
             this.toolRig.setInteractiveSolderHold(null, 0, false);
 
             const partNode = this.assembly?.parts.get(s.partId);
-            this.cabinet.startInstallFlight(s.coords.installTarget, 0.72, () => {
+            const liveInstallTarget = s.coords.installTarget.clone();
+            if (partNode) {
+              const pCoords = getPartProcessCoordinates(
+                this.deviceId,
+                s.partId,
+                partNode.group.position.clone(),
+                this.phoneFault,
+              );
+              const pParent = partNode.group.parent;
+              liveInstallTarget.copy(pCoords.installTarget).add(partNode.group.position);
+              if (pParent) {
+                pParent.updateMatrixWorld(true);
+                liveInstallTarget.applyMatrix4(pParent.matrixWorld);
+              }
+            }
+            this.cabinet.startInstallFlight(liveInstallTarget, 0.72, () => {
               if (partNode) {
                 partNode.onVisualRepair?.('repaired');
                 if (
@@ -5011,8 +5416,10 @@ export class RepairSceneEngine {
             const completedPartId = s.partId;
             const completedPartName = s.partName;
             const completedPhase = s.phase;
-            const completedPins = s.pins;
+            const completedLocalPins = s.localPins;
             const completedMountKind = s.mountKind;
+            const completedUpsideDown = s.upsideDown;
+            const completedParentGroup = s.parentGroup;
             const partNode = this.assembly?.parts.get(completedPartId);
             this.solderSession = null;
             this.controls.enabled = true;
@@ -5032,7 +5439,13 @@ export class RepairSceneEngine {
             if (completedPhase === 'solder_jumper') {
               this.brokenTraceStage = 4;
               this.savedJointPartIds.add(completedPartId);
-              this.toolRig.saveCompletedJoints(completedPartId, completedPins, completedMountKind);
+              this.toolRig.saveCompletedJoints(
+                completedPartId,
+                completedLocalPins,
+                completedMountKind,
+                completedUpsideDown,
+                completedParentGroup,
+              );
               this.cabinet.consumeStaged();
               this.repairedParts.add(completedPartId);
               partNode?.onVisualRepair?.('repaired');
@@ -5051,9 +5464,15 @@ export class RepairSceneEngine {
               return;
             }
 
-            // Persist realistic finished solder fillets (THT volcano + tall uncut legs, or clean SMD pin-to-pad bridge)
+            // Persist realistic finished solder fillets (THT volcano + tall uncut legs, flat battery lap fillet, or SMD bridge)
             this.savedJointPartIds.add(completedPartId);
-            this.toolRig.saveCompletedJoints(completedPartId, completedPins, completedMountKind);
+            this.toolRig.saveCompletedJoints(
+              completedPartId,
+              completedLocalPins,
+              completedMountKind,
+              completedUpsideDown,
+              completedParentGroup,
+            );
             this.cabinet.consumeStaged();
             this.repairedParts.add(completedPartId);
             partNode?.onVisualRepair?.('repaired');
@@ -5080,12 +5499,13 @@ export class RepairSceneEngine {
     }
 
     this.toolRig.updateSolderPins(
-      s.pins,
+      s.localPins,
       s.pinTempsC,
       s.pinDone,
       s.activePinIndex,
       elapsed,
       s.mountKind,
+      s.upsideDown,
     );
     this.emitSolderThermalState(false);
   }
@@ -5385,7 +5805,8 @@ export class RepairSceneEngine {
               if (
                 seq.partId === 'sm_battery' ||
                 seq.partId === 's4g_battery' ||
-                seq.partId === 'ios_battery'
+                seq.partId === 'ios_battery' ||
+                seq.partId === 'pb_battery'
               ) {
                 partNode.onVisualRepair?.('clean');
               }
@@ -5418,10 +5839,11 @@ export class RepairSceneEngine {
         }
 
         // Update all solder beads up to curIdx (cooling smoothly after tip leaves)
+        const seqMountKind = getPartMountKind(this.deviceId, seq.partId);
         for (let k = 0; k <= curIdx; k++) {
           const beadHeat = k === curIdx ? Math.max(0.25, 1 - pinPhase * 0.65) : 0;
           const beadScale = k === curIdx ? Math.min(1, 0.35 + pinPhase * 0.85) : 1.0;
-          this.toolRig.placeSolderBead(k, pins[k], beadHeat, beadScale);
+          this.toolRig.placeSolderBead(k, pins[k], beadHeat, beadScale, seqMountKind);
         }
 
         this.emitActionProgress(
@@ -5446,10 +5868,11 @@ export class RepairSceneEngine {
         repairAudio.playSolderPinTick(curIdx);
         this.particles.emit(curPin, 'smoke', 6);
       }
+      const seqMountKind = getPartMountKind(this.deviceId, seq.partId);
       for (let k = 0; k <= curIdx; k++) {
         const beadHeat = k === curIdx ? Math.max(0.25, 1 - pinPhase * 0.65) : 0;
         const beadScale = k === curIdx ? Math.min(1, 0.4 + pinPhase * 0.75) : 1.0;
-        this.toolRig.placeSolderBead(k, pins[k], beadHeat, beadScale);
+        this.toolRig.placeSolderBead(k, pins[k], beadHeat, beadScale, seqMountKind);
       }
       this.emitActionProgress(
         seq,

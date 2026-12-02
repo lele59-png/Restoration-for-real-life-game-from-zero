@@ -1,4 +1,4 @@
-import { DeviceCase, DeviceId } from '../types/repair';
+import { DeviceCase, DeviceId, PartMountKind } from '../types/repair';
 
 export const TOOL_INFO = [
   {
@@ -62,15 +62,26 @@ export const TOOL_INFO = [
     key: '9',
     name: 'Tang Potong Kaki (Flush Cutter)',
     shortName: 'Cutter',
-    desc: 'Memotong sisa kaki komponen THT (1.0–2.0 mm) tepat di atas timah gunung setelah disolder rapi.',
+    desc: 'Memotong sisa kaki komponen THT (1.0–2.0 mm) tepat di atas timah gunung setelah PCB dibalik dan disolder rapi.',
   },
 ];
 
-const THT_PART_IDS = new Set([
+export const THT_PART_IDS = new Set([
+  'psu_fuse',
   'psu_out_caps',
+  'inv_fuse',
   'inv_mosfet',
   'adp_out_caps',
   'adp_rectifier',
+  'amp_ic_solder',
+]);
+
+const BATTERY_PART_IDS = new Set([
+  'sm_battery',
+  's4g_battery',
+  'ios_battery',
+  'pb_battery',
+  'lp_battery',
 ]);
 
 const SMD_PART_IDS = new Set([
@@ -85,8 +96,9 @@ const SMD_PART_IDS = new Set([
   'ios_power_btn',
 ]);
 
-export function getPartMountKind(_deviceId: DeviceId, partId: string): 'tht' | 'smd' | 'wire' {
+export function getPartMountKind(_deviceId: DeviceId, partId: string): PartMountKind {
   if (THT_PART_IDS.has(partId)) return 'tht';
+  if (BATTERY_PART_IDS.has(partId)) return 'battery';
   if (SMD_PART_IDS.has(partId)) return 'smd';
   return 'wire';
 }
@@ -1500,30 +1512,30 @@ export const DEVICE_CASES: Record<DeviceId, DeviceCase> = {
       },
       {
         id: 'psu_step_6',
-        title: 'Ganti Sekring & Elco Kembung (Solder 350°C)',
+        title: 'Buka & Balik PCB, Lalu Ganti Sekring & Elco (Solder 350°C)',
         actionKind: 'desolder_replace',
         requiredTool: 'solder',
         targetPartIds: ['psu_fuse', 'psu_out_caps'],
-        instruction: 'Pilih Solder & Flux (5) lalu klik Sekring Kaca F1 dan Elco Sekunder untuk melepas komponen rusak dan menyolder komponen baru.',
-        realLifeTip: 'PENTING: Saat menyolder Elco baru, cocokkan garis putih bertanda (-) di bodi kapasitor dengan bagian arsiran putih (-) di papan PCB!',
+        instruction: 'Tekan tombol "Buka PCB" lalu "Terbalik PCB" di toolbar bawah agar sisi jalur tembaga menghadap atas, kemudian pilih Solder (5) dan klik Sekring F1 serta Elco Sekunder untuk menyolder kaki THT dari bawah PCB.',
+        realLifeTip: 'PENTING: Komponen THT disolder dari sisi jalur tembaga bawah PCB! Cocokkan garis putih (-) elco dengan tanda (-) PCB sebelum dibalik dan disolder.',
       },
       {
         id: 'psu_step_trim_caps',
-        title: 'Potong Kaki Elco THT (1.0–2.0 mm)',
+        title: 'Potong Kaki Elco THT di Bawah PCB (1.0–2.0 mm)',
         actionKind: 'trim_leads',
         requiredTool: 'cutter',
         targetPartIds: ['psu_out_caps'],
-        instruction: 'Pilih Tang Potong (9), atur panjang potong ke 1.0–2.0 mm di panel kanan, lalu klik kaki Elco yang menjulang di atas timah gunung!',
-        realLifeTip: 'Potong kaki tepat 1–2 mm di atas puncak timah gunung (jangan terlalu rapat agar fillet solderan tidak retak, dan jangan kepanjangan agar tidak short ke casing).',
+        instruction: 'Pastikan PCB masih terbalik, pilih Tang Potong (9), atur panjang potong ke 1.0–2.0 mm, lalu potong kaki Elco di atas timah gunung pada sisi bawah PCB.',
+        realLifeTip: 'Potong kaki 1–2 mm di atas puncak timah gunung pada sisi solder PCB, lalu balik dan pasang kembali PCB ke dudukan sebelum menutup casing.',
       },
       {
         id: 'psu_step_7',
-        title: 'Pasang Kembali Tutup Baja & Kipas 120mm',
+        title: 'Kembalikan PCB Tegak & Pasang Tutup Baja PSU',
         actionKind: 'reinstall_cover',
         requiredTool: 'inspect',
         targetPartIds: ['psu_cover'],
-        instruction: 'Pilih Inspeksi (1) dan klik Casing Baja PSU untuk menutup rapat bodi PSU (pastikan kabel kipas 2-pin terhubung & tidak terjepit).',
-        realLifeTip: 'Periksa kembali tidak ada potongan kaki komponen/timah tercecer di dalam PSU sebelum menutup penutup baja!',
+        instruction: 'Tekan "Kembalikan PCB" lalu "Pasang PCB" ke sasis terlebih dahulu, kemudian pilih Inspeksi (1) dan klik Casing Baja PSU untuk menutup bodi.',
+        realLifeTip: 'Pastikan PCB sudah duduk rata pada standoff serta tidak ada potongan kaki komponen tercecer sebelum menutup penutup baja!',
       },
       {
         id: 'psu_step_8',
@@ -1975,21 +1987,21 @@ export const DEVICE_CASES: Record<DeviceId, DeviceCase> = {
       },
       {
         id: 'amp_step_7',
-        title: 'Solder Ulang (Reflow) Kaki IC & Jack RCA',
+        title: 'Buka & Balik PCB, Lalu Reflow Kaki IC & Jack RCA',
         actionKind: 'reflow_solder',
         requiredTool: 'solder',
         targetPartIds: ['amp_ic_solder'],
-        instruction: 'Pilih Solder & Flux (5) lalu klik IC Power Amp TDA2030 untuk menyolder ulang kaki yang retak hingga mengilap solid.',
-        realLifeTip: 'Tambahkan sedikit flux sebelum memanaskan pin agar timah lama menyatu mulus membentuk kerucut mengilap (meniscus) tanpa menjembatani pin sebelah.',
+        instruction: 'Tekan "Buka PCB" dan "Terbalik PCB" untuk mengekspos jalur solder bawah PCB, lalu pilih Solder (5) dan klik IC Power Amp TDA2030 untuk reflow kaki THT yang retak.',
+        realLifeTip: 'Pada PCB audio single/double-layer, pin THT IC TDA2030 dan RCA disolder ulang dari sisi tembaga bawah agar timah membentuk kerucut mengilap.',
       },
       {
         id: 'amp_step_8',
-        title: 'Pasang Kembali Pelat Penutup Amplifier',
+        title: 'Kembalikan PCB & Pasang Pelat Penutup Amplifier',
         actionKind: 'reinstall_cover',
         requiredTool: 'inspect',
         targetPartIds: ['amp_cover'],
-        instruction: 'Pilih Inspeksi (1) dan klik Pelat Penutup untuk menutup kabinet unit amplifier.',
-        realLifeTip: 'Pastikan baut heatsink IC juga kencang, isolator mika tidak terlewat, dan kenop volume diputar ke posisi minimum sebelum uji suara.',
+        instruction: 'Tekan "Kembalikan PCB" lalu "Pasang PCB" ke kabinet, kemudian pilih Inspeksi (1) dan klik Pelat Penutup untuk menutup unit amplifier.',
+        realLifeTip: 'Pastikan baut heatsink IC kencang, PCB duduk rapat, dan kenop volume di posisi minimum sebelum uji suara.',
       },
       {
         id: 'amp_step_9',
@@ -2157,21 +2169,21 @@ export const DEVICE_CASES: Record<DeviceId, DeviceCase> = {
     steps: [
       {
         id: 'pb_step_1',
-        title: 'Buka 4 Sekrup Casing Powerbank',
-        actionKind: 'unscrew',
-        requiredTool: 'screwdriver',
-        targetPartIds: ['pb_screws'],
-        instruction: 'Pilih Obeng Presisi (2) lalu klik sekrup bodi powerbank untuk membuka penguncinya.',
-        realLifeTip: 'Jangan tekan obeng terlalu keras di atas area baterai Li-Po.',
-      },
-      {
-        id: 'pb_step_2',
         title: 'Angkat Penutup Casing Powerbank',
         actionKind: 'remove_cover',
         requiredTool: 'inspect',
         targetPartIds: ['pb_cover'],
-        instruction: 'Pilih Inspeksi & Lepas (1) lalu klik Penutup Casing untuk melihat paket sel baterai dan papan BMS.',
-        realLifeTip: 'Sisipkan pembuka plastik di tepi casing saja, jangan menusuk jauh ke dalam agar sel pouch tidak sobek.',
+        instruction: 'Pilih Inspeksi & Lepas (1) lalu klik Penutup Casing atas untuk membongkar klip luar dan melihat sekrup rangka internal serta sel baterai.',
+        realLifeTip: 'Pada powerbank, buka penutup cangkang luar memakai spudger plastik terlebih dahulu sebelum mengakses sekrup rangka BMS di dalamnya.',
+      },
+      {
+        id: 'pb_step_2',
+        title: 'Buka 4 Sekrup Rangka Internal Powerbank',
+        actionKind: 'unscrew',
+        requiredTool: 'screwdriver',
+        targetPartIds: ['pb_screws'],
+        instruction: 'Pilih Obeng Presisi (2) lalu klik keempat sekrup pengunci rangka & PCB BMS di dalam bodi powerbank.',
+        realLifeTip: 'Jangan tekan obeng terlalu keras di atas area baterai Li-Po saat membuka sekrup dudukan internal.',
       },
       {
         id: 'pb_step_3',
@@ -2189,7 +2201,7 @@ export const DEVICE_CASES: Record<DeviceId, DeviceCase> = {
         requiredTool: 'multimeter',
         requiredMultimeterMode: 'dc_volts',
         targetPartIds: ['pb_battery'],
-        instruction: 'Pilih Multimeter (4), setel ke DC Volts (V⎓), dan sentuh Baterai Li-Po untuk mengecek voltase sel.',
+        instruction: 'Pilih Multimeter (4), setel ke DC Volts (V⎓), dan sentuh Baterai Li-Po untuk mengecek voltase sel (Hitam ke B-, Merah ke B+).',
         realLifeTip: 'Sel 3.7V yang terbaca di bawah 2.5V dan kembung sudah tidak aman diisi ulang dan harus diganti.',
       },
       {
@@ -2199,7 +2211,7 @@ export const DEVICE_CASES: Record<DeviceId, DeviceCase> = {
         requiredTool: 'multimeter',
         requiredMultimeterMode: 'continuity',
         targetPartIds: ['pb_usbc_port'],
-        instruction: 'Ubah mode Multimeter ke Continuity (🔊) lalu ukur Port USB-C untuk mendeteksi kebocoran jalur VBUS.',
+        instruction: 'Ubah mode Multimeter ke Continuity (🔊) lalu ukur Port USB-C (Hitam ke GND, Merah ke VBUS) untuk mendeteksi kebocoran.',
         realLifeTip: 'Jika muncul bunyi beep atau tahanan rendah antar pin USB-C, sering kali disebabkan kerak lembap atau kotoran konduktif.',
       },
       {
@@ -2213,12 +2225,12 @@ export const DEVICE_CASES: Record<DeviceId, DeviceCase> = {
       },
       {
         id: 'pb_step_7',
-        title: 'Ganti Sel Baterai Li-Po Baru & Solder Tab',
+        title: 'Ganti Sel Baterai Li-Po Baru & Solder Tab Tipis',
         actionKind: 'desolder_replace',
         requiredTool: 'solder',
         targetPartIds: ['pb_battery'],
-        instruction: 'Pilih Solder & Flux (5) lalu klik Paket Baterai Li-Po untuk melepas sel kembung dan menyolder paket sel baru.',
-        realLifeTip: 'Solder tab B+ dan B- secara cepat (2 detik) agar panas berlebih tidak merambat ke bodi sel Li-Po.',
+        instruction: 'Pilih Solder & Flux (5) lalu klik Paket Baterai Li-Po untuk melepas sel kembung dan menyolder tab nikel B+/B- secara rata dan tipis ke pad PCB.',
+        realLifeTip: 'Solder tab B+ dan B- secara rata tipis menempel ke pad BMS (bukan gundukan timah tinggi) selama ~2 detik agar panas tidak merusak sel.',
       },
       {
         id: 'pb_step_8',
@@ -2231,21 +2243,21 @@ export const DEVICE_CASES: Record<DeviceId, DeviceCase> = {
       },
       {
         id: 'pb_step_9',
-        title: 'Pasang Kembali Penutup Casing',
-        actionKind: 'reinstall_cover',
-        requiredTool: 'inspect',
-        targetPartIds: ['pb_cover'],
-        instruction: 'Pilih Inspeksi (1) lalu klik Penutup Casing untuk menutup bodi powerbank dengan rapi.',
-        realLifeTip: 'Pastikan kabel sensor suhu (NTC) dan busa pelindung sel tidak terjepit penutup.',
-      },
-      {
-        id: 'pb_step_10',
-        title: 'Kencangkan 4 Sekrup Powerbank',
+        title: 'Kencangkan 4 Sekrup Rangka Internal Powerbank',
         actionKind: 'fasten_screws',
         requiredTool: 'screwdriver',
         targetPartIds: ['pb_screws'],
-        instruction: 'Pilih Obeng Presisi (2) lalu klik sekrup bodi untuk mengunci rapat casing powerbank.',
-        realLifeTip: 'Sekrup yang pas menjaga penutup rapat tanpa menekan sel baterai.',
+        instruction: 'Pilih Obeng Presisi (2) lalu klik keempat sekrup dudukan internal untuk mengunci papan BMS dan sel baterai sebelum menutup casing.',
+        realLifeTip: 'Sekrup rangka internal wajib dikunci terlebih dahulu agar modul BMS dan port USB-C tidak bergeser saat cangkang luar ditutup.',
+      },
+      {
+        id: 'pb_step_10',
+        title: 'Pasang Kembali Penutup Casing Luar',
+        actionKind: 'reinstall_cover',
+        requiredTool: 'inspect',
+        targetPartIds: ['pb_cover'],
+        instruction: 'Pilih Inspeksi (1) lalu klik Penutup Casing atas untuk menutup dan menekan rapat klip cangkang luar powerbank.',
+        realLifeTip: 'Pastikan kabel sensor suhu (NTC) dan busa pelindung sel tidak terjepit sebelum menekan tutup luar.',
       },
       {
         id: 'pb_step_11',
@@ -2473,39 +2485,39 @@ export const DEVICE_CASES: Record<DeviceId, DeviceCase> = {
       },
       {
         id: 'inv_step_6',
-        title: 'Lepas & Ganti Sekring Input 30A',
+        title: 'Buka & Balik PCB, Lalu Ganti Sekring Input 30A',
         actionKind: 'desolder_replace',
         requiredTool: 'solder',
         targetPartIds: ['inv_fuse'],
-        instruction: 'Pilih Solder & Flux (5) lalu klik Sekring Input untuk menggantinya dengan sekring proteksi baru.',
-        realLifeTip: 'Pastikan dudukan sekring bersih dan kencang agar tidak memanas saat menarik arus aki besar.',
+        instruction: 'Tekan "Buka PCB" lalu "Terbalik PCB" untuk membalik papan inverter, kemudian pilih Solder (5) dan klik Sekring Input 30A untuk menyolder sekring baru dari sisi bawah PCB.',
+        realLifeTip: 'Semua komponen THT inverter disolder dari sisi tembaga bawah PCB agar sambungan arus aki 30A kuat dan rapi.',
       },
       {
         id: 'inv_step_7',
-        title: 'Ganti Bank MOSFET Daya IRFZ44N',
+        title: 'Ganti Bank MOSFET Daya IRFZ44N (PCB Terbalik)',
         actionKind: 'desolder_replace',
         requiredTool: 'solder',
         targetPartIds: ['inv_mosfet'],
-        instruction: 'Pilih Solder & Flux (5) lalu klik Bank MOSFET untuk melepas MOSFET short dan menyolder MOSFET IRFZ44N baru.',
-        realLifeTip: 'Pasang kembali isolator mika atau silicon pad antara punggung MOSFET dan sasis aluminium agar tidak short ke ground.',
+        instruction: 'Pastikan PCB masih terbalik, pilih Solder & Flux (5), lalu klik Bank MOSFET untuk melepas MOSFET short dan menyolder kaki TO-220 baru dari sisi bawah PCB.',
+        realLifeTip: 'Pasang isolator mika antara punggung MOSFET dan heatsink, lalu solder ketiga kaki THT dengan timah gunung mengilap.',
       },
       {
         id: 'inv_step_trim_mosfet',
-        title: 'Potong Kaki MOSFET TO-220 (1.0–2.0 mm)',
+        title: 'Potong Kaki MOSFET TO-220 di Bawah PCB (1.0–2.0 mm)',
         actionKind: 'trim_leads',
         requiredTool: 'cutter',
         targetPartIds: ['inv_mosfet'],
-        instruction: 'Pilih Tang Potong (9), atur panjang potong ke 1.0–2.0 mm, lalu potong setiap kaki panjang MOSFET di atas timah gunung.',
-        realLifeTip: 'Kaki komponen daya TO-220 yang dibiarkan terlalu panjang bisa menyentuh heatsink atau bodi aluminium dan menyebabkan korsleting 12V!',
+        instruction: 'Pilih Tang Potong (9), atur panjang potong ke 1.0–2.0 mm, lalu potong setiap kaki panjang MOSFET di atas timah gunung pada sisi bawah PCB.',
+        realLifeTip: 'Kaki TO-220 yang kepanjangan bisa menyentuh sasis aluminium dan memicu short 12V! Setelah dipotong, kembalikan PCB ke posisi tegak.',
       },
       {
         id: 'inv_step_8',
-        title: 'Pasang Kembali Casing Aluminium',
+        title: 'Kembalikan PCB Tegak & Pasang Casing Aluminium',
         actionKind: 'reinstall_cover',
         requiredTool: 'inspect',
         targetPartIds: ['inv_cover'],
-        instruction: 'Pilih Inspeksi (1) dan klik Casing Aluminium untuk menutup kembali bodi inverter.',
-        realLifeTip: 'Pastikan tidak ada kabel kipas atau pin komponen yang menyentuh penutup atas.',
+        instruction: 'Tekan "Kembalikan PCB" lalu "Pasang PCB" ke sasis, kemudian pilih Inspeksi (1) dan klik Casing Aluminium untuk menutup bodi inverter.',
+        realLifeTip: 'Pastikan PCB terpasang mantap, isolator aman, dan tidak ada kabel kipas terjepit.',
       },
       {
         id: 'inv_step_9',
@@ -2742,47 +2754,47 @@ export const DEVICE_CASES: Record<DeviceId, DeviceCase> = {
       },
       {
         id: 'adp_step_6',
-        title: 'Ganti Elco Output 2200µF 16V',
+        title: 'Buka & Balik PCB, Lalu Ganti Elco Output 2200µF 16V',
         actionKind: 'desolder_replace',
         requiredTool: 'solder',
         targetPartIds: ['adp_out_caps'],
-        instruction: 'Pilih Solder & Flux (5) lalu klik Elco Output untuk melepas elco kembung dan menyolder elco Low-ESR baru.',
-        realLifeTip: 'Perhatikan tanda garis putih (-) pada bodi elco agar tidak terbalik polaritasnya.',
+        instruction: 'Tekan "Buka PCB" lalu "Terbalik PCB" untuk membalik papan adaptor, kemudian pilih Solder (5) dan klik Elco Output untuk menyolder kaki THT dari bawah PCB.',
+        realLifeTip: 'Perhatikan tanda garis putih (-) pada bodi elco agar tidak terbalik polaritas sebelum menyolder di sisi bawah PCB.',
       },
       {
         id: 'adp_step_trim_caps',
-        title: 'Potong Kaki Elco Output (1.0–2.0 mm)',
+        title: 'Potong Kaki Elco Output di Bawah PCB (1.0–2.0 mm)',
         actionKind: 'trim_leads',
         requiredTool: 'cutter',
         targetPartIds: ['adp_out_caps'],
-        instruction: 'Pilih Tang Potong (9), setel panjang potong ke 1.0–2.0 mm, lalu potong kaki Elco Output yang panjang di atas timah gunung.',
+        instruction: 'Pastikan PCB masih terbalik, pilih Tang Potong (9), setel panjang potong ke 1.0–2.0 mm, lalu potong kaki Elco Output di atas timah gunung.',
         realLifeTip: 'Pastikan potongan kaki kawat tidak terjatuh di sela jalur primer-sekunder adaptor.',
       },
       {
         id: 'adp_step_7',
-        title: 'Ganti Dioda Penyearah Schottky Baru',
+        title: 'Ganti Dioda Penyearah Schottky (PCB Terbalik)',
         actionKind: 'desolder_replace',
         requiredTool: 'solder',
         targetPartIds: ['adp_rectifier'],
-        instruction: 'Pilih Solder & Flux (5) lalu klik Dioda Penyearah Ganda untuk menggantinya dengan komponen baru.',
+        instruction: 'Biarkan PCB terbalik, pilih Solder & Flux (5), lalu klik Dioda Penyearah Ganda untuk menyolder komponen THT baru dari sisi bawah PCB.',
         realLifeTip: 'Oleskan sedikit pasta termal pada punggung dioda jika menempel ke pelat heatsink aluminium.',
       },
       {
         id: 'adp_step_trim_rect',
-        title: 'Potong Kaki Dioda Schottky (1.0–2.0 mm)',
+        title: 'Potong Kaki Dioda Schottky di Bawah PCB (1.0–2.0 mm)',
         actionKind: 'trim_leads',
         requiredTool: 'cutter',
         targetPartIds: ['adp_rectifier'],
-        instruction: 'Pilih Tang Potong (9), atur panjang potong ke 1.0–2.0 mm, lalu rapikan kaki Dioda Schottky di atas timah gunung.',
-        realLifeTip: 'Sisakan ~1.5 mm di atas gunung timah agar sambungan THT tetap kuat menahan getaran termal.',
+        instruction: 'Pilih Tang Potong (9), atur panjang potong ke 1.0–2.0 mm, lalu rapikan kaki Dioda Schottky di atas timah gunung pada sisi bawah PCB.',
+        realLifeTip: 'Sisakan ~1.5 mm di atas gunung timah, lalu kembalikan PCB ke posisi tegak di dudukan.',
       },
       {
         id: 'adp_step_8',
-        title: 'Pasang Kembali Casing Adaptor',
+        title: 'Kembalikan PCB Tegak & Pasang Casing Adaptor',
         actionKind: 'reinstall_cover',
         requiredTool: 'inspect',
         targetPartIds: ['adp_cover'],
-        instruction: 'Pilih Inspeksi (1) dan klik Casing Adaptor untuk menutup bodi dengan rapat.',
+        instruction: 'Tekan "Kembalikan PCB" lalu "Pasang PCB" ke sasis, kemudian pilih Inspeksi (1) dan klik Casing Adaptor untuk menutup bodi.',
         realLifeTip: 'Pastikan mika penyekat antara komponen primer dan casing terpasang rapi.',
       },
       {

@@ -301,6 +301,101 @@ export function createPcbTexture(
   return finalizeColorTexture(canvas, anisotropy);
 }
 
+export function createPcbUndersideTexture(
+  variant: 'dark' | 'green' | 'amber' | 'matte_black',
+  label: string,
+  anisotropy: number,
+  thtPadMarkers?: Array<{ u: number; v: number; polarity?: '-' | '+' | '' }>,
+): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 768;
+  canvas.height = 768;
+  const ctx = canvas.getContext('2d')!;
+  ctx.scale(0.75, 0.75);
+
+  const palette =
+    variant === 'green'
+      ? { base: '#07361d', trace: '#198754', bus: '#22a367', silk: '#f1f5f9' }
+      : variant === 'amber'
+        ? { base: '#573610', trace: '#9b6724', bus: '#c28534', silk: '#fef3c7' }
+        : variant === 'matte_black'
+          ? { base: '#0a0d12', trace: '#1d2636', bus: '#2a364b', silk: '#e2e8f0' }
+          : { base: '#0c131d', trace: '#1e2f47', bus: '#2b4263', silk: '#e2e8f0' };
+
+  ctx.fillStyle = palette.base;
+  ctx.fillRect(0, 0, 1024, 1024);
+
+  // Etched heavy copper bus planes
+  ctx.fillStyle = palette.trace;
+  ctx.beginPath();
+  ctx.roundRect(42, 42, 410, 400, 18);
+  ctx.roundRect(520, 42, 460, 420, 18);
+  ctx.roundRect(48, 500, 926, 460, 18);
+  ctx.fill();
+
+  // Crisp 45-degree routed solder-side traces
+  ctx.strokeStyle = palette.bus;
+  ctx.lineWidth = 6;
+  for (let i = 0; i < 40; i++) {
+    const y = 52 + i * 23;
+    ctx.beginPath();
+    ctx.moveTo(28, y);
+    const mid = 220 + ((i * 89) % 520);
+    ctx.lineTo(mid, y);
+    ctx.lineTo(mid + 36, y + (i % 2 === 0 ? 22 : -22));
+    ctx.lineTo(996, y + (i % 2 === 0 ? 22 : -22));
+    ctx.stroke();
+  }
+
+  // Grid of through-hole vias and test points
+  for (let i = 0; i < 64; i++) {
+    const vx = 68 + ((i * 151) % 880);
+    const vy = 68 + ((i * 197) % 880);
+    ctx.fillStyle = '#d4a64a';
+    ctx.beginPath();
+    ctx.arc(vx, vy, 7.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#090d14';
+    ctx.beginPath();
+    ctx.arc(vx, vy, 3.1, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Highlighted THT component through-hole annular copper pads + polarity silkscreen
+  if (thtPadMarkers && thtPadMarkers.length > 0) {
+    for (const marker of thtPadMarkers) {
+      const px = marker.u * 1024;
+      const py = marker.v * 1024;
+      ctx.fillStyle = '#b45309';
+      ctx.beginPath();
+      ctx.arc(px, py, 24, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#e2e8f0';
+      ctx.beginPath();
+      ctx.arc(px, py, 16, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#1e293b';
+      ctx.beginPath();
+      ctx.arc(px, py, 5.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (marker.polarity) {
+        ctx.fillStyle = marker.polarity === '-' ? '#f8fafc' : '#fca5a5';
+        ctx.font = 'bold 26px "JetBrains Mono", monospace';
+        ctx.fillText(marker.polarity, px + 26, py + 8);
+      }
+    }
+  }
+
+  ctx.fillStyle = palette.silk;
+  ctx.font = 'bold 22px "JetBrains Mono", monospace';
+  ctx.fillText(`${label} · BOTTOM COPPER SIDE`, 58, 982);
+
+  return finalizeColorTexture(canvas, anisotropy);
+}
+
 export function createBrushedMetalTexture(baseHex: string, anisotropy: number): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 512;

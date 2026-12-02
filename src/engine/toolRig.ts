@@ -67,10 +67,14 @@ export class WorkbenchToolRig {
   private wireBeadGeo!: THREE.BufferGeometry;
   private thtVolcanoGeo!: THREE.BufferGeometry;
   private smdBridgeGeo!: THREE.BufferGeometry;
+  private batteryTabPadGeo!: THREE.BufferGeometry;
+  private batteryFlatFilletGeo!: THREE.BufferGeometry;
   private padGeo!: THREE.BufferGeometry;
   private smdPadGeo!: THREE.BufferGeometry;
   private legGeo!: THREE.BufferGeometry;
   private haloGeo!: THREE.BufferGeometry;
+  private solderBeadsGroup = new THREE.Group();
+  private solderPinMarkersGroup = new THREE.Group();
   private solderBeads: Array<{ mesh: THREE.Mesh; mat: THREE.MeshPhysicalMaterial }> = [];
   private solderPinMarkers: Array<{
     group: THREE.Group;
@@ -84,7 +88,7 @@ export class WorkbenchToolRig {
     haloMat: THREE.MeshBasicMaterial;
   }> = [];
 
-  // Persistent soldered joints left on PCB (volcano + uncut THT leads & clean SMD bridges)
+  // Persistent soldered joints left on PCB (volcano + uncut THT leads, flat battery lap fillets, & SMD bridges)
   private completedJointsGroup = new THREE.Group();
   private completedJointEntries = new Map<
     string,
@@ -544,8 +548,11 @@ export class WorkbenchToolRig {
       }),
     );
     this.smdBridgeGeo.translate(0, 0, -0.019);
+    this.batteryTabPadGeo = trackGeo(new THREE.BoxGeometry(0.068, 0.006, 0.044));
+    this.batteryFlatFilletGeo = trackGeo(createRoundedSlabGeo(0.06, 0.011, 0.04, 0.01, 0.0025, 4));
+    this.batteryFlatFilletGeo.translate(0, 0.0055, 0);
 
-    this.worldFxGroup.add(this.completedJointsGroup);
+    this.worldFxGroup.add(this.completedJointsGroup, this.solderBeadsGroup, this.solderPinMarkersGroup);
 
     for (let i = 0; i < 8; i++) {
       const mat = trackMat(
@@ -561,7 +568,7 @@ export class WorkbenchToolRig {
       const mesh = new THREE.Mesh(this.wireBeadGeo, mat);
       mesh.visible = false;
       this.solderBeads.push({ mesh, mat });
-      this.worldFxGroup.add(mesh);
+      this.solderBeadsGroup.add(mesh);
     }
 
     // Pre-allocated pool of 8 Visible Component Solder Pins (THT ring + SMD rectangular pad + pin leg + thermal ring)
@@ -625,7 +632,7 @@ export class WorkbenchToolRig {
 
       markerGroup.add(padMesh, smdPadMesh, legMesh, haloMesh);
       markerGroup.visible = false;
-      this.worldFxGroup.add(markerGroup);
+      this.solderPinMarkersGroup.add(markerGroup);
       this.solderPinMarkers.push({
         group: markerGroup,
         padMesh,
@@ -1123,17 +1130,29 @@ export class WorkbenchToolRig {
     }
   }
 
+  public setPcbJointContainer(container: THREE.Group | null): void {
+    const target = container ?? this.worldFxGroup;
+    if (this.solderBeadsGroup.parent !== target) {
+      target.add(this.solderBeadsGroup);
+    }
+    if (this.solderPinMarkersGroup.parent !== target) {
+      target.add(this.solderPinMarkersGroup);
+    }
+  }
+
   public placeSolderBead(
     index: number,
-    worldPos: THREE.Vector3,
+    localPos: THREE.Vector3,
     moltenHeat: number,
     scale = 1.0,
     mountKind: PartMountKind = 'wire',
+    upsideDown = false,
   ): void {
     const slot = this.solderBeads[index];
     if (!slot) return;
     slot.mesh.visible = true;
-    slot.mesh.position.copy(worldPos);
+    slot.mesh.position.copy(localPos);
+    slot.mesh.rotation.set(0, 0, upsideDown ? Math.PI : 0);
     if (mountKind === 'tht') {
       if (slot.mesh.geometry !== this.thtVolcanoGeo) {
         slot.mesh.geometry = this.thtVolcanoGeo;
@@ -1147,6 +1166,13 @@ export class WorkbenchToolRig {
       }
       const xz = 0.65 + scale * 0.37;
       const sy = 0.55 + scale * 0.47;
+      slot.mesh.scale.set(xz, sy, xz);
+    } else if (mountKind === 'battery') {
+      if (slot.mesh.geometry !== this.batteryFlatFilletGeo) {
+        slot.mesh.geometry = this.batteryFlatFilletGeo;
+      }
+      const xz = 0.72 + scale * 0.34;
+      const sy = 0.68 + scale * 0.34;
       slot.mesh.scale.set(xz, sy, xz);
     } else {
       if (slot.mesh.geometry !== this.wireBeadGeo) {
@@ -1164,15 +1190,22 @@ export class WorkbenchToolRig {
   public clearSolderBeads(): void {
     this.solderBeads.forEach((b) => {
       b.mesh.visible = false;
+      b.mesh.rotation.set(0, 0, 0);
       b.mat.emissiveIntensity = 0;
     });
   }
 
-  public saveCompletedJoints(key: string, pins: THREE.Vector3[], mountKind: PartMountKind): void {
+  public saveCompletedJoints(
+    key: string,
+    pins: THREE.Vector3[],
+    mountKind: PartMountKind,
+    upsideDown = false,
+    targetParent?: THREE.Group | null,
+  ): void {
     const existing = this.completedJointEntries.get(key);
     if (existing) {
       for (const e of existing) {
-        this.completedJointsGroup.remove(e.group);
+        e.group.removeFromParent();
         e.haloMat.dispose();
       }
       this.completedJointEntries.delete(key);
@@ -1205,9 +1238,12 @@ export class WorkbenchToolRig {
       trimmed: boolean;
     }> = [];
 
+    const parentGroup = targetParent ?? this.completedJointsGroup;
+
     for (const pin of pins) {
       const g = new THREE.Group();
       g.position.copy(pin);
+      g.rotation.set(0, 0, upsideDown ? Math.PI : 0);
 
       const haloMat = new THREE.MeshBasicMaterial({
         color: 0x14b8a6,
@@ -1248,6 +1284,17 @@ export class WorkbenchToolRig {
         bridgeMesh.scale.set(1.02, 1.02, 1.02);
         bridgeMesh.position.set(0, 0, 0);
         g.add(smdPadMesh, legMesh, bridgeMesh, haloMesh);
+      } else if (mountKind === 'battery') {
+        // Flat low-profile battery tab & PCB pad lap solder joint (NO conical mountain!)
+        const tabPadMesh = new THREE.Mesh(this.batteryTabPadGeo, padMat);
+        tabPadMesh.position.set(0, 0.003, 0);
+
+        const lapFilletMesh = new THREE.Mesh(this.batteryFlatFilletGeo, solderMat);
+        lapFilletMesh.scale.set(1.05, 1.0, 1.05);
+        lapFilletMesh.position.set(0, 0.002, 0);
+
+        legMesh.visible = false;
+        g.add(tabPadMesh, lapFilletMesh, legMesh, haloMesh);
       } else {
         const padMesh = new THREE.Mesh(this.padGeo, padMat);
         padMesh.rotation.x = -Math.PI / 2;
@@ -1261,7 +1308,7 @@ export class WorkbenchToolRig {
         g.add(padMesh, beadMesh, legMesh, haloMesh);
       }
 
-      this.completedJointsGroup.add(g);
+      parentGroup.add(g);
       list.push({
         group: g,
         legMesh,
@@ -1318,7 +1365,7 @@ export class WorkbenchToolRig {
   public clearCompletedJoints(): void {
     this.completedJointEntries.forEach((entries) => {
       for (const e of entries) {
-        this.completedJointsGroup.remove(e.group);
+        e.group.removeFromParent();
         e.haloMat.dispose();
       }
     });
@@ -1352,6 +1399,7 @@ export class WorkbenchToolRig {
     activePinIdx = -1,
     elapsed = 0,
     mountKind: PartMountKind = 'wire',
+    upsideDown = false,
   ): void {
     if (!pins || pins.length === 0) {
       for (const m of this.solderPinMarkers) {
@@ -1368,22 +1416,32 @@ export class WorkbenchToolRig {
       }
       m.group.visible = true;
       m.group.position.copy(pins[i]);
+      m.group.rotation.set(0, 0, upsideDown ? Math.PI : 0);
 
       if (mountKind === 'tht') {
         m.padMesh.visible = true;
         m.smdPadMesh.visible = false;
+        m.legMesh.visible = true;
         m.legMesh.rotation.set(0, 0, 0);
         m.legMesh.scale.set(0.95, 3.25, 0.95);
         m.legMesh.position.set(0, 0.098, 0);
       } else if (mountKind === 'smd') {
         m.padMesh.visible = false;
         m.smdPadMesh.visible = true;
+        m.smdPadMesh.position.set(0.012, 0.006, 0);
+        m.legMesh.visible = true;
         m.legMesh.rotation.set(0, 0, Math.PI / 2);
         m.legMesh.scale.set(0.85, 0.85, 0.85);
         m.legMesh.position.set(-0.016, 0.02, 0);
+      } else if (mountKind === 'battery') {
+        m.padMesh.visible = false;
+        m.smdPadMesh.visible = true;
+        m.smdPadMesh.position.set(0, 0.005, 0);
+        m.legMesh.visible = false;
       } else {
         m.padMesh.visible = true;
         m.smdPadMesh.visible = false;
+        m.legMesh.visible = true;
         m.legMesh.rotation.set(0, 0, 0);
         m.legMesh.scale.set(0.9, 1.25, 0.9);
         m.legMesh.position.set(0, 0.042, 0);

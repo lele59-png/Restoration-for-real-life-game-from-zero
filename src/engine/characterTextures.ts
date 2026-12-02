@@ -131,7 +131,7 @@ export function createRealisticFaceTexture(
     ctx.fillRect(px, py, 2, 2);
   }
 
-  // 2. Forehead light, cheek warmth & eye-socket subtle modeling
+  // 2. Anatomical Facial Plane Modeling (forehead, temples, cheekbones, sub-malar hollow, jawline)
   const paintSoftGlow = (
     cx: number,
     cy: number,
@@ -153,18 +153,45 @@ export function createRealisticFaceTexture(
     ctx.restore();
   };
 
-  // Forehead glow
-  paintSoftGlow(256, 198, 42, 34, highlightSkin, 0.42);
-  // Cheekbone highlights + warm blush
-  paintSoftGlow(214, 294, 26, 26, warmBlush, 0.38);
-  paintSoftGlow(298, 294, 26, 26, warmBlush, 0.38);
-  paintSoftGlow(218, 282, 18, 14, highlightSkin, 0.28);
-  paintSoftGlow(294, 282, 18, 14, highlightSkin, 0.28);
-  // Eye socket soft contour
-  paintSoftGlow(231, 255, 19, 24, shadowSkin, 0.36);
-  paintSoftGlow(281, 255, 19, 24, shadowSkin, 0.36);
-  // Chin highlight
-  paintSoftGlow(256, 392, 18, 22, highlightSkin, 0.25);
+  // Temple & lateral jaw plane shadows (gives sculpted non-round silhouette depth)
+  paintSoftGlow(188, 224, 18, 38, shadowSkin, 0.36);
+  paintSoftGlow(324, 224, 18, 38, shadowSkin, 0.36);
+  paintSoftGlow(192, 344, 22, 46, shadowSkin, 0.42);
+  paintSoftGlow(320, 344, 22, 46, shadowSkin, 0.42);
+
+  // Forehead bone plane highlight
+  paintSoftGlow(256, 194, 34, 28, highlightSkin, 0.44);
+  // Zygomatic cheekbone highlights + warm subsurface tone
+  paintSoftGlow(215, 280, 17, 13, highlightSkin, 0.34);
+  paintSoftGlow(297, 280, 17, 13, highlightSkin, 0.34);
+  paintSoftGlow(216, 294, 20, 20, warmBlush, 0.32);
+  paintSoftGlow(296, 294, 20, 20, warmBlush, 0.32);
+  // Sub-malar cheek hollow shadow beneath cheekbones
+  paintSoftGlow(212, 326, 16, 26, shadowSkin, 0.28);
+  paintSoftGlow(300, 326, 16, 26, shadowSkin, 0.28);
+  // Recessed eye-socket & brow-ridge modeling
+  paintSoftGlow(232, 252, 18, 22, shadowSkin, 0.42);
+  paintSoftGlow(280, 252, 18, 22, shadowSkin, 0.42);
+  paintSoftGlow(233, 232, 13, 8, highlightSkin, 0.28);
+  paintSoftGlow(279, 232, 13, 8, highlightSkin, 0.28);
+  // Subtle nasolabial fold lines
+  ctx.strokeStyle = rgbToCss(shadowSkin.r - 12, shadowSkin.g - 14, shadowSkin.b - 12, 0.22);
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.moveTo(244, 304);
+  ctx.quadraticCurveTo(234, 324, 232, 345);
+  ctx.moveTo(268, 304);
+  ctx.quadraticCurveTo(278, 324, 280, 345);
+  ctx.stroke();
+  // Chin highlight & jawline crisp shadow border
+  paintSoftGlow(256, 386, 15, 18, highlightSkin, 0.32);
+  ctx.strokeStyle = rgbToCss(shadowSkin.r - 24, shadowSkin.g - 24, shadowSkin.b - 22, 0.38);
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.moveTo(192, 338);
+  ctx.quadraticCurveTo(212, 396, 256, 412);
+  ctx.quadraticCurveTo(300, 396, 320, 338);
+  ctx.stroke();
 
   // Subtle freckles for some characters
   if (!opts.isTechnician && rand() < 0.25) {

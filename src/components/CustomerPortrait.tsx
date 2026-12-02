@@ -52,93 +52,141 @@ export function CustomerPortrait({
       aria-label={customerName}
     >
       <svg viewBox="0 0 80 80" className="h-full w-full" aria-hidden="true">
+        <defs>
+          <linearGradient id={`skin_${customerName.replace(/\W+/g, '')}`} x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor={skinCss} stopOpacity="1" />
+            <stop offset="100%" stopColor={skinCss} stopOpacity="0.88" />
+          </linearGradient>
+        </defs>
+
         {/* Soft studio workshop backdrop */}
         <rect width="80" height="80" fill="#101b2e" />
-        <circle cx="40" cy="34" r="30" fill={accentCss} fillOpacity="0.12" />
+        <ellipse cx="40" cy="34" rx="28" ry="30" fill={accentCss} fillOpacity="0.12" />
 
         {/* Back hair for female characters */}
         {isFemale && !hasCap && (
           <path
-            d="M19 38 C19 20, 61 20, 61 38 L64 62 C55 66, 25 66, 16 62 Z"
+            d="M19 37 C19 19, 61 19, 61 37 L63 63 C54 67, 26 67, 17 63 Z"
             fill={hairCss}
           />
         )}
 
         {/* Shoulders & Shirt */}
-        <path d="M12 80 C14 60, 26 55, 40 55 C54 55, 66 60, 68 80 Z" fill={shirtCss} />
-        {/* Shirt collar & accent trim */}
-        <path d="M31 55 L40 65 L49 55 Z" fill="#0f172a" fillOpacity="0.45" />
-        <path d="M29 56 L40 64 L51 56" stroke={accentCss} strokeWidth="2.4" fill="none" strokeLinecap="round" />
+        <path d="M11 80 C13 60, 25 54, 40 54 C55 54, 67 60, 69 80 Z" fill={shirtCss} />
+        <path d="M31 54 L40 65 L49 54 Z" fill="#0f172a" fillOpacity="0.45" />
+        <path d="M29 55 L40 64 L51 55" stroke={accentCss} strokeWidth="2.3" fill="none" strokeLinecap="round" />
 
-        {/* Neck */}
-        <rect x="34" y="45" width="12" height="14" rx="5" fill={skinCss} />
-        <path d="M34 49 Q40 53 46 49" fill="#000000" fillOpacity="0.14" />
+        {/* Neck with sternocleidomastoid shadow */}
+        <path d="M33.5 45 L33.5 57 Q40 60 46.5 57 L46.5 45 Z" fill={skinCss} />
+        <path d="M33.5 46 Q40 53.5 46.5 46 L46.5 50.5 Q40 54.5 33.5 50.5 Z" fill="#000000" fillOpacity="0.2" />
 
-        {/* Ears */}
-        <circle cx="23" cy="36" r="4.2" fill={skinCss} />
-        <circle cx="57" cy="36" r="4.2" fill={skinCss} />
+        {/* Anatomical Contoured Ears */}
+        <path d="M25.5 31 C22 30.5, 21.5 36.5, 23.2 40.5 C24.2 42, 25.8 41.5, 26.2 39.5 Z" fill={skinCss} />
+        <path d="M54.5 31 C58 30.5, 58.5 36.5, 56.8 40.5 C55.8 42, 54.2 41.5, 53.8 39.5 Z" fill={skinCss} />
+        <path d="M24 33.5 C23 35.5, 23.5 38.5, 25 39" stroke="#000000" strokeOpacity="0.22" strokeWidth="0.9" fill="none" />
+        <path d="M56 33.5 C57 35.5, 56.5 38.5, 55 39" stroke="#000000" strokeOpacity="0.22" strokeWidth="0.9" fill="none" />
 
-        {/* Head */}
-        <rect x="24" y="18" width="32" height="33" rx="15" fill={skinCss} />
+        {/* Sculpted Non-Round Human Head (cranium -> temples -> cheekbones -> defined jawline -> chin) */}
+        <path
+          d={
+            isFemale
+              ? 'M40 16 C49.5 16, 55 21.5, 55.2 29.5 C55.4 33.2, 54.6 36, 53.8 39.2 C52.6 43.8, 49 47.4, 43.8 50.5 C41.6 51.6, 38.4 51.6, 36.2 50.5 C31 47.4, 27.4 43.8, 26.2 39.2 C25.4 36, 24.6 33.2, 24.8 29.5 C25 21.5, 30.5 16, 40 16 Z'
+              : 'M40 15.5 C50 15.5, 55.5 21.2, 55.6 29.5 C55.7 33.5, 55.1 37, 54.2 41 C52.8 45.2, 48.8 48.2, 43.6 50.8 C41.4 51.8, 38.6 51.8, 36.4 50.8 C31.2 48.2, 27.2 45.2, 25.8 41 C24.9 37, 24.3 33.5, 24.4 29.5 C24.5 21.2, 30 15.5, 40 15.5 Z'
+          }
+          fill={skinCss}
+        />
 
-        {/* Top Hair */}
+        {/* Temple, Cheekbone & Jawline Plane Shading */}
+        <path
+          d="M25.2 33.5 C26.6 39.5, 30.2 45.2, 36.5 49.6 C32 48.5, 27.5 44.8, 25.8 40.5 Z"
+          fill="#000000"
+          fillOpacity="0.11"
+        />
+        <path
+          d="M54.8 33.5 C53.4 39.5, 49.8 45.2, 43.5 49.6 C48 48.5, 52.5 44.8, 54.2 40.5 Z"
+          fill="#000000"
+          fillOpacity="0.11"
+        />
+        <ellipse cx="30.5" cy="36.5" rx="3.2" ry="2" fill="#fb7185" fillOpacity={isFemale ? '0.16' : '0.09'} />
+        <ellipse cx="49.5" cy="36.5" rx="3.2" ry="2" fill="#fb7185" fillOpacity={isFemale ? '0.16' : '0.09'} />
+
+        {/* Top Hair or Cap */}
         {!hasCap ? (
           isFemale ? (
             <path
-              d="M22 33 C22 16, 58 16, 58 33 C55 24, 46 22, 40 25 C34 22, 25 24, 22 33 Z"
+              d="M23.5 31 C23 15.5, 57 15.5, 56.5 31 C53.8 23.2, 45.5 21.2, 40 24 C34.5 21.2, 26.2 23.2, 23.5 31 Z"
               fill={hairCss}
             />
           ) : (
             <path
-              d="M23 32 C22 15, 58 14, 57 32 C54 24, 45 21, 35 23 C28 24, 25 27, 23 32 Z"
+              d="M24 30 C23.5 14.5, 56.5 14, 56 30 C53 22.8, 45 20.5, 35 22 C28.5 23, 26 26, 24 30 Z"
               fill={hairCss}
             />
           )
         ) : (
           <g>
-            {/* Cap Crown & Visor */}
-            <path d="M22 28 C22 13, 58 13, 58 28 Z" fill={accentCss} />
-            <path d="M20 27 Q40 22 62 28 Q40 31 20 27 Z" fill="#0f172a" fillOpacity="0.88" />
+            <path d="M23.5 27 C23.5 13, 56.5 13, 56.5 27 Z" fill={accentCss} />
+            <path d="M21 26.5 Q40 21.5 60 27.5 Q40 30 21 26.5 Z" fill="#0f172a" fillOpacity="0.88" />
           </g>
         )}
 
         {/* Eyebrows */}
-        <path d="M29 29 Q33 27.5 36.5 29" stroke={hairCss} strokeWidth="2" fill="none" strokeLinecap="round" />
-        <path d="M43.5 29 Q47 27.5 51 29" stroke={hairCss} strokeWidth="2" fill="none" strokeLinecap="round" />
+        <path d="M28.5 29.2 Q32.8 27.2 36.8 29" stroke={hairCss} strokeWidth={isFemale ? '1.5' : '2'} fill="none" strokeLinecap="round" />
+        <path d="M43.2 29 Q47.2 27.2 51.5 29.2" stroke={hairCss} strokeWidth={isFemale ? '1.5' : '2'} fill="none" strokeLinecap="round" />
 
-        {/* Eyes */}
-        <circle cx="33" cy="34" r="2.3" fill="#0f172a" />
-        <circle cx="47" cy="34" r="2.3" fill="#0f172a" />
-        <circle cx="33.7" cy="33.2" r="0.8" fill="#ffffff" />
-        <circle cx="47.7" cy="33.2" r="0.8" fill="#ffffff" />
+        {/* Realistic Almond Eyes (Sclera + Iris + Pupil + Eyelid Crease) */}
+        <g>
+          {/* Left eye */}
+          <path d="M29.2 33.4 Q32.8 30.8 36.4 33.4 Q32.8 35.6 29.2 33.4 Z" fill="#f8fafc" />
+          <circle cx="32.8" cy="33.3" r="1.65" fill="#3f2718" />
+          <circle cx="32.8" cy="33.3" r="0.82" fill="#09090b" />
+          <circle cx="33.3" cy="32.8" r="0.45" fill="#ffffff" />
+          <path d="M29.2 33.3 Q32.8 30.8 36.4 33.3" stroke="#1e293b" strokeWidth="0.95" fill="none" strokeLinecap="round" />
+          <path d="M29.8 31.4 Q32.8 29.9 35.8 31.4" stroke="#000000" strokeOpacity="0.2" strokeWidth="0.65" fill="none" />
+
+          {/* Right eye */}
+          <path d="M43.6 33.4 Q47.2 30.8 50.8 33.4 Q47.2 35.6 43.6 33.4 Z" fill="#f8fafc" />
+          <circle cx="47.2" cy="33.3" r="1.65" fill="#3f2718" />
+          <circle cx="47.2" cy="33.3" r="0.82" fill="#09090b" />
+          <circle cx="47.7" cy="32.8" r="0.45" fill="#ffffff" />
+          <path d="M43.6 33.3 Q47.2 30.8 50.8 33.3" stroke="#1e293b" strokeWidth="0.95" fill="none" strokeLinecap="round" />
+          <path d="M44.2 31.4 Q47.2 29.9 50.2 31.4" stroke="#000000" strokeOpacity="0.2" strokeWidth="0.65" fill="none" />
+        </g>
 
         {/* Optional Glasses */}
         {hasGlasses && (
-          <g stroke="#e2e8f0" strokeWidth="1.6" fill="#38bdf8" fillOpacity="0.14">
-            <rect x="27" y="30.5" width="11.5" height="7" rx="2.2" />
-            <rect x="41.5" y="30.5" width="11.5" height="7" rx="2.2" />
-            <line x1="38.5" y1="33.8" x2="41.5" y2="33.8" strokeOpacity="0.9" fill="none" />
+          <g stroke="#e2e8f0" strokeWidth="1.4" fill="#38bdf8" fillOpacity="0.14">
+            <rect x="27.2" y="30.2" width="11" height="6.4" rx="1.8" />
+            <rect x="41.8" y="30.2" width="11" height="6.4" rx="1.8" />
+            <line x1="38.2" y1="33.2" x2="41.8" y2="33.2" strokeOpacity="0.9" fill="none" />
           </g>
         )}
 
-        {/* Nose subtle curve */}
-        <path d="M40 34.5 L39 39.2 L41.2 39.5" stroke="#000000" strokeOpacity="0.22" strokeWidth="1.3" fill="none" strokeLinecap="round" />
+        {/* Sculpted Nose Bridge & Tip Shadow */}
+        <path d="M39.5 33.5 L38.6 38.6 Q40 39.6 41.6 38.6" stroke="#000000" strokeOpacity="0.26" strokeWidth="1.05" fill="none" strokeLinecap="round" />
+        <ellipse cx="40" cy="39.4" rx="2.1" ry="0.7" fill="#000000" fillOpacity="0.14" />
 
-        {/* Mouth (Speaking vs Rest Smile) */}
+        {/* Contoured Natural Lips (Cupid's Bow + Lower Lip) */}
         {isSpeaking ? (
           <g>
-            <ellipse cx="40" cy="43.8" rx="4.4" ry="3.2" fill="#7f1d1d" />
-            <path d="M37 42.3 Q40 42.8 43 42.3" stroke="#ffffff" strokeWidth="1.2" fill="none" />
-            <ellipse cx="40" cy="45.2" rx="2.3" ry="1.1" fill="#fb7185" />
+            <path d="M35.2 43.2 Q38 41.8 40 42.4 Q42 41.8 44.8 43.2 Q40 46.8 35.2 43.2 Z" fill="#7f1d1d" />
+            <path d="M36.6 43 Q40 43.5 43.4 43" stroke="#ffffff" strokeWidth="1.05" fill="none" />
+            <ellipse cx="40" cy="44.9" rx="2.1" ry="0.95" fill="#fb7185" />
           </g>
         ) : (
-          <path
-            d="M34.5 43 Q40 46.8 45.5 43"
-            stroke="#7c2d12"
-            strokeWidth="1.8"
-            fill="none"
-            strokeLinecap="round"
-          />
+          <g>
+            <path
+              d="M35.2 43.3 Q37.8 42.1 40 42.7 Q42.2 42.1 44.8 43.3 Q40 44.1 35.2 43.3 Z"
+              fill={isFemale ? '#be4b5e' : '#9f524a'}
+              fillOpacity="0.88"
+            />
+            <path
+              d="M35.5 43.4 Q40 46.1 44.5 43.4 Q40 44.2 35.5 43.4 Z"
+              fill={isFemale ? '#d96b7c' : '#b86860'}
+              fillOpacity="0.82"
+            />
+            <path d="M35.2 43.3 Q40 44.3 44.8 43.3" stroke="#4c1d18" strokeOpacity="0.55" strokeWidth="0.9" fill="none" />
+          </g>
         )}
       </svg>
 

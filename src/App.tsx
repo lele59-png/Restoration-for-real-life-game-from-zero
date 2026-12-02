@@ -54,6 +54,7 @@ import {
   MultimeterMode,
   MultimeterProbeState,
   PartSpec,
+  PcbState,
   PerformanceTelemetry,
   PhoneFaultType,
   PhoneModelId,
@@ -454,6 +455,7 @@ export default function App() {
   const [powerTestProgress, setPowerTestProgress] = useState<PowerTestProgressState | null>(null);
   const [analysisCompleted, setAnalysisCompleted] = useState(false);
   const [analysisFlipped, setAnalysisFlipped] = useState(false);
+  const [pcbState, setPcbState] = useState<PcbState | null>(null);
   const [sitTriggerToken, setSitTriggerToken] = useState(0);
   const [repairSessionId, setRepairSessionId] = useState(0);
 
@@ -821,6 +823,7 @@ export default function App() {
       onToolSelected: (tool) => setCurrentTool(tool),
       onAnalysisStateChange: (completed) => setAnalysisCompleted(completed),
       onAnalysisFlipChange: (flipped) => setAnalysisFlipped(flipped),
+      onPcbStateChange: (pcb) => setPcbState(pcb),
       onActionProgress: (state) => setActionProgress(state),
       onCabinetPromptChange: (prompt) => setCabinetPrompt(prompt),
       onCabinetOpenChange: (isOpen) => setCabinetOpen(isOpen),
@@ -1277,6 +1280,7 @@ export default function App() {
       setCurrentTool('inspect');
       setAnalysisCompleted(false);
       setAnalysisFlipped(false);
+      setPcbState(null);
       setExplodedAmount(0);
       setHoveredPart(null);
       setSelectedPart(null);
@@ -1897,6 +1901,7 @@ export default function App() {
     setSelectedPart(null);
     setAnalysisCompleted(false);
     setAnalysisFlipped(false);
+    setPcbState(null);
     setMistakeCount(0);
     setRepairFailed(false);
     setFailureReason(null);
@@ -2220,6 +2225,9 @@ export default function App() {
           onClosePowerTest={() => setPowerTestOpen(false)}
           analysisCompleted={analysisCompleted}
           analysisFlipped={analysisFlipped}
+          pcbState={pcbState}
+          onTogglePcbOpen={() => engineRef.current?.togglePcbOpen()}
+          onTogglePcbFlip={() => engineRef.current?.togglePcbFlip()}
           onFocusAnalysisPoint={(pt) => engineRef.current?.setAnalysisInspectFocus(pt)}
           onToggleAnalysisFlip={(flipped) => engineRef.current?.setAnalysisDeviceFlip(flipped)}
           onCompleteAnalysis={handleCompleteWorkbenchAnalysis}

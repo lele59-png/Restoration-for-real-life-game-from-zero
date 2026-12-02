@@ -550,7 +550,16 @@ export interface JumperWireState {
   gaugeMatched: boolean;
 }
 
-export type PartMountKind = 'tht' | 'smd' | 'wire';
+export type PartMountKind = 'tht' | 'smd' | 'wire' | 'battery';
+
+export interface PcbState {
+  supported: boolean;
+  opened: boolean;
+  flipped: boolean;
+  coverRemoved: boolean;
+  needsFlipForCurrentStep: boolean;
+  needsSeatForCurrentStep: boolean;
+}
 
 export interface LeadTrimState {
   active: boolean;

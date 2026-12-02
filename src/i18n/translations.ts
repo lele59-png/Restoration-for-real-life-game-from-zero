@@ -749,6 +749,10 @@ export interface UiTextDictionary {
     hudHideBtn: string;
     xrayBtn: string;
     resetViewBtn: string;
+    pcbOpenBtn: string;
+    pcbCloseBtn: string;
+    pcbFlipBtn: string;
+    pcbUnflipBtn: string;
     cameraPresets: Record<'overview' | 'top' | 'macro' | 'angle', string>;
     activeStepLabel: string;
     hintBtn: string;
@@ -851,6 +855,15 @@ export interface UiTextDictionary {
     readyMessage: string;
     mistakeLimitFail: (max: number) => string;
     coverBlockedWarning: string;
+    coverFirstForScrews: string;
+    needCoverBeforePcbOpen: string;
+    needPcbOpenForFlip: string;
+    needPcbFlipForTht: string;
+    needPcbSeatBeforeClose: string;
+    pcbOpenedToast: string;
+    pcbSeatedToast: string;
+    pcbFlippedToast: string;
+    pcbReturnedToast: string;
     needEsdWarning: string;
     needDischargeWarning: (partName: string) => string;
     needBatteryDisconnectWarning: (partName: string) => string;
@@ -1146,6 +1159,10 @@ export const UI_TEXT: Record<AppLanguage, UiTextDictionary> = {
       hudHideBtn: 'Sembunyi',
       xrayBtn: 'Cerai',
       resetViewBtn: 'Reset',
+      pcbOpenBtn: 'Buka PCB',
+      pcbCloseBtn: 'Pasang PCB',
+      pcbFlipBtn: 'Terbalik PCB',
+      pcbUnflipBtn: 'Kembalikan PCB',
       cameraPresets: {
         overview: 'Meja Penuh',
         top: 'Atas PCB',
@@ -1272,6 +1289,15 @@ export const UI_TEXT: Record<AppLanguage, UiTextDictionary> = {
       readyMessage: 'Meja kerja 3D sedia. Ikut langkah pembaikan di panel kiri atas.',
       mistakeLimitFail: (max) => `Had ${max} kesilapan dicapai! Mulakan semula sesi untuk berlatih prosedur K3.`,
       coverBlockedWarning: 'Buka penutup luar peranti dahulu sebelum menyentuh komponen dalaman!',
+      coverFirstForScrews: 'Buka penutup luar dahulu sebelum membuka skru rangka dalaman!',
+      needCoverBeforePcbOpen: 'Buka penutup luar dahulu sebelum mengeluarkan PCB dari casis!',
+      needPcbOpenForFlip: 'Tekan "Buka PCB" dahulu sebelum menterbalikkan papan litar!',
+      needPcbFlipForTht: 'Komponen THT dipateri dari bahagian bawah PCB! Tekan "Buka PCB" lalu "Terbalik PCB" dahulu.',
+      needPcbSeatBeforeClose: 'Kembalikan & pasang semula PCB ke kedudukan asal ("Kembalikan PCB" -> "Pasang PCB") sebelum menutup casis atau Uji Nyala!',
+      pcbOpenedToast: 'PCB diangkat keluar dari casis — sedia untuk diterbalikkan atau diperiksa.',
+      pcbSeatedToast: 'PCB dipasang semula dengan kemas pada dudukan casis.',
+      pcbFlippedToast: 'PCB diterbalikkan — jalur tembaga bawah kini menghadap atas untuk pateri/potong kaki THT.',
+      pcbReturnedToast: 'PCB dikembalikan ke kedudukan atas yang tegak.',
       needEsdWarning: 'Pasang gelang anti-statik ESD (alat 3) terlebih dahulu sebelum membongkar!',
       needDischargeWarning: (p) => `BAHAYA VOLTAN TINGGI pada ${p}! Guna alat Safety K3 (3) untuk Nyahcas dahulu!`,
       needBatteryDisconnectWarning: (p) => `AMARAN K3: Putuskan penyambung bateri (alat 3) dahulu sebelum menyentuh ${p}!`,
@@ -1567,6 +1593,10 @@ export const UI_TEXT: Record<AppLanguage, UiTextDictionary> = {
       hudHideBtn: 'Sembunyi',
       xrayBtn: 'Urai',
       resetViewBtn: 'Reset',
+      pcbOpenBtn: 'Buka PCB',
+      pcbCloseBtn: 'Pasang PCB',
+      pcbFlipBtn: 'Terbalik PCB',
+      pcbUnflipBtn: 'Kembalikan PCB',
       cameraPresets: {
         overview: 'Meja Penuh',
         top: 'Atas PCB',
@@ -1693,6 +1723,15 @@ export const UI_TEXT: Record<AppLanguage, UiTextDictionary> = {
       readyMessage: 'Meja kerja 3D siap. Ikuti langkah perbaikan di panel kiri atas.',
       mistakeLimitFail: (max) => `Batas ${max} kesalahan tercapai! Mulai ulang sesi untuk melatih prosedur K3.`,
       coverBlockedWarning: 'Buka casing penutup luar terlebih dahulu sebelum menyentuh komponen dalam!',
+      coverFirstForScrews: 'Buka casing penutup luar terlebih dahulu sebelum melepas sekrup rangka dalam!',
+      needCoverBeforePcbOpen: 'Buka casing penutup luar terlebih dahulu sebelum mengangkat PCB!',
+      needPcbOpenForFlip: 'Tekan "Buka PCB" terlebih dahulu sebelum membalik papan PCB!',
+      needPcbFlipForTht: 'Komponen THT wajib disolder dari sisi bawah PCB! Tekan "Buka PCB" lalu "Terbalik PCB" dahulu.',
+      needPcbSeatBeforeClose: 'Kembalikan dan pasang PCB ke dudukan semula ("Kembalikan PCB" -> "Pasang PCB") sebelum menutup casing atau Uji Nyala!',
+      pcbOpenedToast: 'PCB diangkat keluar dari sasis — kini dapat dibalik untuk akses jalur bawah.',
+      pcbSeatedToast: 'PCB terpasang kembali dengan rata di dudukan sasis.',
+      pcbFlippedToast: 'PCB dibalik menghadap bawah ke atas — sisi solder THT kini terbuka jelas!',
+      pcbReturnedToast: 'PCB dikembalikan ke posisi tegak menghadap atas.',
       needEsdWarning: 'Pasang gelang anti-statis ESD (alat 3) dahulu sebelum membongkar!',
       needDischargeWarning: (p) => `BAHAYA TEGANGAN TINGGI pada ${p}! Pakai Safety K3 (3) untuk Discharge dahulu!`,
       needBatteryDisconnectWarning: (p) => `PERINGATAN K3: Putus konektor baterai (alat 3) dulu sebelum menyentuh ${p}!`,
@@ -1988,6 +2027,10 @@ export const UI_TEXT: Record<AppLanguage, UiTextDictionary> = {
       hudHideBtn: 'Hide',
       xrayBtn: 'Explode',
       resetViewBtn: 'Reset',
+      pcbOpenBtn: 'Open PCB',
+      pcbCloseBtn: 'Seat PCB',
+      pcbFlipBtn: 'Flip PCB',
+      pcbUnflipBtn: 'Unflip PCB',
       cameraPresets: {
         overview: 'Overview',
         top: 'Top PCB',
@@ -2114,6 +2157,15 @@ export const UI_TEXT: Record<AppLanguage, UiTextDictionary> = {
       readyMessage: '3D workbench ready. Follow the active procedure on the top-left panel.',
       mistakeLimitFail: (max) => `Reached ${max} safety mistakes! Restart the session to practice proper safety.`,
       coverBlockedWarning: 'Remove the outer housing/cover first before touching internal parts!',
+      coverFirstForScrews: 'Remove the outer shell/cover first before unscrewing the internal frame screws!',
+      needCoverBeforePcbOpen: 'Remove the outer cover first before lifting the PCB out of the chassis!',
+      needPcbOpenForFlip: 'Click "Open PCB" first before flipping the circuit board upside-down!',
+      needPcbFlipForTht: 'THT parts must be soldered from the PCB underside! Click "Open PCB" then "Flip PCB" first.',
+      needPcbSeatBeforeClose: 'Return and seat the PCB upright ("Unflip PCB" -> "Seat PCB") before closing the cover or running Power Test!',
+      pcbOpenedToast: 'PCB lifted clear of the chassis — ready to inspect or flip upside-down.',
+      pcbSeatedToast: 'PCB seated cleanly back onto chassis standoffs.',
+      pcbFlippedToast: 'PCB flipped upside-down — bottom copper traces & THT solder pads are now facing up!',
+      pcbReturnedToast: 'PCB flipped back to upright component-side-up position.',
       needEsdWarning: 'Attach the ESD anti-static strap (Tool 3) first before opening the device!',
       needDischargeWarning: (p) => `HIGH VOLTAGE HAZARD on ${p}! Use Safety Tool (3) to discharge first!`,
       needBatteryDisconnectWarning: (p) => `SAFETY WARNING: Unplug battery FPC (Tool 3) first before touching ${p}!`,

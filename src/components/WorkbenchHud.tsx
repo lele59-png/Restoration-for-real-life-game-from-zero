@@ -9,6 +9,7 @@ import {
   Droplets,
   Eye,
   Flame,
+  FlipVertical2,
   Gauge,
   History,
   Layers,
@@ -62,6 +63,7 @@ import {
   MultimeterMode,
   MultimeterProbeState,
   PartSpec,
+  PcbState,
   PerformanceTelemetry,
   PhoneFaultType,
   PhoneModelId,
@@ -174,6 +176,9 @@ interface WorkbenchHudProps {
   onClosePowerTest: () => void;
   analysisCompleted: boolean;
   analysisFlipped: boolean;
+  pcbState?: PcbState | null;
+  onTogglePcbOpen?: () => void;
+  onTogglePcbFlip?: () => void;
   onFocusAnalysisPoint: (point: VisualCheckPoint | null) => void;
   onToggleAnalysisFlip: (flipped: boolean) => void;
   onCompleteAnalysis: (summaryLines: string[]) => void;
@@ -337,6 +342,9 @@ export function WorkbenchHud({
   onClosePowerTest,
   analysisCompleted,
   analysisFlipped,
+  pcbState = null,
+  onTogglePcbOpen,
+  onTogglePcbFlip,
   onFocusAnalysisPoint,
   onToggleAnalysisFlip,
   onCompleteAnalysis,
@@ -1225,6 +1233,39 @@ export function WorkbenchHud({
                     {settings.showServiceTools ? hud.toolsToggleShow : hud.toolsToggleHide}
                   </span>
                 </button>
+
+                {pcbState?.supported && analysisCompleted && (
+                  <>
+                    <button
+                      onClick={() => onTogglePcbOpen?.()}
+                      className={`flex items-center gap-1 rounded-lg border px-2 py-0.5 @[640px]:py-1 text-[10px] @[640px]:text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                        (pcbState.needsFlipForCurrentStep && !pcbState.opened) ||
+                        (pcbState.needsSeatForCurrentStep && pcbState.opened && !pcbState.flipped)
+                          ? 'border-amber-400 bg-amber-500/25 text-amber-200 ring-1 ring-amber-400/70 animate-pulse'
+                          : pcbState.opened
+                            ? 'border-sky-500/60 bg-sky-500/20 text-sky-200 hover:bg-sky-500/30'
+                            : 'border-slate-800 bg-[#141c2b] text-slate-300 hover:bg-slate-800 hover:text-white'
+                      }`}
+                    >
+                      <Layers className="h-3 w-3 shrink-0" />
+                      <span>{pcbState.opened ? hud.pcbCloseBtn : hud.pcbOpenBtn}</span>
+                    </button>
+                    <button
+                      onClick={() => onTogglePcbFlip?.()}
+                      className={`flex items-center gap-1 rounded-lg border px-2 py-0.5 @[640px]:py-1 text-[10px] @[640px]:text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                        (pcbState.needsFlipForCurrentStep && pcbState.opened && !pcbState.flipped) ||
+                        (pcbState.needsSeatForCurrentStep && pcbState.flipped)
+                          ? 'border-amber-400 bg-amber-500/25 text-amber-200 ring-1 ring-amber-400/70 animate-pulse'
+                          : pcbState.flipped
+                            ? 'border-emerald-500/60 bg-emerald-500/20 text-emerald-200 hover:bg-emerald-500/30'
+                            : 'border-slate-800 bg-[#141c2b] text-slate-300 hover:bg-slate-800 hover:text-white'
+                      }`}
+                    >
+                      <FlipVertical2 className="h-3 w-3 shrink-0" />
+                      <span>{pcbState.flipped ? hud.pcbUnflipBtn : hud.pcbFlipBtn}</span>
+                    </button>
+                  </>
+                )}
 
                 {(['overview', 'top', 'macro'] as const).map((camId) => (
                   <button

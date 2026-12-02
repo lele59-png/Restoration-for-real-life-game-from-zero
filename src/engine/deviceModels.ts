@@ -14,6 +14,7 @@ import {
   createMonitorPoweredScreenTexture,
   createPcbRoughnessMap,
   createPcbTexture,
+  createPcbUndersideTexture,
   createPhoneBackCoverTexture,
   createPhonePoweredScreenTexture,
   createPhoneScreenTexture,
@@ -35,6 +36,21 @@ export interface InteractivePartNode {
   onVisualRepair?: (stage: 'clean' | 'repaired' | 'powered') => void;
 }
 
+export interface PcbAssemblyRig {
+  pivot: THREE.Group;
+  content: THREE.Group;
+  jointContainer: THREE.Group;
+  restingPos: THREE.Vector3;
+  openedPos: THREE.Vector3;
+  flipAxis: 'x' | 'z';
+  flipSign: 1 | -1;
+  boardTopY: number;
+  boardBottomY: number;
+  hasThtParts: boolean;
+  coverPartId: string | null;
+  mountedPartIds: Set<string>;
+}
+
 export interface BuiltDeviceAssembly {
   root: THREE.Group;
   parts: Map<string, InteractivePartNode>;
@@ -42,6 +58,7 @@ export interface BuiltDeviceAssembly {
   animatedFans: THREE.Object3D[];
   powerLedMaterials: THREE.MeshStandardMaterial[];
   poweredDisplayMaterials: THREE.MeshStandardMaterial[];
+  pcbAssembly?: PcbAssemblyRig;
   isBackDisplayPhone?: boolean;
   onPowerDisplay?: () => void;
   onPowerButtonPress?: () => void;
@@ -71,6 +88,7 @@ export function buildDeviceModel(
   const animatedFans: THREE.Object3D[] = [];
   const powerLedMaterials: THREE.MeshStandardMaterial[] = [];
   const poweredDisplayMaterials: THREE.MeshStandardMaterial[] = [];
+  let pcbAssembly: PcbAssemblyRig | undefined;
   let isBackDisplayPhone = false;
   let onPowerDisplay: (() => void) | undefined;
   let onPowerButtonPress: (() => void) | undefined;
@@ -222,6 +240,96 @@ export function buildDeviceModel(
         metalness: 0.16,
       }),
     );
+
+  const setupPcbAssembly = (opts: {
+    restingPos: [number, number, number];
+    openedPos: [number, number, number];
+    flipAxis?: 'x' | 'z';
+    flipSign?: 1 | -1;
+    boardTopY: number;
+    boardBottomY: number;
+    hasThtParts: boolean;
+    coverPartId: string | null;
+    mountedPartIds: string[];
+  }): PcbAssemblyRig => {
+    const pivot = new THREE.Group();
+    const restingPos = new THREE.Vector3(...opts.restingPos);
+    const openedPos = new THREE.Vector3(...opts.openedPos);
+    pivot.position.copy(restingPos);
+
+    const content = new THREE.Group();
+    content.position.set(-restingPos.x, -restingPos.y, -restingPos.z);
+
+    const jointContainer = new THREE.Group();
+    content.add(jointContainer);
+
+    pivot.add(content);
+    root.add(pivot);
+
+    pcbAssembly = {
+      pivot,
+      content,
+      jointContainer,
+      restingPos,
+      openedPos,
+      flipAxis: opts.flipAxis ?? 'z',
+      flipSign: opts.flipSign ?? 1,
+      boardTopY: opts.boardTopY,
+      boardBottomY: opts.boardBottomY,
+      hasThtParts: opts.hasThtParts,
+      coverPartId: opts.coverPartId,
+      mountedPartIds: new Set(opts.mountedPartIds),
+    };
+    return pcbAssembly;
+  };
+
+  const attachPcbUnderside = (
+    targetGroup: THREE.Group,
+    center: [number, number, number],
+    width: number,
+    depth: number,
+    bottomY: number,
+    variant: 'dark' | 'green' | 'amber' | 'matte_black',
+    label: string,
+    pins?: Array<{ x: number; z: number; polarity?: '-' | '+' | ''; addStub?: boolean }>,
+  ) => {
+    const [cx, , cz] = center;
+    const markers = pins?.map((p) => ({
+      u: THREE.MathUtils.clamp((p.x - (cx - width * 0.5)) / width, 0.04, 0.96),
+      v: THREE.MathUtils.clamp((p.z - (cz - depth * 0.5)) / depth, 0.04, 0.96),
+      polarity: p.polarity ?? '',
+    }));
+
+    const underTex = trackTex(createPcbUndersideTexture(variant, label, maxAnisotropy, markers));
+    const underGeo = trackGeo(new THREE.PlaneGeometry(width - 0.04, depth - 0.04));
+    underGeo.rotateX(Math.PI / 2);
+    const underMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        map: underTex,
+        roughnessMap: pcbRoughMap,
+        roughness: 0.62,
+        metalness: 0.24,
+      }),
+    );
+    const underPlane = new THREE.Mesh(underGeo, underMat);
+    underPlane.position.set(cx, bottomY - 0.0012, cz);
+    targetGroup.add(underPlane);
+
+    if (pins) {
+      const annularGeo = trackGeo(new THREE.CylinderGeometry(0.036, 0.036, 0.004, 12));
+      const legStubGeo = trackGeo(new THREE.CylinderGeometry(0.011, 0.011, 0.026, 8));
+      pins.forEach((p) => {
+        const padRing = new THREE.Mesh(annularGeo, matCopper);
+        padRing.position.set(p.x, bottomY - 0.0022, p.z);
+        targetGroup.add(padRing);
+        if (p.addStub) {
+          const stub = new THREE.Mesh(legStubGeo, matChrome);
+          stub.position.set(p.x, bottomY - 0.013, p.z);
+          targetGroup.add(stub);
+        }
+      });
+    }
+  };
 
   // Realistic Phillips screw helper
   const screwGeoShaft = trackGeo(new THREE.CylinderGeometry(0.028, 0.026, 0.088, 10));
@@ -1001,10 +1109,22 @@ export function buildDeviceModel(
       buildBrokenTraceOverlay(pcbGroup, [0.17, 0.147, -0.94], [0.26, 0.147, -0.84]);
     }
 
+    attachPcbUnderside(pcbGroup, [0.36, 0.128, -0.58], 0.76, 1.56, 0.113, phoneSpec?.pcbVariant ?? 'dark', 'ANDROID MAINBOARD');
     registerPart('sm_mainboard', pcbGroup, [0, 0, 0], undefined, (stage) => {
       if (stage === 'clean' || stage === 'repaired') {
         pmicScorch.visible = false;
       }
+    });
+    setupPcbAssembly({
+      restingPos: [0.36, 0.128, -0.58],
+      openedPos: [0.36, 0.62, -0.58],
+      flipAxis: 'z',
+      flipSign: 1,
+      boardTopY: 0.143,
+      boardBottomY: 0.113,
+      hasThtParts: false,
+      coverPartId: 'sm_backcover',
+      mountedPartIds: ['sm_mainboard'],
     });
 
     // 3. Model-Specific Li-Po Pouch Battery (BN5D / EB-BA546 / BLP923)
@@ -1055,7 +1175,18 @@ export function buildDeviceModel(
       trackMat(matGold.clone()),
     );
     flexPlug.position.set(0.11, -0.006, 0);
-    fpcFlex.add(flexRibbon, flexPlug);
+    // Crisp B- (silver, +Z) and B+ (copper/gold, -Z) solder/probe tabs
+    const smBattNegPad = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.055, 0.012, 0.036)),
+      trackMat(matChrome.clone()),
+    );
+    smBattNegPad.position.set(0.08, 0.007, 0.04);
+    const smBattPosPad = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.055, 0.012, 0.036)),
+      trackMat(matCopper.clone()),
+    );
+    smBattPosPad.position.set(0.08, 0.007, -0.04);
+    fpcFlex.add(flexRibbon, flexPlug, smBattNegPad, smBattPosPad);
     batGroup.add(fpcFlex);
 
     registerPart('sm_battery', batGroup, [0, 0, 0], undefined, (stage) => {
@@ -1104,6 +1235,19 @@ export function buildDeviceModel(
     );
     usbTongue.position.set(0, 0.15, 1.59);
     usbGroup.add(usbTongue);
+
+    // Explicit GND (-) and VBUS (+) solder pads on USB-C sub-board
+    const smUsbGndPad = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.05, 0.01, 0.05)),
+      trackMat(matChrome.clone()),
+    );
+    smUsbGndPad.position.set(-0.075, 0.149, 1.44);
+    const smUsbVbusPad = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.05, 0.01, 0.05)),
+      trackMat(matGold.clone()),
+    );
+    smUsbVbusPad.position.set(0.075, 0.149, 1.44);
+    usbGroup.add(smUsbGndPad, smUsbVbusPad);
 
     if (modelId === 'oppo_a57') {
       const jackBlock = new THREE.Mesh(
@@ -1539,10 +1683,22 @@ export function buildDeviceModel(
     if (isBrokenTrace4g) {
       buildBrokenTraceOverlay(pcbGroup, [0.16, 0.163, -0.94], [0.26, 0.163, -0.84]);
     }
+    attachPcbUnderside(pcbGroup, [0.34, 0.144, -0.58], 0.76, 1.54, 0.129, 'green', 'REALME C15 MAINBOARD');
     registerPart('s4g_mainboard', pcbGroup, [0, 0, 0], undefined, (stage) => {
       if (stage === 'clean' || stage === 'repaired') {
         pmic4gScorch.visible = false;
       }
+    });
+    setupPcbAssembly({
+      restingPos: [0.34, 0.144, -0.58],
+      openedPos: [0.34, 0.62, -0.58],
+      flipAxis: 'z',
+      flipSign: 1,
+      boardTopY: 0.159,
+      boardBottomY: 0.129,
+      hasThtParts: false,
+      coverPartId: 's4g_backcover',
+      mountedPartIds: ['s4g_mainboard'],
     });
 
     // 3. Thick 6000mAh BLP793 Mega Battery + Pull Tab + Articulated FPC
@@ -1590,7 +1746,17 @@ export function buildDeviceModel(
       trackMat(matGold.clone()),
     );
     flexPlug4g.position.set(0.09, -0.006, 0);
-    fpc4g.add(flexRibbon4g, flexPlug4g);
+    const s4gNegPad = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.055, 0.012, 0.036)),
+      trackMat(matChrome.clone()),
+    );
+    s4gNegPad.position.set(0.07, 0.007, 0.04);
+    const s4gPosPad = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.055, 0.012, 0.036)),
+      trackMat(matCopper.clone()),
+    );
+    s4gPosPad.position.set(0.07, 0.007, -0.04);
+    fpc4g.add(flexRibbon4g, flexPlug4g, s4gNegPad, s4gPosPad);
     batGroup.add(fpc4g);
 
     registerPart('s4g_battery', batGroup, [0, 0, 0], undefined, (stage) => {
@@ -1636,7 +1802,17 @@ export function buildDeviceModel(
       trackMat(matDarkPlastic.clone()),
     );
     microUsbCore.position.set(0, 0.162, 1.59);
-    usbGroup.add(microUsbShell, microUsbCore);
+    const s4gUsbGndPad = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.05, 0.01, 0.05)),
+      trackMat(matChrome.clone()),
+    );
+    s4gUsbGndPad.position.set(-0.075, 0.163, 1.44);
+    const s4gUsbVbusPad = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.05, 0.01, 0.05)),
+      trackMat(matGold.clone()),
+    );
+    s4gUsbVbusPad.position.set(0.075, 0.163, 1.44);
+    usbGroup.add(microUsbShell, microUsbCore, s4gUsbGndPad, s4gUsbVbusPad);
 
     const jackBlock = new THREE.Mesh(
       trackGeo(createChamferedBlockGeo(0.22, 0.082, 0.32, 0.01)),
@@ -2030,10 +2206,30 @@ export function buildDeviceModel(
       buildBrokenTraceOverlay(boardGroup, [0.25, 0.179, -0.78], [0.34, 0.179, -0.68]);
     }
 
+    attachPcbUnderside(
+      boardGroup,
+      [0.38, 0.152, -0.52],
+      isXr ? 0.62 : 0.72,
+      isXr ? 1.62 : 1.48,
+      0.129,
+      isXr ? 'dark' : 'matte_black',
+      isXr ? 'A12 LOGIC PCB' : 'A17 LOGIC PCB',
+    );
     registerPart('ios_mainboard', boardGroup, [0, 0, 0], undefined, (stage) => {
       if (stage === 'clean' || stage === 'repaired') {
         iosScorch.visible = false;
       }
+    });
+    setupPcbAssembly({
+      restingPos: [0.38, 0.152, -0.52],
+      openedPos: [0.38, 0.64, -0.52],
+      flipAxis: 'z',
+      flipSign: 1,
+      boardTopY: 0.175,
+      boardBottomY: 0.129,
+      hasThtParts: false,
+      coverPartId: 'ios_display',
+      mountedPartIds: ['ios_mainboard'],
     });
 
     // 3. Rectangular 2942mAh Battery (iPhone XR) vs L-Shaped 4422mAh Dual-Cell Battery (iPhone 15 Pro)
@@ -2082,7 +2278,17 @@ export function buildDeviceModel(
       trackMat(matGold.clone()),
     );
     iosFlexPlug.position.set(0.075, -0.006, 0);
-    iosFpcFlex.add(iosFlexRibbon, iosFlexPlug);
+    const iosNegPad = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.048, 0.011, 0.034)),
+      trackMat(matChrome.clone()),
+    );
+    iosNegPad.position.set(0.055, 0.006, 0.035);
+    const iosPosPad = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.048, 0.011, 0.034)),
+      trackMat(matCopper.clone()),
+    );
+    iosPosPad.position.set(0.055, 0.006, -0.035);
+    iosFpcFlex.add(iosFlexRibbon, iosFlexPlug, iosNegPad, iosPosPad);
     iosBatGroup.add(iosFpcFlex);
 
     registerPart('ios_battery', iosBatGroup, [0, 0, 0], undefined, (stage) => {
@@ -2121,7 +2327,17 @@ export function buildDeviceModel(
       trackMat(matChrome.clone()),
     );
     portHousing.position.set(0, 0.15, 1.5);
-    chargeGroup.add(flexTail, portHousing);
+    const iosPortGndPad = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.046, 0.01, 0.046)),
+      trackMat(matChrome.clone()),
+    );
+    iosPortGndPad.position.set(-0.07, 0.149, 1.46);
+    const iosPortVbusPad = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.046, 0.01, 0.046)),
+      trackMat(matGold.clone()),
+    );
+    iosPortVbusPad.position.set(0.07, 0.149, 1.46);
+    chargeGroup.add(flexTail, portHousing, iosPortGndPad, iosPortVbusPad);
 
     const iosCorrosionSpot = new THREE.Mesh(
       trackGeo(new THREE.BoxGeometry(0.28, 0.02, 0.16)),
@@ -2576,7 +2792,17 @@ export function buildDeviceModel(
       trackMat(matDarkPlastic.clone()),
     );
     lpBatPlug.position.set(-0.35, 0.19, 0.37);
-    lpBatGroup.add(lpBatHeader, lpBatPlug);
+    const lpBatNegPin = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.045, 0.014, 0.045)),
+      trackMat(matChrome.clone()),
+    );
+    lpBatNegPin.position.set(-0.41, 0.218, 0.37);
+    const lpBatPosPin = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.045, 0.014, 0.045)),
+      trackMat(matCopper.clone()),
+    );
+    lpBatPosPin.position.set(-0.29, 0.218, 0.37);
+    lpBatGroup.add(lpBatHeader, lpBatPlug, lpBatNegPin, lpBatPosPin);
 
     registerPart('lp_battery', lpBatGroup, [0, 0, 0], undefined, (stage) => {
       if (stage === 'clean') {
@@ -2780,7 +3006,28 @@ export function buildDeviceModel(
     powerLedMaterials.push(psuLed.material as THREE.MeshStandardMaterial);
     pcbGroup.add(psuLed);
 
+    attachPcbUnderside(pcbGroup, [0, 0.12, 0], 2.55, 2.26, 0.1, 'amber', 'ATX-500W', [
+      { x: -0.95, z: 0.62, addStub: true },
+      { x: -0.69, z: 0.62, addStub: true },
+      { x: 0.75, z: 0.25, polarity: '+', addStub: true },
+      { x: 0.95, z: 0.25, polarity: '-', addStub: true },
+      { x: 0.75, z: -0.18, polarity: '+', addStub: true },
+      { x: 0.95, z: -0.18, polarity: '-', addStub: true },
+      { x: -0.82, z: -0.59, polarity: '+' },
+      { x: -0.82, z: -0.31, polarity: '-' },
+    ]);
     registerPart('psu_pcb', pcbGroup, [0, 0, 0]);
+    setupPcbAssembly({
+      restingPos: [0, 0.12, 0],
+      openedPos: [0, 1.08, 0],
+      flipAxis: 'z',
+      flipSign: 1,
+      boardTopY: 0.14,
+      boardBottomY: 0.1,
+      hasThtParts: true,
+      coverPartId: 'psu_cover',
+      mountedPartIds: ['psu_pcb', 'psu_hv_cap', 'psu_fuse', 'psu_out_caps'],
+    });
 
     // 3. Primary 400V 470uF Bulk Capacitor
     const hvGroup = new THREE.Group();
@@ -3335,6 +3582,7 @@ export function buildDeviceModel(
     }
 
     // Main Amplifier PCB + Rectifier Diodes + 5W Ceramic Resistors + Polyester Film Tone Caps
+    const ampPcbGroup = new THREE.Group();
     const ampPcbTex = trackTex(
       createPcbTexture('green', 'HI-FI STEREO TDA2030', maxAnisotropy, [
         'TDA2030_L',
@@ -3352,7 +3600,7 @@ export function buildDeviceModel(
       makePcbMat(ampPcbTex),
     );
     ampPcb.position.set(0.42, 0.14, 0.05);
-    root.add(ampPcb);
+    ampPcbGroup.add(ampPcb);
 
     for (let d = 0; d < 4; d++) {
       const diode = new THREE.Mesh(
@@ -3361,7 +3609,7 @@ export function buildDeviceModel(
       );
       diode.rotation.z = Math.PI / 2;
       diode.position.set(-0.36, 0.19, -0.78 + d * 0.085);
-      root.add(diode);
+      ampPcbGroup.add(diode);
     }
 
     for (const rz of [-0.15, 0.05]) {
@@ -3370,7 +3618,7 @@ export function buildDeviceModel(
         trackMat(matCeramicWhite.clone()),
       );
       cementRes.position.set(0.35, 0.2, rz);
-      root.add(cementRes);
+      ampPcbGroup.add(cementRes);
     }
 
     for (const fx of [0.22, 0.34, 0.46]) {
@@ -3379,8 +3627,29 @@ export function buildDeviceModel(
         trackMat(new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.32 })),
       );
       filmCap.position.set(fx, 0.21, 0.38);
-      root.add(filmCap);
+      ampPcbGroup.add(filmCap);
     }
+    attachPcbUnderside(ampPcbGroup, [0.42, 0.14, 0.05], 2.02, 1.86, 0.12, 'green', 'TDA2030 AMP', [
+      { x: 0.57, z: -0.52, addStub: true },
+      { x: 0.625, z: -0.52, addStub: true },
+      { x: 0.68, z: -0.52, addStub: true },
+      { x: 0.735, z: -0.52, addStub: true },
+      { x: 0.79, z: -0.52, addStub: true },
+      { x: -0.07, z: -0.42, polarity: '-' },
+      { x: -0.37, z: -0.42, polarity: '+' },
+    ]);
+    const ampRig = setupPcbAssembly({
+      restingPos: [0.42, 0.14, 0.05],
+      openedPos: [0.42, 0.98, 0.05],
+      flipAxis: 'z',
+      flipSign: 1,
+      boardTopY: 0.16,
+      boardBottomY: 0.12,
+      hasThtParts: true,
+      coverPartId: 'amp_cover',
+      mountedPartIds: ['amp_filter_caps', 'amp_ic_solder', 'amp_pot'],
+    });
+    ampRig.content.add(ampPcbGroup);
 
     // Dual Filter Capacitors 35V 4700uF
     const capGroup = new THREE.Group();
@@ -3651,6 +3920,20 @@ export function buildDeviceModel(
       powerLedMaterials.push(led.material as THREE.MeshStandardMaterial);
       pbBaseGroup.add(led);
     }
+    // 4 Internal Frame Screw Bosses inside Lower Shell
+    for (const [bx, bz] of [
+      [-0.58, -0.96],
+      [0.58, -0.96],
+      [-0.58, 0.96],
+      [0.58, 0.96],
+    ]) {
+      const boss = new THREE.Mesh(
+        trackGeo(new THREE.CylinderGeometry(0.065, 0.075, 0.12, 10)),
+        trackMat(matDarkPlastic.clone()),
+      );
+      boss.position.set(bx, 0.20, bz);
+      pbBaseGroup.add(boss);
+    }
     root.add(pbBaseGroup);
 
     // 2. BMS & PD Boost Converter PCB + Dual USB-A Outputs
@@ -3705,18 +3988,36 @@ export function buildDeviceModel(
       pbPcbGroup.add(usbShell, usbTongue);
     }
 
-    // B+ / B- Copper Solder Pads
-    for (const px of [-0.36, 0.02]) {
-      const pad = new THREE.Mesh(
-        trackGeo(createChamferedBlockGeo(0.12, 0.012, 0.09, 0.003)),
-        trackMat(matCopper.clone()),
-      );
-      pad.position.set(px, 0.275, -0.44);
-      pbPcbGroup.add(pad);
-    }
+    // B- (silver, -0.36) and B+ (copper, +0.02) Flat Solder Pads on BMS PCB
+    const pbPadNeg = new THREE.Mesh(
+      trackGeo(createChamferedBlockGeo(0.12, 0.012, 0.09, 0.003)),
+      trackMat(matChrome.clone()),
+    );
+    pbPadNeg.position.set(-0.36, 0.275, -0.44);
+    const pbPadPos = new THREE.Mesh(
+      trackGeo(createChamferedBlockGeo(0.12, 0.012, 0.09, 0.003)),
+      trackMat(matCopper.clone()),
+    );
+    pbPadPos.position.set(0.02, 0.275, -0.44);
+    pbPcbGroup.add(pbPadNeg, pbPadPos);
+    attachPcbUnderside(pbPcbGroup, [0, 0.255, -0.72], 1.16, 0.44, 0.237, 'green', 'PB-20K BMS', [
+      { x: -0.36, z: -0.54, polarity: '-' },
+      { x: 0.02, z: -0.54, polarity: '+' },
+    ]);
     registerPart('pb_bms_pcb', pbPcbGroup, [0, 0, 0]);
+    setupPcbAssembly({
+      restingPos: [0, 0.255, -0.72],
+      openedPos: [0, 0.72, -0.72],
+      flipAxis: 'z',
+      flipSign: 1,
+      boardTopY: 0.273,
+      boardBottomY: 0.237,
+      hasThtParts: false,
+      coverPartId: 'pb_cover',
+      mountedPartIds: ['pb_bms_pcb', 'pb_usbc_port'],
+    });
 
-    // 3. USB-C PD Port Board (with cleanable green oxidation crust)
+    // 3. USB-C PD Port Board (with cleanable green oxidation crust + GND/VBUS pads)
     const pbPortGroup = new THREE.Group();
     const portSub = new THREE.Mesh(
       trackGeo(createRoundedSlabGeo(0.32, 0.032, 0.22, 0.025, 0.004, 4)),
@@ -3733,12 +4034,22 @@ export function buildDeviceModel(
       trackMat(matCopper.clone()),
     );
     usbcPins.position.set(0.24, 0.31, -0.88);
+    const pbGndPad = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.05, 0.012, 0.05)),
+      trackMat(matChrome.clone()),
+    );
+    pbGndPad.position.set(0.16, 0.278, -0.80);
+    const pbVbusPad = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.05, 0.012, 0.05)),
+      trackMat(matGold.clone()),
+    );
+    pbVbusPad.position.set(0.32, 0.278, -0.80);
     const pbOxideMesh = new THREE.Mesh(
       trackGeo(new THREE.BoxGeometry(0.19, 0.036, 0.12)),
       trackMat(new THREE.MeshStandardMaterial({ color: 0x65a30d, roughness: 0.92, transparent: true, opacity: 0.92 })),
     );
     pbOxideMesh.position.set(0.24, 0.32, -0.88);
-    pbPortGroup.add(portSub, usbcShell, usbcPins, pbOxideMesh);
+    pbPortGroup.add(portSub, usbcShell, usbcPins, pbGndPad, pbVbusPad, pbOxideMesh);
     registerPart('pb_usbc_port', pbPortGroup, [0, 0, 0], undefined, (stage) => {
       if (stage === 'clean' || stage === 'repaired') {
         pbOxideMesh.visible = false;
@@ -3771,21 +4082,21 @@ export function buildDeviceModel(
     pbLabel.position.set(0, 0.475, 0.32);
 
     const pbNickelNeg = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.08, 0.015, 0.28)),
+      trackGeo(new THREE.BoxGeometry(0.08, 0.012, 0.28)),
       trackMat(matChrome.clone()),
     );
-    pbNickelNeg.position.set(-0.36, 0.33, -0.34);
+    pbNickelNeg.position.set(-0.36, 0.289, -0.34);
     const pbNickelPos = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.08, 0.015, 0.28)),
+      trackGeo(new THREE.BoxGeometry(0.08, 0.012, 0.28)),
       trackMat(matCopper.clone()),
     );
-    pbNickelPos.position.set(0.02, 0.33, -0.34);
+    pbNickelPos.position.set(0.02, 0.289, -0.34);
 
     const pbDisconnectBadge = new THREE.Mesh(
       trackGeo(new THREE.BoxGeometry(0.14, 0.022, 0.06)),
       trackMat(matChipPackage.clone()),
     );
-    pbDisconnectBadge.position.set(-0.17, 0.33, -0.38);
+    pbDisconnectBadge.position.set(-0.17, 0.295, -0.38);
 
     pbBattGroup.add(pbPouchBody, pbLabel, pbNickelNeg, pbNickelPos, pbDisconnectBadge);
     registerPart('pb_battery', pbBattGroup, [0, 0, 0], undefined, (stage) => {
@@ -3801,13 +4112,13 @@ export function buildDeviceModel(
       }
     });
 
-    // 5. Screws & Top Cover Shell
+    // 5. Internal Frame Screws (underneath cover, y = 0.255) & Top Cover Shell
     const pbScrewGroup = new THREE.Group();
     const pbScrewCoords: Array<[number, number, number]> = [
-      [-0.58, 0.54, -0.96],
-      [0.58, 0.54, -0.96],
-      [-0.58, 0.54, 0.96],
-      [0.58, 0.54, 0.96],
+      [-0.58, 0.255, -0.96],
+      [0.58, 0.255, -0.96],
+      [-0.58, 0.255, 0.96],
+      [0.58, 0.255, 0.96],
     ];
     const pbScrews = pbScrewCoords.map(([x, y, z]) => {
       const s = createScrew(x, y, z);
@@ -3967,7 +4278,28 @@ export function buildDeviceModel(
     invLed.position.set(0.25, 0.52, 0.96);
     powerLedMaterials.push(invLed.material as THREE.MeshStandardMaterial);
     invTrafoGroup.add(stepUpCore, stepUpCap, pwmIc, invLed);
+    attachPcbUnderside(invTrafoGroup, [0, 0.16, 0], 2.18, 1.76, 0.14, 'green', 'INV-1000W', [
+      { x: -0.88, z: 0.44, addStub: true },
+      { x: -0.62, z: 0.44, addStub: true },
+      { x: 0.44, z: -0.48, addStub: true },
+      { x: 0.54, z: -0.48, addStub: true },
+      { x: 0.72, z: -0.48, addStub: true },
+      { x: 0.82, z: -0.48, addStub: true },
+      { x: -0.46, z: -0.32, polarity: '-' },
+      { x: -0.72, z: -0.32, polarity: '+' },
+    ]);
     registerPart('inv_trafo', invTrafoGroup, [0, 0, 0]);
+    setupPcbAssembly({
+      restingPos: [0, 0.16, 0],
+      openedPos: [0, 0.96, 0],
+      flipAxis: 'z',
+      flipSign: 1,
+      boardTopY: 0.18,
+      boardBottomY: 0.14,
+      hasThtParts: true,
+      coverPartId: 'inv_cover',
+      mountedPartIds: ['inv_trafo', 'inv_hv_cap', 'inv_fuse', 'inv_mosfet'],
+    });
 
     // 3. 400V DC Bus Capacitor
     const invHvGroup = new THREE.Group();
@@ -4184,9 +4516,31 @@ export function buildDeviceModel(
     adpLed.position.set(0.84, 0.42, 0.42);
     powerLedMaterials.push(adpLed.material as THREE.MeshStandardMaterial);
     adpPcbGroup.add(smpsTrafo, opto, outChoke, adpLed);
+    attachPcbUnderside(adpPcbGroup, [0, 0.19, 0], 1.86, 1.02, 0.171, 'amber', 'DUAL SMPS', [
+      { x: 0.52, z: 0.28, polarity: '+', addStub: true },
+      { x: 0.74, z: 0.28, polarity: '-', addStub: true },
+      { x: 0.52, z: -0.18, polarity: '+', addStub: true },
+      { x: 0.74, z: -0.18, polarity: '-', addStub: true },
+      { x: 0.16, z: -0.34, addStub: true },
+      { x: 0.24, z: -0.34, addStub: true },
+      { x: 0.32, z: -0.34, addStub: true },
+      { x: -0.53, z: -0.18, polarity: '-' },
+      { x: -0.73, z: -0.18, polarity: '+' },
+    ]);
     registerPart('adp_pcb', adpPcbGroup, [0, 0, 0]);
+    setupPcbAssembly({
+      restingPos: [0, 0.19, 0],
+      openedPos: [0, 0.84, 0],
+      flipAxis: 'z',
+      flipSign: 1,
+      boardTopY: 0.209,
+      boardBottomY: 0.171,
+      hasThtParts: true,
+      coverPartId: 'adp_cover',
+      mountedPartIds: ['adp_pcb', 'adp_hv_cap', 'adp_out_caps', 'adp_rectifier'],
+    });
 
-    // 3. Primary 400V 100uF Bulk Cap
+    // 3. Primary 400V 100uF Bulk Cap (with white - stripe on +X side)
     const adpHvGroup = new THREE.Group();
     const adpHvBody = new THREE.Mesh(
       trackGeo(new THREE.CylinderGeometry(0.14, 0.14, 0.42, seg)),
@@ -4198,10 +4552,15 @@ export function buildDeviceModel(
       trackMat(matAluminum.clone()),
     );
     adpHvTop.position.set(-0.63, 0.625, -0.18);
-    adpHvGroup.add(adpHvBody, adpHvTop);
+    const adpHvStripe = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.036, 0.38, 0.026)),
+      trackMat(matCeramicWhite.clone()),
+    );
+    adpHvStripe.position.set(-0.50, 0.41, -0.18);
+    adpHvGroup.add(adpHvBody, adpHvTop, adpHvStripe);
     registerPart('adp_hv_cap', adpHvGroup, [0, 0, 0]);
 
-    // 4. Bulged Secondary 12V & 5V Output Electrolytic Caps
+    // 4. Bulged Secondary 12V & 5V Output Electrolytic Caps (white - stripe on +X side)
     const adpCapGroup = new THREE.Group();
     const adpCapTops: THREE.Mesh[] = [];
     const adpCapBodies: THREE.MeshStandardMaterial[] = [];
@@ -4210,13 +4569,18 @@ export function buildDeviceModel(
       adpCapBodies.push(cMat);
       const cBody = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.11, 0.11, 0.34, seg)), cMat);
       cBody.position.set(0.63, 0.37, cz);
+      const cStripe = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(0.032, 0.3, 0.024)),
+        trackMat(matCeramicWhite.clone()),
+      );
+      cStripe.position.set(0.732, 0.37, cz);
       const cTop = new THREE.Mesh(
         trackGeo(new THREE.SphereGeometry(0.102, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.45)),
         trackMat(matAluminum.clone()),
       );
       cTop.position.set(0.63, 0.51, cz);
       adpCapTops.push(cTop);
-      adpCapGroup.add(cBody, cTop);
+      adpCapGroup.add(cBody, cStripe, cTop);
     }
     registerPart('adp_out_caps', adpCapGroup, [0, 0, 0], undefined, (stage) => {
       if (stage === 'repaired') {
@@ -4287,6 +4651,16 @@ export function buildDeviceModel(
     attachTestPowerCable([-1.08, 0.28, 0], 'x-');
   }
 
+  // Reparent PCB-mounted interactive part groups into pcbAssembly.content while keeping local (0,0,0) coordinates intact
+  if (pcbAssembly) {
+    for (const partId of pcbAssembly.mountedPartIds) {
+      const node = parts.get(partId);
+      if (node) {
+        pcbAssembly.content.add(node.group);
+      }
+    }
+  }
+
   return {
     root,
     parts,
@@ -4294,6 +4668,7 @@ export function buildDeviceModel(
     animatedFans,
     powerLedMaterials,
     poweredDisplayMaterials,
+    pcbAssembly,
     isBackDisplayPhone,
     onPowerDisplay,
     onPowerButtonPress,

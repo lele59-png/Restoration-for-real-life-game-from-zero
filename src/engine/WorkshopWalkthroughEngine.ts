@@ -72,6 +72,7 @@ interface CustomerAvatarNode {
   rig: ArticulatedHumanRig;
   pos: THREE.Vector3;
   goal: THREE.Vector3;
+  waypoints: THREE.Vector3[];
   walkPhase: number;
   leaving: boolean;
 }
@@ -333,6 +334,8 @@ export class WorkshopWalkthroughEngine {
   } | null = null;
   private counterBeacon!: THREE.Mesh;
   private supplyBeacons: THREE.Mesh[] = [];
+  private entranceDoorPivot: THREE.Group | null = null;
+  private entranceDoorOpenAmount = 0;
   private supplyCabinetDoors: Array<{
     kind: 'supply_soldering' | 'supply_cleaning' | 'supply_components';
     posZ: number;
@@ -574,13 +577,64 @@ export class WorkshopWalkthroughEngine {
     rightGlass.position.set(3.58, 1.85, -3.95);
     this.scene.add(rightGlass);
 
-    // Entrance door swung open inward/sideways at x = 0.45..2.1 (walkable entrance)
-    const openDoorFrame = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.06, 2.55, 1.15)), trimMat);
-    openDoorFrame.position.set(0.48, 1.28, -3.38);
-    this.scene.add(openDoorFrame);
-    const openDoorGlass = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.03, 2.35, 1.05)), glassMat);
-    openDoorGlass.position.set(0.48, 1.28, -3.38);
-    this.scene.add(openDoorGlass);
+    // Articulated Hinged Glass Entrance Door at x = 0.47..2.07, z = -3.95 (swings inward smoothly on approach)
+    const doorPivot = new THREE.Group();
+    doorPivot.position.set(0.47, 0, -3.95);
+    const doorW = 1.6;
+    const doorH = 2.68;
+    const doorTopBar = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(doorW, 0.08, 0.06)), trimMat);
+    doorTopBar.position.set(doorW * 0.5, doorH - 0.04, 0);
+    const doorBottomBar = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(doorW, 0.12, 0.06)), trimMat);
+    doorBottomBar.position.set(doorW * 0.5, 0.06, 0);
+    const doorHingeStile = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.07, doorH, 0.06)), trimMat);
+    doorHingeStile.position.set(0.035, doorH * 0.5, 0);
+    const doorLockStile = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.07, doorH, 0.06)), trimMat);
+    doorLockStile.position.set(doorW - 0.035, doorH * 0.5, 0);
+    const doorLeafGlass = new THREE.Mesh(
+      this.trackGeo(new THREE.BoxGeometry(doorW - 0.14, doorH - 0.2, 0.028)),
+      glassMat,
+    );
+    doorLeafGlass.position.set(doorW * 0.5, doorH * 0.5 + 0.02, 0);
+
+    const handleMat = this.trackMat(
+      new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.88, roughness: 0.2 }),
+    );
+    const doorPullBar = new THREE.Mesh(
+      this.trackGeo(new THREE.CylinderGeometry(0.016, 0.016, 0.62, 10)),
+      handleMat,
+    );
+    doorPullBar.position.set(doorW - 0.18, 1.08, -0.055);
+    const doorPushBar = new THREE.Mesh(
+      this.trackGeo(new THREE.CylinderGeometry(0.016, 0.016, 0.62, 10)),
+      handleMat,
+    );
+    doorPushBar.position.set(doorW - 0.18, 1.08, 0.055);
+    const doorMidRail = new THREE.Mesh(
+      this.trackGeo(new THREE.BoxGeometry(doorW - 0.14, 0.045, 0.04)),
+      this.trackMat(new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.35 })),
+    );
+    doorMidRail.position.set(doorW * 0.5, 1.08, 0);
+
+    doorPivot.add(
+      doorTopBar,
+      doorBottomBar,
+      doorHingeStile,
+      doorLockStile,
+      doorLeafGlass,
+      doorPullBar,
+      doorPushBar,
+      doorMidRail,
+    );
+    this.scene.add(doorPivot);
+    this.entranceDoorPivot = doorPivot;
+
+    // Welcome mat cleanly framing the entrance threshold
+    const welcomeMat = new THREE.Mesh(
+      this.trackGeo(new THREE.BoxGeometry(1.42, 0.014, 0.82)),
+      this.trackMat(new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.95 })),
+    );
+    welcomeMat.position.set(1.28, 0.007, -3.95);
+    this.scene.add(welcomeMat);
 
     // Shop signboard suspended from header beam inside storefront
     const signTex = this.trackTex(createShopSignTexture());
@@ -1574,70 +1628,153 @@ export class WorkshopWalkthroughEngine {
 
     torsoGroup.add(belt, torso, collarRing, neck);
 
-    // Head with Realistic Face CanvasTexture + Sculpted Nose, Ears, Hair, Cap & Glasses
+    // Head with Realistic Face CanvasTexture + Sculpted Anatomical Head Mesh (jawline, chin, cheekbones, brow)
     const headGroup = new THREE.Group();
     headGroup.position.set(0, 0.675, 0.008);
     torsoGroup.add(headGroup);
 
     const headGeo = regGeo(
-      new THREE.SphereGeometry(0.155, 28, 22, -Math.PI / 2, Math.PI * 2),
+      new THREE.SphereGeometry(0.152, 32, 24, -Math.PI / 2, Math.PI * 2),
     );
+    const posAttr = headGeo.attributes.position;
+    const jawSlim = opts.isFemale ? 0.84 : 0.92;
+    for (let i = 0; i < posAttr.count; i++) {
+      let vx = posAttr.getX(i);
+      let vy = posAttr.getY(i);
+      let vz = posAttr.getZ(i);
+
+      const ny = vy / 0.152; // -1 chin .. +1 crown
+      const nz = vz / 0.152;
+      const nx = vx / 0.152;
+
+      // Elongate vertical human cranial oval slightly
+      vy *= 1.13;
+
+      // Flatten lateral temple planes slightly (humans are narrower across temples than depth)
+      vx *= 0.88;
+
+      if (ny > 0.12) {
+        // Cranium & forehead taper gently toward crown, fuller occipital back
+        const tUp = (ny - 0.12) / 0.88;
+        if (nz > 0) {
+          vz *= 1 - tUp * 0.12;
+        } else {
+          vz *= 1 + Math.sin(tUp * Math.PI) * 0.06;
+        }
+      } else {
+        // Lower face: cheekbone -> hollow -> tapered mandible jawline & defined chin
+        const tDown = Math.min(1, (-ny + 0.12) / 1.12);
+        // Width tapers clearly toward chin (eliminates round ball look!)
+        const widthFactor =
+          ny > -0.25
+            ? 1.0 - tDown * 0.16
+            : jawSlim - Math.pow((tDown - 0.33) / 0.67, 1.35) * (opts.isFemale ? 0.34 : 0.25);
+        vx *= Math.max(0.45, widthFactor);
+
+        // Front chin protrudes slightly forward while sides recede into jaw
+        if (nz > 0.2) {
+          const chinFocus = Math.max(0, 1 - Math.abs(nx) * 2.1);
+          vz += tDown * chinFocus * 0.022;
+        } else {
+          // Under-jaw taper at back/sides
+          vz *= 1 - tDown * 0.18;
+        }
+      }
+
+      // Zygomatic cheekbone flare (just below eye level, forward sides)
+      if (ny > -0.28 && ny < 0.08 && nz > 0.25 && Math.abs(nx) > 0.25) {
+        const cheekBell =
+          Math.exp(-Math.pow((ny + 0.1) / 0.16, 2)) *
+          Math.exp(-Math.pow((Math.abs(nx) - 0.56) / 0.26, 2));
+        vx += Math.sign(vx) * cheekBell * 0.011;
+        vz += cheekBell * 0.012;
+      }
+
+      // Subtle brow ridge & orbital socket recess on front face
+      if (nz > 0.55) {
+        const browBell =
+          Math.exp(-Math.pow((ny - 0.22) / 0.11, 2)) *
+          Math.exp(-Math.pow(nx / 0.55, 2));
+        vz += browBell * 0.009;
+
+        const eyeSocket =
+          Math.exp(-Math.pow((ny - 0.04) / 0.12, 2)) *
+          Math.exp(-Math.pow((Math.abs(nx) - 0.3) / 0.18, 2));
+        vz -= eyeSocket * 0.008;
+      }
+
+      posAttr.setXYZ(i, vx, vy, vz);
+    }
+    headGeo.computeVertexNormals();
+
     const headMesh = new THREE.Mesh(headGeo, faceMat);
-    headMesh.scale.set(0.93, 1.05, 0.97);
     headGroup.add(headMesh);
 
+    // Sculpted anatomical nose (bridge + tip + nostrils base, not a round blob)
+    const noseGroup = new THREE.Group();
     const noseBridge = new THREE.Mesh(
-      regGeo(new THREE.CapsuleGeometry(0.014, 0.026, 4, 8)),
+      regGeo(new THREE.CylinderGeometry(0.0065, 0.0125, 0.046, 6)),
       limbSkinMat,
     );
-    noseBridge.position.set(0, -0.012, 0.146);
-    noseBridge.rotation.x = 0.24;
-    headGroup.add(noseBridge);
+    noseBridge.scale.set(0.75, 1, 1.15);
+    noseBridge.position.set(0, -0.006, 0.144);
+    noseBridge.rotation.x = 0.32;
+    const noseTip = new THREE.Mesh(
+      regGeo(new THREE.SphereGeometry(0.0115, 10, 8)),
+      limbSkinMat,
+    );
+    noseTip.scale.set(0.95, 0.78, 1.08);
+    noseTip.position.set(0, -0.029, 0.154);
+    noseGroup.add(noseBridge, noseTip);
+    headGroup.add(noseGroup);
 
-    const earGeo = regGeo(new THREE.SphereGeometry(0.029, 10, 8));
+    // Contoured human ears (angled auricle silhouette instead of spheres)
+    const earGeo = regGeo(new THREE.CylinderGeometry(0.017, 0.013, 0.042, 10));
     [-1, 1].forEach((side) => {
       const ear = new THREE.Mesh(earGeo, limbSkinMat);
-      ear.scale.set(0.42, 1.0, 0.72);
-      ear.position.set(side * 0.142, -0.006, -0.008);
+      ear.scale.set(0.36, 1.0, 0.68);
+      ear.position.set(side * 0.132, -0.01, -0.012);
+      ear.rotation.z = side * -0.14;
+      ear.rotation.y = side * 0.24;
       headGroup.add(ear);
     });
 
     if (opts.hasCap) {
       const capCrown = new THREE.Mesh(
-        regGeo(new THREE.SphereGeometry(0.169, 20, 10, 0, Math.PI * 2, 0, Math.PI * 0.52)),
+        regGeo(new THREE.SphereGeometry(0.162, 20, 10, 0, Math.PI * 2, 0, Math.PI * 0.52)),
         boxMat,
       );
-      capCrown.scale.set(0.96, 1.03, 1.01);
-      capCrown.position.set(0, 0.024, -0.006);
+      capCrown.scale.set(0.89, 1.07, 1.01);
+      capCrown.position.set(0, 0.036, -0.008);
       const capBrim = new THREE.Mesh(
-        regGeo(createRoundedSlabGeo(0.26, 0.026, 0.145, 0.04, 0.008, 4)),
+        regGeo(createRoundedSlabGeo(0.23, 0.024, 0.145, 0.04, 0.008, 4)),
         darkTrimMat,
       );
-      capBrim.position.set(0, 0.072, 0.13);
+      capBrim.position.set(0, 0.082, 0.126);
       capBrim.rotation.x = 0.12;
       headGroup.add(capCrown, capBrim);
     } else {
       const hairCap = new THREE.Mesh(
-        regGeo(new THREE.SphereGeometry(0.167, 22, 12, 0, Math.PI * 2, 0, Math.PI * 0.52)),
+        regGeo(new THREE.SphereGeometry(0.16, 22, 12, 0, Math.PI * 2, 0, Math.PI * 0.52)),
         hairMat,
       );
-      hairCap.scale.set(0.96, 1.04, 1.01);
-      hairCap.position.set(0, 0.022, -0.006);
+      hairCap.scale.set(0.89, 1.08, 1.01);
+      hairCap.position.set(0, 0.034, -0.008);
 
       const frontHair = new THREE.Mesh(
-        regGeo(createRoundedSlabGeo(0.23, 0.056, 0.095, 0.036, 0.014, 3)),
+        regGeo(createRoundedSlabGeo(0.205, 0.052, 0.09, 0.032, 0.014, 3)),
         hairMat,
       );
-      frontHair.position.set(0, 0.114, 0.092);
+      frontHair.position.set(0, 0.126, 0.088);
       frontHair.rotation.x = 0.34;
       headGroup.add(hairCap, frontHair);
 
       if (opts.isFemale) {
         const backHair = new THREE.Mesh(
-          regGeo(createRoundedSlabGeo(0.275, 0.28, 0.12, 0.06, 0.022, 4)),
+          regGeo(createRoundedSlabGeo(0.245, 0.28, 0.115, 0.055, 0.022, 4)),
           hairMat,
         );
-        backHair.position.set(0, -0.068, -0.098);
+        backHair.position.set(0, -0.062, -0.098);
         headGroup.add(backHair);
       }
     }
@@ -1692,19 +1829,19 @@ export class WorkshopWalkthroughEngine {
       const lensGeo = regGeo(new THREE.PlaneGeometry(0.064, 0.033));
       const templeGeo = regGeo(createPillBarGeo(0.006, 0.007, 0.155, 3));
 
-      [-0.052, 0.052].forEach((gx) => {
+      [-0.047, 0.047].forEach((gx) => {
         const side = gx < 0 ? -1 : 1;
         const rim = new THREE.Mesh(frameGeo, darkTrimMat);
         rim.position.set(gx, 0.008, 0.155);
         const lens = new THREE.Mesh(lensGeo, lensMat);
         lens.position.set(gx, 0.008, 0.155);
         const temple = new THREE.Mesh(templeGeo, darkTrimMat);
-        temple.position.set(side * 0.115, 0.012, 0.078);
-        temple.rotation.y = -side * 0.31;
+        temple.position.set(side * 0.106, 0.012, 0.078);
+        temple.rotation.y = -side * 0.28;
         headGroup.add(rim, lens, temple);
       });
       const bridge = new THREE.Mesh(
-        regGeo(createPillBarGeo(0.032, 0.007, 0.007, 3)),
+        regGeo(createPillBarGeo(0.026, 0.007, 0.007, 3)),
         darkTrimMat,
       );
       bridge.position.set(0, 0.012, 0.156);
@@ -1827,51 +1964,101 @@ export class WorkshopWalkthroughEngine {
     this.interactMeshes.push(hitBox);
     rig.root.add(hitBox);
 
-    // Spawn just outside the glass doorway so player sees them walk in from the street!
-    const pos = new THREE.Vector3(1.25, 0, -5.8);
+    // Spawn outside on the city sidewalk so player sees them walk up to the door and enter through it!
+    const fromLeftSidewalk = (hashStringSeed(order.id) & 1) === 0;
+    const pos = new THREE.Vector3(fromLeftSidewalk ? -2.9 : 4.35, 0.03, -5.25);
     rig.root.position.copy(pos);
+    rig.root.rotation.y = fromLeftSidewalk ? Math.PI * 0.45 : -Math.PI * 0.45;
     this.scene.add(rig.root);
 
+    const defaultGoal = new THREE.Vector3(1.88, 0, -2.52);
     return {
       id: order.id,
       order,
       root: rig.root,
       rig,
       pos,
-      goal: new THREE.Vector3(1.85, 0, -2.55),
+      goal: defaultGoal.clone(),
+      waypoints: [
+        new THREE.Vector3(1.32, 0.03, -4.85),
+        new THREE.Vector3(1.32, 0.015, -3.95),
+        new THREE.Vector3(1.32, 0, -2.85),
+        defaultGoal.clone(),
+      ],
       walkPhase: 0,
       leaving: false,
     };
   }
 
+  private routeCustomerThroughDoor(
+    node: CustomerAvatarNode,
+    targetSlot: THREE.Vector3,
+    leaving: boolean,
+  ): void {
+    const doorOut = new THREE.Vector3(1.32, 0.03, -4.85);
+    const doorFrame = new THREE.Vector3(1.32, 0.015, -3.95);
+    const doorIn = new THREE.Vector3(1.32, 0, -2.85);
+
+    node.goal.copy(targetSlot);
+
+    if (leaving) {
+      if (node.pos.z > -3.75) {
+        // Inside workshop: must exit back through doorway before leaving along sidewalk
+        node.waypoints = [doorIn, doorFrame, doorOut, targetSlot.clone()];
+      } else if (node.pos.z > -4.6) {
+        node.waypoints = [doorOut, targetSlot.clone()];
+      } else {
+        node.waypoints = [targetSlot.clone()];
+      }
+      return;
+    }
+
+    if (node.pos.z <= -4.45) {
+      // On sidewalk outside: walk to doorstep, pass through glass doorway, then to target slot
+      node.waypoints = [doorOut, doorFrame, doorIn, targetSlot.clone()];
+    } else if (node.pos.z <= -3.45) {
+      // Currently passing through doorway: finish stepping inside before turning
+      node.waypoints = [doorIn, targetSlot.clone()];
+    } else {
+      // Already inside workshop: walk cleanly inside to updated slot
+      node.waypoints = [targetSlot.clone()];
+    }
+  }
+
   public syncCustomers(orders: CustomerOrder[]): void {
     const incomingIds = new Set(orders.map((o) => o.id));
 
-    // Remove or depart customers no longer in queue
+    // Remove or depart customers no longer in queue through the front door
     for (const [id, node] of this.customers.entries()) {
-      if (!incomingIds.has(id)) {
+      if (!incomingIds.has(id) && !node.leaving) {
         node.leaving = true;
-        node.goal.set(1.25, 0, -6.5);
+        const exitRight = (hashStringSeed(node.id) & 2) === 0;
+        this.routeCustomerThroughDoor(
+          node,
+          new THREE.Vector3(exitRight ? 5.2 : -4.4, 0.03, -5.35),
+          true,
+        );
       }
     }
 
     const waitingOrders = orders.filter((o) => o.status === 'waiting' || o.status === 'ready_to_pay');
     waitingOrders.forEach((order, index) => {
+      const targetSlot =
+        index === 0
+          ? new THREE.Vector3(1.88, 0, -2.52)
+          : new THREE.Vector3(-0.35 - (index - 1) * 0.85, 0, -2.65);
+
       let node = this.customers.get(order.id);
       if (!node) {
         node = this.createCustomerAvatar(order);
         this.customers.set(order.id, node);
+        this.routeCustomerThroughDoor(node, targetSlot, false);
       } else {
         node.order = order;
         node.leaving = false;
-      }
-
-      if (index === 0) {
-        // First customer stands right in front of the service counter
-        node.goal.set(1.88, 0, -2.52);
-      } else {
-        // Waiting customer stands near lounge / inside doorway
-        node.goal.set(-1.35 + index * 0.85, 0, -2.85);
+        if (node.goal.distanceToSquared(targetSlot) > 0.002) {
+          this.routeCustomerThroughDoor(node, targetSlot, false);
+        }
       }
     });
     this.renderer.shadowMap.needsUpdate = true;
@@ -2485,16 +2672,37 @@ export class WorkshopWalkthroughEngine {
       if (v.speed < 0 && v.mesh.position.x < v.minX) v.mesh.position.x = v.maxX;
     }
 
-    // 2. Update customer avatars
+    // 2. Update customer avatars along strict doorway waypoints & trigger entrance door swing
+    let someoneNearDoor =
+      Math.hypot(this.playerPos.x - 1.28, this.playerPos.z - -3.95) < 2.2;
+
     for (const [id, node] of this.customers.entries()) {
-      const dx = node.goal.x - node.pos.x;
-      const dz = node.goal.z - node.pos.z;
+      while (
+        node.waypoints.length > 1 &&
+        Math.hypot(node.waypoints[0].x - node.pos.x, node.waypoints[0].z - node.pos.z) <= 0.08
+      ) {
+        node.waypoints.shift();
+      }
+      const activeTarget = node.waypoints[0] ?? node.goal;
+      const dx = activeTarget.x - node.pos.x;
+      const dz = activeTarget.z - node.pos.z;
       const dist = Math.hypot(dx, dz);
 
+      if (
+        node.pos.x > 0.1 &&
+        node.pos.x < 2.55 &&
+        node.pos.z > -5.5 &&
+        node.pos.z < -2.75
+      ) {
+        someoneNearDoor = true;
+      }
+
       if (dist > 0.08) {
-        const step = Math.min(dist, 1.45 * delta);
+        const step = Math.min(dist, 1.55 * delta);
         node.pos.x += (dx / dist) * step;
         node.pos.z += (dz / dist) * step;
+        const groundY = node.pos.z < -3.95 ? THREE.MathUtils.clamp((-3.95 - node.pos.z) * 0.04, 0, 0.03) : 0;
+        node.pos.y = groundY;
         node.walkPhase += delta * 8.5;
         const swing = Math.sin(node.walkPhase);
         node.rig.leftHip.rotation.x = swing * 0.46;
@@ -2504,10 +2712,17 @@ export class WorkshopWalkthroughEngine {
         node.rig.leftShoulder.rotation.x = -swing * 0.36;
         node.rig.leftElbow.rotation.x = -0.2;
         node.rig.hipsGroup.position.y = 0.88 + Math.abs(swing) * 0.024;
-        node.root.position.set(node.pos.x, 0, node.pos.z);
-        node.root.rotation.y = Math.atan2(dx, dz);
+        node.root.position.set(node.pos.x, groundY, node.pos.z);
+        node.root.rotation.y = this.lerpAngle(
+          node.root.rotation.y,
+          Math.atan2(dx, dz),
+          Math.min(1, delta * 10),
+        );
       } else {
-        if (node.leaving) {
+        if (node.waypoints.length > 0) {
+          node.waypoints.shift();
+        }
+        if (node.leaving && node.waypoints.length === 0) {
           this.scene.remove(node.root);
           node.root.traverse((obj) => {
             const idx = this.interactMeshes.indexOf(obj);
@@ -2524,12 +2739,24 @@ export class WorkshopWalkthroughEngine {
         node.rig.leftShoulder.rotation.x = THREE.MathUtils.damp(node.rig.leftShoulder.rotation.x, 0, 8, delta);
         node.rig.hipsGroup.position.y = 0.88 + Math.sin(elapsed * 1.8 + node.pos.x) * 0.006;
         node.root.position.set(node.pos.x, 0, node.pos.z);
-        // Face counter / player inside workshop
-        node.root.rotation.y = Math.atan2(
+        // Face counter / player inside workshop smoothly
+        const lookYaw = Math.atan2(
           this.counterPos.x - node.pos.x,
           this.counterPos.z - node.pos.z,
         );
+        node.root.rotation.y = this.lerpAngle(node.root.rotation.y, lookYaw, Math.min(1, delta * 8));
       }
+    }
+
+    if (this.entranceDoorPivot) {
+      const targetDoorOpen = someoneNearDoor ? 1 : 0;
+      this.entranceDoorOpenAmount = THREE.MathUtils.damp(
+        this.entranceDoorOpenAmount,
+        targetDoorOpen,
+        6.5,
+        delta,
+      );
+      this.entranceDoorPivot.rotation.y = -this.entranceDoorOpenAmount * Math.PI * 0.48;
     }
     // 3. Beacon hover pulse & Supply cabinet doors smooth open/close
     const s = 1 + Math.sin(elapsed * 4.5) * 0.08;
