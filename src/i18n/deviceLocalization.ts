@@ -675,9 +675,9 @@ const DEVICE_OVERLAYS_MS: Record<DeviceId, DeviceCaseOverlay> = {
         realLifeTip: 'Elco 1000µF yang kering lazimnya hanya membaca 100–200µF sehingga menyebabkan PC gagal but.',
       },
       psu_step_6: {
-        title: 'Buka & Terbalik PCB, Lalu Ganti Fius & Elco (Solder 350°C)',
-        instruction: 'Tekan "Buka PCB" dan "Terbalik PCB" di bar bawah untuk mendedahkan jalur tembaga bawah, kemudian pilih Solder & Fluks (5) lalu klik Fius Kaca F1 dan Elco Sekunder.',
-        realLifeTip: 'PENTING: Komponen THT dipateri dari bahagian bawah PCB! Padankan jalur putih (-) elco dengan tanda (-) di PCB sebelum memateri.',
+        title: 'Buka & Terbalik PCB, Sedut Timah (0) & Ganti Fius + Elco',
+        instruction: 'Tekan "Buka PCB" dan "Terbalik PCB" di bar bawah, panaskan timah gunung dengan Solder (5) hingga cair (≥183°C), lalu sedut timahnya memakai Sucker (0) sampai bersih sebelum memateri komponen baharu.',
+        realLifeTip: 'PENTING: Cairkan timah gunung THT dahulu, sedut dengan sucker supaya kaki lama bebas, padankan garis putih (-) elco dengan tanda (-) di PCB, kemudian pateri semula.',
       },
       psu_step_trim_caps: {
         title: 'Potong Kaki Elco THT di Bawah PCB (1.0–2.0 mm)',
@@ -1072,13 +1072,13 @@ const DEVICE_OVERLAYS_MS: Record<DeviceId, DeviceCaseOverlay> = {
         realLifeTip: 'Bacaan < 1 Ω antara kaki Drain dan Source membuktikan MOSFET primer rosak.',
       },
       inv_step_6: {
-        title: 'Buka & Terbalik PCB, Lalu Ganti Fius Input 30A',
-        instruction: 'Tekan "Buka PCB" dan "Terbalik PCB" untuk membalik papan inverter, lalu pilih Solder & Fluks (5) dan klik Fius Input untuk mematerinya dari sisi bawah PCB.',
-        realLifeTip: 'Komponen THT inverter dipateri dari sisi tembaga bawah PCB agar sambungan arus 30A kukuh.',
+        title: 'Buka & Terbalik PCB, Sedut Timah (0) & Ganti Fius Input 30A',
+        instruction: 'Tekan "Buka PCB" dan "Terbalik PCB", cairkan timah lama memakai Solder (5) hingga ≥183°C, sedut timah memakai Sucker (0) sampai bersih, lalu pateri fius baharu dari bawah PCB.',
+        realLifeTip: 'Komponen THT inverter dipateri dari sisi tembaga bawah PCB; gunakan penyedut timah (sucker) agar lubang pad terbuka bersih.',
       },
       inv_step_7: {
-        title: 'Ganti Bank MOSFET IRFZ44N (PCB Terbalik)',
-        instruction: 'Kekalkan PCB terbalik, pilih Solder & Fluks (5), lalu klik Bank MOSFET untuk membuang MOSFET pintas dan memateri kaki TO-220 baharu dari sisi bawah PCB.',
+        title: 'Ganti Bank MOSFET IRFZ44N (Solder 5 + Sucker 0)',
+        instruction: 'Kekalkan PCB terbalik: cairkan kaki TO-220 dengan Solder (5), sedut timah dengan Sucker (0) hingga MOSFET baharu terpasang, lalu pateri kaki baharu dari sisi bawah PCB.',
         realLifeTip: 'Pastikan pelapik penebat mika antara belakang MOSFET dan aluminium dipasang semula.',
       },
       inv_step_trim_mosfet: {
@@ -1177,8 +1177,8 @@ const DEVICE_OVERLAYS_MS: Record<DeviceId, DeviceCaseOverlay> = {
         realLifeTip: 'Diod penerus yang pintas membuatkan penyesuai berbunyi "tik-tik" perlindungan.',
       },
       adp_step_6: {
-        title: 'Buka & Terbalik PCB, Lalu Ganti Elco Output 2200µF 16V',
-        instruction: 'Tekan "Buka PCB" dan "Terbalik PCB" untuk membalik papan penyesuai, lalu pilih Solder & Fluks (5) dan klik Elco Output untuk memateri dari sisi bawah PCB.',
+        title: 'Buka & Terbalik PCB, Sedut Timah (0) & Ganti Elco Output 2200µF',
+        instruction: 'Tekan "Buka PCB" dan "Terbalik PCB", cairkan gunung timah dengan Solder (5), sedut timah memakai Sucker (0) sampai bersih, lalu pateri Elco baharu dari bawah PCB.',
         realLifeTip: 'Perhatikan jalur putih (-) pada badan elco supaya kekutuban tidak terbalik.',
       },
       adp_step_trim_caps: {
@@ -1187,8 +1187,8 @@ const DEVICE_OVERLAYS_MS: Record<DeviceId, DeviceCaseOverlay> = {
         realLifeTip: 'Pastikan serpihan dawai kaki komponen tidak terjatuh ke ruang litar primer.',
       },
       adp_step_7: {
-        title: 'Ganti Diod Penerus Schottky (PCB Terbalik)',
-        instruction: 'Biarkan PCB terbalik, pilih Solder & Fluks (5), lalu klik Diod Penerus Berkembar untuk memateri komponen THT baharu dari bawah PCB.',
+        title: 'Ganti Diod Penerus Schottky (Solder 5 + Sucker 0)',
+        instruction: 'Biarkan PCB terbalik: panaskan timah lama memakai Solder (5), sedut timah memakai Sucker (0) hingga bersih, lalu pateri Diod Penerus baharu dari bawah PCB.',
         realLifeTip: 'Sapukan sedikit pes termal pada belakang diod jika dipasang pada heatsink aluminium.',
       },
       adp_step_trim_rect: {
@@ -1819,9 +1819,9 @@ const DEVICE_OVERLAYS_EN: Record<DeviceId, DeviceCaseOverlay> = {
         realLifeTip: 'Swollen 1000µF caps often drop to 100–200µF with high ESR, preventing PC boot.',
       },
       psu_step_6: {
-        title: 'Open & Flip PCB, Replace Fuse & Caps (Solder 350°C)',
-        instruction: 'Click "Open PCB" then "Flip PCB" in the bottom bar so the copper underside faces up, then select Solder & Flux (5) and click Glass Fuse F1 and Secondary Elcos to solder from the underside.',
-        realLifeTip: 'CRITICAL: THT parts are soldered from the copper underside! Match each cap’s white (-) stripe to the PCB (-) marking before flipping.',
+        title: 'Open & Flip PCB, Vacuum Tin (0) & Replace Fuse + Caps',
+        instruction: 'Click "Open PCB" then "Flip PCB" so the underside faces up, melt each volcano joint with Solder (5) (≥183°C), vacuum molten tin away with Sucker (0), then solder new pins with Solder (5).',
+        realLifeTip: 'CRITICAL: Melt old THT volcano solder first and clear it with the solder sucker before seating & resoldering the replacement parts.',
       },
       psu_step_trim_caps: {
         title: 'Trim THT Elco Leads on Underside (1.0–2.0 mm)',
@@ -2216,13 +2216,13 @@ const DEVICE_OVERLAYS_EN: Record<DeviceId, DeviceCaseOverlay> = {
         realLifeTip: 'Readings under 1 Ω across Drain and Source confirm failed primary switching MOSFETs.',
       },
       inv_step_6: {
-        title: 'Open & Flip PCB, Replace 30A Input Fuse',
-        instruction: 'Click "Open PCB" then "Flip PCB" to expose the underside, then select Solder & Flux (5) and click the 30A Fuse to solder from underneath.',
-        realLifeTip: 'THT inverter components solder from the bottom copper layer for rugged 30A battery current flow.',
+        title: 'Open & Flip PCB, Vacuum Tin (0) & Replace 30A Input Fuse',
+        instruction: 'Click "Open PCB" then "Flip PCB" to expose the underside, melt old tin with Solder (5), vacuum it clean with Sucker (0), then solder the new 30A fuse underneath.',
+        realLifeTip: 'THT inverter components solder from the bottom copper layer; clearing old tin with a solder sucker prevents torn pads.',
       },
       inv_step_7: {
-        title: 'Replace IRFZ44N MOSFET Bank (PCB Flipped)',
-        instruction: 'Keep the PCB flipped upside-down, select Solder & Flux (5), and click the MOSFET Bank to desolder shorted FETs and solder new IRFZ44Ns on the underside.',
+        title: 'Replace IRFZ44N MOSFET Bank (Solder 5 + Sucker 0)',
+        instruction: 'Keep the PCB flipped upside-down: heat old joints with Solder (5), vacuum tin away with Sucker (0) to seat new IRFZ44Ns, then solder fresh fillets.',
         realLifeTip: 'Reinstall mica/silicone thermal pads between MOSFET tabs and the aluminum heatsink.',
       },
       inv_step_trim_mosfet: {
@@ -2321,8 +2321,8 @@ const DEVICE_OVERLAYS_EN: Record<DeviceId, DeviceCaseOverlay> = {
         realLifeTip: 'A shorted output rectifier triggers the adapter hiccup protection ticking sound.',
       },
       adp_step_6: {
-        title: 'Open & Flip PCB, Replace 2200µF 16V Output Caps',
-        instruction: 'Click "Open PCB" then "Flip PCB" to turn the adapter board upside-down, then select Solder & Flux (5) and click the Output Elco Caps to solder from underneath.',
+        title: 'Open & Flip PCB, Vacuum Tin (0) & Replace 2200µF Caps',
+        instruction: 'Click "Open PCB" then "Flip PCB" to turn the adapter board upside-down, melt old tin with Solder (5), suck it clean with Sucker (0), then solder fresh Output Caps underneath.',
         realLifeTip: 'Match the white negative (-) stripe carefully so polarity is never reversed.',
       },
       adp_step_trim_caps: {
@@ -2331,8 +2331,8 @@ const DEVICE_OVERLAYS_EN: Record<DeviceId, DeviceCaseOverlay> = {
         realLifeTip: 'Keep clipped wire offcuts out of the high-voltage isolation slot.',
       },
       adp_step_7: {
-        title: 'Replace Dual Schottky Rectifier (PCB Flipped)',
-        instruction: 'Keep the PCB flipped upside-down, select Solder & Flux (5), and click the Dual Schottky Rectifier to solder the new diode package underneath.',
+        title: 'Replace Dual Schottky Rectifier (Solder 5 + Sucker 0)',
+        instruction: 'Keep the PCB flipped upside-down: heat joints with Solder (5), vacuum tin with Sucker (0) to swap the diode, then solder fresh volcano joints underneath.',
         realLifeTip: 'Apply a dab of thermal paste if the rectifier bolts to an aluminum heatsink tab.',
       },
       adp_step_trim_rect: {

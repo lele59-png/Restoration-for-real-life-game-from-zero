@@ -21,7 +21,8 @@ export type ToolId =
   | 'hot_air'
   | 'thermal'
   | 'thermal_cam'
-  | 'cutter';
+  | 'cutter'
+  | 'sucker';
 
 export type ThermalPalette = 'ironbow' | 'lava' | 'arctic';
 
@@ -540,6 +541,7 @@ export interface SolderThermalState {
   pinCount: number;
   pinTempsC: number[];
   pinProgress: number[];
+  pinSolderRemaining?: number[];
   pinDone: boolean[];
   isTouching: boolean;
   activePinTempC: number;

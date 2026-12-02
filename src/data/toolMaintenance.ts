@@ -39,6 +39,7 @@ export const TOOL_MAINTENANCE_ORDER: ToolId[] = [
   'thermal',
   'safety',
   'cutter',
+  'sucker',
 ];
 
 export const TOOL_MAINTENANCE_SPECS: Record<ToolId, ToolMaintenanceSpec> = {
@@ -324,6 +325,37 @@ export const TOOL_MAINTENANCE_SPECS: Record<ToolId, ToolMaintenanceSpec> = {
         repairActionLabel: 'Sharpen & Service Jaws',
         buyActionLabel: 'Buy New Cutter',
         wearNote: 'Hardened steel blades dull gradually when snipping copper THT component leads.',
+      },
+    },
+  },
+  sucker: {
+    toolId: 'sucker',
+    kind: 'hardware',
+    batteryCost: 0,
+    repairCost: 12,
+    buyNewCost: 30,
+    wearPerUse: 2,
+    localized: {
+      ms: {
+        name: 'Penyedut Timah (Sucker)',
+        componentLabel: 'Nozel PTFE, Gelang O & Spring Omboh',
+        repairActionLabel: 'Servis Nozel & Spring',
+        buyActionLabel: 'Beli Sucker Baharu',
+        wearNote: 'Nozel PTFE dan gelang getah vakum haus selepas menyedut timah panas.',
+      },
+      id: {
+        name: 'Penyedot Timah (Solder Sucker)',
+        componentLabel: 'Nozzle PTFE, O-Ring & Pegas Piston',
+        repairActionLabel: 'Servis Nozzle & Pegas',
+        buyActionLabel: 'Beli Sucker Baru',
+        wearNote: 'Ujung PTFE dan seal karet vakum menipis setelah menyedot timah panas berulang.',
+      },
+      en: {
+        name: 'Desoldering Pump (Sucker)',
+        componentLabel: 'PTFE Nozzle, O-Ring & Vacuum Spring',
+        repairActionLabel: 'Clean Nozzle & Seal',
+        buyActionLabel: 'Buy New Sucker',
+        wearNote: 'PTFE tip and vacuum O-ring seal wear gradually from suction on molten solder.',
       },
     },
   },

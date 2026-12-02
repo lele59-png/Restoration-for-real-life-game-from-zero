@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { Flame, GripHorizontal, RotateCcw, Thermometer, ZoomIn } from 'lucide-react';
-import { AppLanguage, SolderThermalState } from '../types/repair';
+import { Flame, GripHorizontal, Pipette, RotateCcw, Thermometer, ZoomIn } from 'lucide-react';
+import { AppLanguage, SolderThermalState, ToolId } from '../types/repair';
 
 interface SolderThermalWidgetProps {
   state: SolderThermalState;
   language?: AppLanguage;
+  currentTool?: ToolId;
+  onSelectTool?: (tool: ToolId) => void;
   onFocusPin?: (pinIndex?: number) => void;
 }
 
@@ -20,6 +22,12 @@ const SOLDER_TEXT: Record<
     touchingUp: string;
     liftedDown: string;
     hintHold: string;
+    hintDesolder: string;
+    solderLeftLabel: string;
+    moltenReadyBadge: string;
+    solidNeedHeatBadge: string;
+    btnSolder: string;
+    btnSucker: string;
     statusCold: string;
     statusWarming: string;
     statusOptimal: string;
@@ -31,7 +39,7 @@ const SOLDER_TEXT: Record<
   }
 > = {
   ms: {
-    phaseDesolder: 'Nyahpateri Kaki Lama',
+    phaseDesolder: 'Nyahpateri Kaki Lama (Solder + Sucker)',
     phaseSolder: 'Pateri Kaki Komponen Baru',
     phaseReflow: 'Pateri Semula Kaki Komponen',
     phaseTinPad: 'Taruh Timah Sedikit pada Pad',
@@ -40,6 +48,12 @@ const SOLDER_TEXT: Record<
     touchingUp: 'Sentuh: Suhu Naik ↑',
     liftedDown: 'Angkat: Suhu Turun ↓',
     hintHold: 'Tekan & tahan hujung pateri pada kaki tembaga (285–365°C). Angkat jika >385°C!',
+    hintDesolder: '1) Cairkan timah dengan Solder [5] (>=183°C) · 2) Klik kaki dengan Sucker [0] hingga baki 0%.',
+    solderLeftLabel: 'Baki Timah Lama',
+    moltenReadyBadge: 'Cair · Sedia Sedut [0]',
+    solidNeedHeatBadge: 'Pepejal · Cairkan [5]',
+    btnSolder: 'Solder [5]',
+    btnSucker: 'Sucker [0]',
     statusCold: 'Sejuk (<183°C)',
     statusWarming: 'Memanas...',
     statusOptimal: 'Suhu Sesuai · Memateri!',
@@ -50,7 +64,7 @@ const SOLDER_TEXT: Record<
     resetPosTitle: 'Kembalikan posisi asal',
   },
   id: {
-    phaseDesolder: 'Lepas Timah Kaki Lama',
+    phaseDesolder: 'Lepas Timah Lama (Solder + Sucker)',
     phaseSolder: 'Solder Kaki Komponen Baru',
     phaseReflow: 'Solder Ulang Kaki Komponen',
     phaseTinPad: 'Beri Timah Sedikit di Pad',
@@ -59,6 +73,12 @@ const SOLDER_TEXT: Record<
     touchingUp: 'Disentuh: Suhu Naik ↑',
     liftedDown: 'Diangkat: Suhu Turun ↓',
     hintHold: 'Tahan ujung solder di kaki tembaga (285–365°C). Angkat jika >385°C!',
+    hintDesolder: '1) Cairkan timah dengan Solder [5] (>=183°C) · 2) Klik kaki dengan Sucker [0] hingga sisa 0%.',
+    solderLeftLabel: 'Sisa Timah Lama',
+    moltenReadyBadge: 'Cair · Sedot [0]',
+    solidNeedHeatBadge: 'Padat · Panaskan [5]',
+    btnSolder: 'Solder [5]',
+    btnSucker: 'Sucker [0]',
     statusCold: 'Dingin (<183°C)',
     statusWarming: 'Memanas...',
     statusOptimal: 'Suhu Pas · Menyolder!',
@@ -69,7 +89,7 @@ const SOLDER_TEXT: Record<
     resetPosTitle: 'Kembalikan ke posisi awal',
   },
   en: {
-    phaseDesolder: 'Desolder Old Component Pins',
+    phaseDesolder: 'Desolder Pins (Solder + Sucker)',
     phaseSolder: 'Solder New Component Pins',
     phaseReflow: 'Reflow Component Pins',
     phaseTinPad: 'Pre-Tin Scraped Copper Pads',
@@ -78,6 +98,12 @@ const SOLDER_TEXT: Record<
     touchingUp: 'Touching: Temp Rising ↑',
     liftedDown: 'Lifted: Cooling Down ↓',
     hintHold: 'Hold iron tip on copper pin (285–365°C). Lift off if >385°C!',
+    hintDesolder: '1) Melt tin with Solder [5] (>=183°C) · 2) Click pin with Sucker [0] until 0% left.',
+    solderLeftLabel: 'Old Solder Left',
+    moltenReadyBadge: 'Molten · Vacuum [0]',
+    solidNeedHeatBadge: 'Solid · Melt [5]',
+    btnSolder: 'Solder [5]',
+    btnSucker: 'Sucker [0]',
     statusCold: 'Cold (<183°C)',
     statusWarming: 'Warming...',
     statusOptimal: 'Optimal Heat · Wetting!',
@@ -103,6 +129,8 @@ function clampPos(x: number, y: number, width: number, height: number): { x: num
 export function SolderThermalWidget({
   state,
   language = 'ms',
+  currentTool,
+  onSelectTool,
   onFocusPin,
 }: SolderThermalWidgetProps) {
   const cardRef = useRef<HTMLDivElement | null>(null);
@@ -145,6 +173,8 @@ export function SolderThermalWidget({
 
   if (!state.active) return null;
   const t = SOLDER_TEXT[language] ?? SOLDER_TEXT.ms;
+  const isDesolder = state.phase === 'desolder';
+  const isMolten = state.activePinTempC >= 183;
 
   const phaseTitle =
     state.phase === 'desolder'
@@ -165,14 +195,23 @@ export function SolderThermalWidget({
   const tempColor =
     state.status === 'overheat'
       ? 'text-red-400'
-      : state.status === 'optimal'
-        ? 'text-emerald-300'
-        : state.status === 'warming'
-          ? 'text-amber-300'
-          : 'text-sky-300';
+      : isDesolder
+        ? isMolten
+          ? 'text-purple-300'
+          : 'text-sky-300'
+        : state.status === 'optimal'
+          ? 'text-emerald-300'
+          : state.status === 'warming'
+            ? 'text-amber-300'
+            : 'text-sky-300';
 
-  const statusText =
-    state.status === 'overheat'
+  const statusText = isDesolder
+    ? state.status === 'overheat'
+      ? t.statusOverheat
+      : isMolten
+        ? t.moltenReadyBadge
+        : t.solidNeedHeatBadge
+    : state.status === 'overheat'
       ? t.statusOverheat
       : state.status === 'optimal'
         ? t.statusOptimal
@@ -183,6 +222,7 @@ export function SolderThermalWidget({
             : t.statusCold;
 
   const activeProg = state.pinProgress[state.activePinIndex] ?? 0;
+  const activeRemaining = state.pinSolderRemaining?.[state.activePinIndex] ?? 1 - activeProg;
 
   const persistPos = (next: { x: number; y: number } | null) => {
     try {
@@ -258,7 +298,11 @@ export function SolderThermalWidget({
           : undefined
       }
       className={`pointer-events-auto w-60 @[640px]:w-72 rounded-xl border bg-[#0e1522]/96 p-3 text-slate-100 shadow-2xl space-y-2 ${
-        dragging ? 'border-amber-400 ring-2 ring-amber-400/35' : 'border-amber-500/45'
+        dragging
+          ? 'border-amber-400 ring-2 ring-amber-400/35'
+          : isDesolder && isMolten
+            ? 'border-purple-400/70'
+            : 'border-amber-500/45'
       }`}
     >
       {/* Draggable Header Handle */}
@@ -326,6 +370,38 @@ export function SolderThermalWidget({
         <span className={tempColor}>{statusText}</span>
       </div>
 
+      {/* Desolder Quick Tool Switcher: Solder [5] vs Sucker [0] */}
+      {isDesolder && onSelectTool && (
+        <div className="grid grid-cols-2 gap-1.5">
+          <button
+            type="button"
+            onClick={() => onSelectTool('solder')}
+            className={`flex items-center justify-center gap-1 rounded-md border px-2 py-1 text-[10px] font-bold transition-colors ${
+              currentTool === 'solder'
+                ? 'border-amber-400 bg-amber-500/25 text-amber-100'
+                : 'border-slate-700 bg-slate-900/90 text-slate-300 hover:border-amber-500/50'
+            }`}
+          >
+            <Flame className="h-3 w-3 text-amber-400" />
+            <span>{t.btnSolder}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onSelectTool('sucker')}
+            className={`flex items-center justify-center gap-1 rounded-md border px-2 py-1 text-[10px] font-bold transition-colors ${
+              currentTool === 'sucker'
+                ? 'border-purple-400 bg-purple-500/30 text-purple-100'
+                : isMolten
+                  ? 'border-purple-400/75 bg-purple-500/15 text-purple-200 animate-pulse hover:bg-purple-500/25'
+                  : 'border-slate-700 bg-slate-900/90 text-slate-300 hover:border-purple-500/50'
+            }`}
+          >
+            <Pipette className="h-3 w-3 text-purple-300" />
+            <span>{t.btnSucker}</span>
+          </button>
+        </div>
+      )}
+
       {/* Thermal Spectrum Gauge with Optimal Green Window */}
       <div className="space-y-1">
         <div className="relative h-3 w-full overflow-hidden rounded-full border border-slate-700 bg-slate-900">
@@ -351,24 +427,40 @@ export function SolderThermalWidget({
         <div className="flex justify-between font-mono-tabular text-[9px] text-slate-400">
           <span>26°C</span>
           <span className="text-emerald-300">
-            {state.optimalMinC}–{state.optimalMaxC}°C
+            {isDesolder ? '≥183°C' : `${state.optimalMinC}–${state.optimalMaxC}°C`}
           </span>
           <span className="text-red-400">{state.overheatTempC}°C+</span>
         </div>
       </div>
 
-      {/* Active Pin Solder Wetting Progress */}
+      {/* Active Pin Solder Wetting OR Desolder Remaining Solder */}
       <div className="space-y-1">
         <div className="flex items-center justify-between text-[10px] text-slate-300">
-          <span>{t.pinLabel(state.activePinIndex, state.pinCount)}</span>
-          <span className="font-mono-tabular font-bold text-amber-300">
-            {Math.round(Math.min(1, activeProg) * 100)}%
+          <span>
+            {isDesolder ? t.solderLeftLabel : t.pinLabel(state.activePinIndex, state.pinCount)}
+          </span>
+          <span
+            className={`font-mono-tabular font-bold ${
+              isDesolder ? 'text-purple-300' : 'text-amber-300'
+            }`}
+          >
+            {isDesolder
+              ? `${Math.round(Math.max(0, Math.min(1, activeRemaining)) * 100)}%`
+              : `${Math.round(Math.min(1, activeProg) * 100)}%`}
           </span>
         </div>
         <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
           <div
-            className="h-full rounded-full bg-emerald-400 transition-[width] duration-75"
-            style={{ width: `${Math.round(Math.min(1, activeProg) * 100)}%` }}
+            className={`h-full rounded-full transition-[width] duration-75 ${
+              isDesolder ? 'bg-purple-400' : 'bg-emerald-400'
+            }`}
+            style={{
+              width: `${
+                isDesolder
+                  ? Math.round(Math.max(0, Math.min(1, activeRemaining)) * 100)
+                  : Math.round(Math.min(1, activeProg) * 100)
+              }%`,
+            }}
           />
         </div>
       </div>
@@ -379,6 +471,8 @@ export function SolderThermalWidget({
           const done = state.pinDone[idx];
           const isActive = idx === state.activePinIndex;
           const prog = state.pinProgress[idx] ?? 0;
+          const rem = state.pinSolderRemaining?.[idx] ?? 1 - prog;
+          const pinTemp = Math.round(state.pinTempsC[idx] ?? 26);
           return (
             <button
               type="button"
@@ -388,17 +482,28 @@ export function SolderThermalWidget({
                 done
                   ? 'border-emerald-500/60 bg-emerald-500/20 text-emerald-200'
                   : isActive
-                    ? 'border-amber-400 bg-amber-500/20 text-amber-200'
+                    ? isDesolder && pinTemp >= 183
+                      ? 'border-purple-400 bg-purple-500/25 text-purple-100'
+                      : 'border-amber-400 bg-amber-500/20 text-amber-200'
                     : 'border-slate-700 bg-slate-900 text-slate-400 hover:border-slate-500'
               }`}
             >
-              P{idx + 1} {done ? '✓' : prog > 0 ? `${Math.round(prog * 100)}%` : `${Math.round(state.pinTempsC[idx] ?? 26)}°`}
+              P{idx + 1}{' '}
+              {done
+                ? '✓'
+                : isDesolder
+                  ? `${Math.round(rem * 100)}%`
+                  : prog > 0
+                    ? `${Math.round(prog * 100)}%`
+                    : `${pinTemp}°`}
             </button>
           );
         })}
       </div>
 
-      <p className="text-[10px] text-slate-400 leading-snug">{t.hintHold}</p>
+      <p className="text-[10px] text-slate-400 leading-snug">
+        {isDesolder ? t.hintDesolder : t.hintHold}
+      </p>
     </div>
   );
 }

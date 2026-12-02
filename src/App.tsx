@@ -11,7 +11,11 @@ import { JournalModal } from './components/JournalModal';
 import { RealLifeGuideModal } from './components/RealLifeGuideModal';
 import { SettingsModal } from './components/SettingsModal';
 import { SparePartsModal } from './components/SparePartsModal';
-import { TechnicianProfileOverlay } from './components/TechnicianProfileOverlay';
+import {
+  loadTechnicianAvatar,
+  saveTechnicianAvatar,
+  TechnicianProfileOverlay,
+} from './components/TechnicianProfileOverlay';
 import { ToolMaintenanceModal } from './components/ToolMaintenanceModal';
 import { WorkbenchHud } from './components/WorkbenchHud';
 import { WorkshopWalkthroughView } from './components/WorkshopWalkthroughView';
@@ -510,6 +514,7 @@ export default function App() {
   } | null>(null);
   const [manualCatalogOpen, setManualCatalogOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [technicianAvatar, setTechnicianAvatar] = useState<string | null>(() => loadTechnicianAvatar());
 
   const [hoveredPart, setHoveredPart] = useState<PartSpec | null>(null);
   const [selectedPart, setSelectedPart] = useState<PartSpec | null>(null);
@@ -2273,6 +2278,7 @@ export default function App() {
           journalCount={journalSessions.length}
           maintenanceIssuesCount={maintenanceSummary.totalIssues}
           sitTriggerToken={sitTriggerToken}
+          technicianAvatar={technicianAvatar}
           onChangeLanguage={(language) => handleSettingsChange({ ...settings, language })}
           onOpenProfile={() => setProfileOpen(true)}
           onOpenManualCatalog={() => setManualCatalogOpen(true)}
@@ -2327,6 +2333,7 @@ export default function App() {
           difficulty={difficulty}
           journalSessions={journalSessions}
           inventory={inventory}
+          technicianAvatar={technicianAvatar}
           onSelectDevice={handleRequestDeviceService}
           onChangeLanguage={(language) => handleSettingsChange({ ...settings, language })}
           onOpenProfile={() => setProfileOpen(true)}
@@ -2347,6 +2354,11 @@ export default function App() {
           inventory={inventory}
           journalSessions={journalSessions}
           language={lang}
+          avatarUrl={technicianAvatar}
+          onAvatarChange={(next) => {
+            setTechnicianAvatar(next);
+            saveTechnicianAvatar(next);
+          }}
           onClose={() => setProfileOpen(false)}
         />
       )}

@@ -90,6 +90,13 @@ const TOOL_INFO_BY_LANG: Record<AppLanguage, LocalizedToolItem[]> = {
       shortName: 'Pemotong',
       desc: 'Potong lebihan kaki komponen THT (1.0–2.0 mm) tepat di atas timah gunung selepas siap dipateri.',
     },
+    {
+      id: 'sucker',
+      key: '0',
+      name: 'Penyedut Timah (Solder Sucker)',
+      shortName: 'Sucker',
+      desc: 'Sedut & kurangkan timah THT yang telah dicairkan Solder (5) sebelum mengganti komponen lama.',
+    },
   ],
   id: [
     {
@@ -155,6 +162,13 @@ const TOOL_INFO_BY_LANG: Record<AppLanguage, LocalizedToolItem[]> = {
       shortName: 'Cutter',
       desc: 'Potong sisa kaki panjang komponen THT (1.0–2.0 mm) tepat di atas timah gunung setelah selesai disolder.',
     },
+    {
+      id: 'sucker',
+      key: '0',
+      name: 'Penyedot Timah (Solder Sucker)',
+      shortName: 'Sucker',
+      desc: 'Sedot & kurangi timah THT yang sudah dicairkan Solder (5) sebelum melepas komponen lama.',
+    },
   ],
   en: [
     {
@@ -219,6 +233,13 @@ const TOOL_INFO_BY_LANG: Record<AppLanguage, LocalizedToolItem[]> = {
       name: 'Flush Wire Cutter',
       shortName: 'Cutter',
       desc: 'Trim long THT component leads (1.0–2.0 mm) cleanly above each volcano solder fillet after soldering.',
+    },
+    {
+      id: 'sucker',
+      key: '0',
+      name: 'Desoldering Pump (Solder Sucker)',
+      shortName: 'Sucker',
+      desc: 'Vacuum away molten THT solder heated by Solder (5) to cleanly free old component pins.',
     },
   ],
 };
@@ -1306,6 +1327,7 @@ export const UI_TEXT: Record<AppLanguage, UiTextDictionary> = {
         thermal: 'Berus IPA / Pes Termal',
         thermal_cam: 'Kamera Termal IR',
         cutter: 'Pemotong Kaki (Cutter)',
+        sucker: 'Penyedut Timah (Sucker)',
       },
       toolPickedFromRack: (name) => `Alat servis diambil dari rak: ${name}`,
       readyMessage: 'Meja kerja 3D sedia. Ikut langkah pembaikan di panel kiri atas.',
@@ -1743,6 +1765,7 @@ export const UI_TEXT: Record<AppLanguage, UiTextDictionary> = {
         thermal: 'Kuas IPA / Pasta Termal',
         thermal_cam: 'Kamera Termal IR',
         cutter: 'Tang Potong Kaki (Cutter)',
+        sucker: 'Penyedot Timah (Sucker)',
       },
       toolPickedFromRack: (name) => `Alat servis diambil dari rak: ${name}`,
       readyMessage: 'Meja kerja 3D siap. Ikuti langkah perbaikan di panel kiri atas.',
@@ -2180,6 +2203,7 @@ export const UI_TEXT: Record<AppLanguage, UiTextDictionary> = {
         thermal: 'IPA Brush / Paste',
         thermal_cam: 'IR Thermal Camera',
         cutter: 'Flush Wire Cutter',
+        sucker: 'Desoldering Pump (Sucker)',
       },
       toolPickedFromRack: (name) => `Picked service tool from rack: ${name}`,
       readyMessage: '3D workbench ready. Follow the active procedure on the top-left panel.',

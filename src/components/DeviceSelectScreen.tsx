@@ -52,6 +52,7 @@ interface DeviceSelectScreenProps {
   difficulty: RepairDifficulty;
   journalSessions: RepairJournalSession[];
   inventory: SparePartsInventoryState;
+  technicianAvatar?: string | null;
   onSelectDevice: (id: DeviceId, phoneModelId?: PhoneModelId, phoneFault?: PhoneFaultType) => void;
   onChangeLanguage: (lang: AppLanguage) => void;
   onOpenProfile?: () => void;
@@ -82,6 +83,7 @@ export function DeviceSelectScreen({
   difficulty,
   journalSessions,
   inventory,
+  technicianAvatar,
   onSelectDevice,
   onChangeLanguage,
   onOpenProfile,
@@ -140,6 +142,7 @@ export function DeviceSelectScreen({
               inventory={inventory}
               journalSessions={journalSessions}
               language={lang}
+              avatarUrl={technicianAvatar}
               onOpen={onOpenProfile}
             />
           )}

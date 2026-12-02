@@ -64,6 +64,13 @@ export const TOOL_INFO = [
     shortName: 'Cutter',
     desc: 'Memotong sisa kaki komponen THT (1.0–2.0 mm) tepat di atas timah gunung setelah PCB dibalik dan disolder rapi.',
   },
+  {
+    id: 'sucker' as const,
+    key: '0',
+    name: 'Penyedut Timah (Solder Sucker)',
+    shortName: 'Sucker',
+    desc: 'Sedut & kurangkan timah THT yang sudah dicairkan Solder (5) sebelum mencabut komponen lama dari PCB.',
+  },
 ];
 
 export const THT_PART_IDS = new Set([
@@ -1512,12 +1519,12 @@ export const DEVICE_CASES: Record<DeviceId, DeviceCase> = {
       },
       {
         id: 'psu_step_6',
-        title: 'Buka & Balik PCB, Lalu Ganti Sekring & Elco (Solder 350°C)',
+        title: 'Buka & Balik PCB, Sedut Timah (0) & Ganti Sekring + Elco',
         actionKind: 'desolder_replace',
         requiredTool: 'solder',
         targetPartIds: ['psu_fuse', 'psu_out_caps'],
-        instruction: 'Tekan tombol "Buka PCB" lalu "Terbalik PCB" di toolbar bawah agar sisi jalur tembaga menghadap atas, kemudian pilih Solder (5) dan klik Sekring F1 serta Elco Sekunder untuk menyolder kaki THT dari bawah PCB.',
-        realLifeTip: 'PENTING: Komponen THT disolder dari sisi jalur tembaga bawah PCB! Cocokkan garis putih (-) elco dengan tanda (-) PCB sebelum dibalik dan disolder.',
+        instruction: 'Tekan "Buka PCB" lalu "Terbalik PCB" di toolbar bawah, panaskan gunung timah dengan Solder (5) hingga cair (≥183°C), lalu sedut timahnya memakai Sucker (0) sampai bersih! Setelah komponen baru terpasang, solder ulang kakinya dengan Solder (5).',
+        realLifeTip: 'PENTING: Cairkan timah gunung THT dulu dengan solder, sedut habis dengan solder sucker hingga kaki lepas bersih, pasang komponen baru (garis putih - elco sesuai tanda - PCB), lalu pateri kembali.',
       },
       {
         id: 'psu_step_trim_caps',
@@ -2489,8 +2496,8 @@ export const DEVICE_CASES: Record<DeviceId, DeviceCase> = {
         actionKind: 'desolder_replace',
         requiredTool: 'solder',
         targetPartIds: ['inv_fuse'],
-        instruction: 'Tekan "Buka PCB" lalu "Terbalik PCB" untuk membalik papan inverter, kemudian pilih Solder (5) dan klik Sekring Input 30A untuk menyolder sekring baru dari sisi bawah PCB.',
-        realLifeTip: 'Semua komponen THT inverter disolder dari sisi tembaga bawah PCB agar sambungan arus aki 30A kuat dan rapi.',
+        instruction: 'Tekan "Buka PCB" lalu "Terbalik PCB" untuk membalik papan inverter. Cairkan timah gunung lama dengan Solder (5), sedut hingga habis menggunakan Sucker (0), lalu solder sekring baru.',
+        realLifeTip: 'Semua komponen THT inverter disolder dari sisi tembaga bawah PCB. Gunakan penyedut timah (desoldering pump) saat timah mencair agar lubang through-hole bersih.',
       },
       {
         id: 'inv_step_7',
@@ -2498,7 +2505,7 @@ export const DEVICE_CASES: Record<DeviceId, DeviceCase> = {
         actionKind: 'desolder_replace',
         requiredTool: 'solder',
         targetPartIds: ['inv_mosfet'],
-        instruction: 'Pastikan PCB masih terbalik, pilih Solder & Flux (5), lalu klik Bank MOSFET untuk melepas MOSFET short dan menyolder kaki TO-220 baru dari sisi bawah PCB.',
+        instruction: 'Pastikan PCB masih terbalik, cairkan timah gunung pada 3 kaki MOSFET dengan Solder (5), sedut dengan Sucker (0) untuk melepas MOSFET short, lalu solder kaki baru dari sisi bawah PCB.',
         realLifeTip: 'Pasang isolator mika antara punggung MOSFET dan heatsink, lalu solder ketiga kaki THT dengan timah gunung mengilap.',
       },
       {
@@ -2754,11 +2761,11 @@ export const DEVICE_CASES: Record<DeviceId, DeviceCase> = {
       },
       {
         id: 'adp_step_6',
-        title: 'Buka & Balik PCB, Lalu Ganti Elco Output 2200µF 16V',
+        title: 'Buka & Balik PCB, Sedut Timah (0) & Ganti Elco Output 2200µF',
         actionKind: 'desolder_replace',
         requiredTool: 'solder',
         targetPartIds: ['adp_out_caps'],
-        instruction: 'Tekan "Buka PCB" lalu "Terbalik PCB" untuk membalik papan adaptor, kemudian pilih Solder (5) dan klik Elco Output untuk menyolder kaki THT dari bawah PCB.',
+        instruction: 'Tekan "Buka PCB" lalu "Terbalik PCB", cairkan gunung timah dengan Solder (5), sedut timah dengan Sucker (0) sampai bersih, lalu solder kaki Elco baru dari bawah PCB.',
         realLifeTip: 'Perhatikan tanda garis putih (-) pada bodi elco agar tidak terbalik polaritas sebelum menyolder di sisi bawah PCB.',
       },
       {
@@ -2772,11 +2779,11 @@ export const DEVICE_CASES: Record<DeviceId, DeviceCase> = {
       },
       {
         id: 'adp_step_7',
-        title: 'Ganti Dioda Penyearah Schottky (PCB Terbalik)',
+        title: 'Ganti Dioda Penyearah Schottky (Solder 5 + Sucker 0)',
         actionKind: 'desolder_replace',
         requiredTool: 'solder',
         targetPartIds: ['adp_rectifier'],
-        instruction: 'Biarkan PCB terbalik, pilih Solder & Flux (5), lalu klik Dioda Penyearah Ganda untuk menyolder komponen THT baru dari sisi bawah PCB.',
+        instruction: 'Biarkan PCB terbalik: panaskan timah lama memakai Solder (5), sedut timah memakai Sucker (0) sampai bersih, lalu solder Dioda Penyearah baru dari bawah PCB.',
         realLifeTip: 'Oleskan sedikit pasta termal pada punggung dioda jika menempel ke pelat heatsink aluminium.',
       },
       {

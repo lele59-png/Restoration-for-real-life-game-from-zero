@@ -58,6 +58,7 @@ interface WorkshopWalkthroughViewProps {
   journalCount: number;
   maintenanceIssuesCount?: number;
   sitTriggerToken?: number;
+  technicianAvatar?: string | null;
   onChangeLanguage: (lang: AppLanguage) => void;
   onOpenProfile: () => void;
   onOpenManualCatalog: () => void;
@@ -312,6 +313,7 @@ export function WorkshopWalkthroughView({
   journalCount,
   maintenanceIssuesCount = 0,
   sitTriggerToken = 0,
+  technicianAvatar,
   onChangeLanguage,
   onOpenProfile,
   onOpenManualCatalog,
@@ -916,6 +918,7 @@ export function WorkshopWalkthroughView({
               inventory={inventory}
               journalSessions={journalSessions}
               language={lang}
+              avatarUrl={technicianAvatar}
               onOpen={onOpenProfile}
             />
             <div className="hidden @[640px]:block font-display text-[11px] @[720px]:text-xs @[1040px]:text-base font-bold tracking-wide text-slate-100 whitespace-nowrap shrink-0">

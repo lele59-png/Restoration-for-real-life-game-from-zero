@@ -9,6 +9,7 @@ import {
   Eye,
   Flame,
   Gauge,
+  Pipette,
   Scissors,
   ShieldCheck,
   ShoppingBag,
@@ -52,6 +53,7 @@ const TOOL_ICONS: Record<ToolId, typeof Wrench> = {
   thermal: Droplets,
   thermal_cam: Thermometer,
   cutter: Scissors,
+  sucker: Pipette,
 };
 
 const MODAL_COPY: Record<
@@ -80,7 +82,7 @@ const MODAL_COPY: Record<
     title: 'Servis & Maintenance Alatan',
     subtitle: 'Pantau bateri multimeter/kamera IR & kesihatan solder, hot air blower serta alatan tangan.',
     balanceLabel: 'Baki Bengkel',
-    summaryAllGood: 'Semua 8 alatan berada dalam keadaan baik dan sedia bertugas.',
+    summaryAllGood: 'Semua 10 alatan berada dalam keadaan baik dan sedia bertugas.',
     summaryIssues: (broken, low) =>
       `${broken} rosak/habis bateri · ${low} tahap rendah — servis atau ganti segera.`,
     batteryLevelLabel: 'Bateri',
@@ -100,7 +102,7 @@ const MODAL_COPY: Record<
     title: 'Servis & Maintenance Peralatan',
     subtitle: 'Pantau baterai multimeter/kamera IR serta kondisi solder, hot air blower & obeng presisi.',
     balanceLabel: 'Saldo Bengkel',
-    summaryAllGood: 'Semua 8 peralatan dalam kondisi prima dan siap digunakan.',
+    summaryAllGood: 'Semua 10 peralatan dalam kondisi prima dan siap digunakan.',
     summaryIssues: (broken, low) =>
       `${broken} rusak/habis baterai · ${low} kondisi rendah — segera servis atau ganti.`,
     batteryLevelLabel: 'Baterai',
@@ -120,7 +122,7 @@ const MODAL_COPY: Record<
     title: 'Workbench Tool Maintenance',
     subtitle: 'Monitor multimeter & IR camera batteries, plus soldering iron, hot air blower & hand tools.',
     balanceLabel: 'Workshop Balance',
-    summaryAllGood: 'All 8 service tools are healthy and ready for repairs.',
+    summaryAllGood: 'All 10 service tools are healthy and ready for repairs.',
     summaryIssues: (broken, low) =>
       `${broken} out of service · ${low} running low — replace battery, repair, or buy new.`,
     batteryLevelLabel: 'Battery',

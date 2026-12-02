@@ -291,7 +291,9 @@ export class RepairSceneEngine {
     pins: THREE.Vector3[];
     pinTempsC: number[];
     pinProgress: number[];
+    pinSolderRemaining: number[];
     pinDone: boolean[];
+    meltNotifiedPins: boolean[];
     activePinIndex: number;
     isTouching: boolean;
     overheatWarned: boolean;
@@ -750,6 +752,7 @@ export class RepairSceneEngine {
     this.toolRig.endScriptedMode();
     this.toolRig.clearSolderBeads();
     this.toolRig.clearCompletedJoints();
+    this.toolRig.clearInitialThtJoints();
     this.toolRig.updateSolderPins(null);
     this.toolRig.setTool('inspect');
     this.toolRack.setActiveTool('inspect');
@@ -793,6 +796,39 @@ export class RepairSceneEngine {
     this.assembly.setGlueProgress?.(0, 0);
     this.assembly.setTestCableState?.(false, 0);
     this.assembly.setBrokenTraceState?.({ stage: 0 });
+    if (this.assembly.pcbAssembly) {
+      const thtItems: Array<{
+        partId: string;
+        pins: THREE.Vector3[];
+        parentGroup: THREE.Group;
+        upsideDown?: boolean;
+      }> = [];
+      for (const mountedId of this.assembly.pcbAssembly.mountedPartIds) {
+        if (!THT_PART_IDS.has(mountedId)) continue;
+        const partNode = this.assembly.parts.get(mountedId);
+        if (!partNode) continue;
+        const coords = getPartProcessCoordinates(
+          deviceId,
+          mountedId,
+          partNode.group.position.clone(),
+          this.phoneFault,
+        );
+        const localPins = coords.thtUndersidePins.map((p) =>
+          p.clone().add(partNode.group.position),
+        );
+        if (localPins.length > 0) {
+          thtItems.push({
+            partId: mountedId,
+            pins: localPins,
+            parentGroup: this.assembly.pcbAssembly.jointContainer,
+            upsideDown: true,
+          });
+        }
+      }
+      if (thtItems.length > 0) {
+        this.toolRig.initInitialThtJoints(thtItems);
+      }
+    }
     this.refreshThermalSnapshot();
 
     // Gentle seated arrival ease into workbench overview
@@ -2287,6 +2323,76 @@ export class RepairSceneEngine {
     _pointer.y = -(pt.y / h) * 2 + 1;
   }
 
+  private resolveFlippedPcbHit(
+    rawHit: { partId: string; point: THREE.Vector3 } | null,
+  ): { partId: string; point: THREE.Vector3 } | null {
+    const pcbRig = this.assembly?.pcbAssembly;
+    if (!pcbRig || (this.pcbFlipTarget < 0.5 && this.pcbFlipCurrent < 0.5)) {
+      return rawHit;
+    }
+    if (!this.analysisCompleted) return rawHit;
+    const step = this.getActiveDeviceCase()?.steps[this.currentStepIndex];
+    if (!step) return rawHit;
+
+    const effectiveTargets = this.getEffectiveStepTargets(step);
+    if (
+      rawHit &&
+      effectiveTargets.includes(rawHit.partId) &&
+      !this.completedSubTargets.has(rawHit.partId)
+    ) {
+      return rawHit;
+    }
+
+    const candIds = effectiveTargets.filter(
+      (id) => pcbRig.mountedPartIds.has(id) && !this.completedSubTargets.has(id),
+    );
+    if (candIds.length === 0) return rawHit;
+
+    pcbRig.jointContainer.updateMatrixWorld(true);
+    let bestCandId: string | null = null;
+    let bestPinWorld: THREE.Vector3 | null = null;
+    let bestDist = Infinity;
+
+    for (const candId of candIds) {
+      let worldPins: THREE.Vector3[] = [];
+      if (this.solderSession && this.solderSession.partId === candId) {
+        worldPins = this.solderSession.pins;
+      } else if (this.trimSession && this.trimSession.partId === candId) {
+        worldPins = this.trimSession.pins;
+      } else {
+        const partNode = this.assembly?.parts.get(candId);
+        if (!partNode) continue;
+        const coords = getPartProcessCoordinates(
+          this.deviceId,
+          candId,
+          partNode.group.position.clone(),
+          this.phoneFault,
+        );
+        const mountKind = getPartMountKind(this.deviceId, candId);
+        const rawPins = mountKind === 'tht' ? coords.thtUndersidePins : coords.solderPins;
+        worldPins = rawPins.map((p) =>
+          p.clone().add(partNode.group.position).applyMatrix4(pcbRig.jointContainer.matrixWorld),
+        );
+      }
+
+      for (const wp of worldPins) {
+        const d = _raycaster.ray.distanceToPoint(wp);
+        if (d < bestDist) {
+          bestDist = d;
+          bestCandId = candId;
+          bestPinWorld = wp;
+        }
+      }
+    }
+
+    const hitPcbCarrier = Boolean(rawHit && pcbRig.mountedPartIds.has(rawHit.partId));
+    if (bestCandId && bestPinWorld && bestDist < (hitPcbCarrier ? 1.85 : 0.95)) {
+      return { partId: bestCandId, point: bestPinWorld.clone() };
+    }
+
+    return rawHit;
+  }
+
   private pickTarget(
     e: PointerEvent,
   ):
@@ -2346,6 +2452,15 @@ export class RepairSceneEngine {
       }
     }
 
+    if (choice === null || choice.kind === 'part') {
+      const resolved = this.resolveFlippedPcbHit(
+        choice ? { partId: choice.partId, point: choice.point } : null,
+      );
+      if (resolved) {
+        choice = { kind: 'part', partId: resolved.partId, point: resolved.point };
+      }
+    }
+
     return choice;
   }
 
@@ -2355,9 +2470,9 @@ export class RepairSceneEngine {
     _raycaster.setFromCamera(_pointer, this.camera);
     const hits = _raycaster.intersectObjects(this.assembly.interactiveMeshes, false);
     const best = hits[0];
-    if (!best) return null;
-    const partId = best.object.userData.partId as string | undefined;
-    return partId ? { partId, point: best.point } : null;
+    const rawPartId = best?.object.userData.partId as string | undefined;
+    const rawHit = best && rawPartId ? { partId: rawPartId, point: best.point } : null;
+    return this.resolveFlippedPcbHit(rawHit);
   }
 
   private checkSafetyAndStagingForPart(partId: string, hitPoint: THREE.Vector3): boolean {
@@ -3371,6 +3486,7 @@ export class RepairSceneEngine {
     // 3. Check if user selected wrong tool or wrong target for current step
     const toolMatchesStep =
       this.currentTool === step.requiredTool ||
+      (this.currentTool === 'sucker' && step.actionKind === 'desolder_replace') ||
       (this.currentTool === 'hot_air' &&
         (step.actionKind === 'desolder_replace' || step.actionKind === 'reflow_solder'));
 
@@ -3686,12 +3802,22 @@ export class RepairSceneEngine {
           );
           break;
         }
+        if (this.currentTool === 'sucker' && step.actionKind === 'desolder_replace') {
+          this.handleSuckerClickOnPart(partId, hitPoint);
+          break;
+        }
         const tipMsg =
-          lang === 'en'
-            ? `Touch & hold soldering iron tip on each copper pin (285–365°C). Lift iron to cool!`
-            : lang === 'id'
-              ? `Sentuh & tahan ujung solder di tiap kaki komponen (285–365°C). Angkat untuk mendinginkan!`
-              : `Sentuh & tahan hujung pateri pada setiap kaki tembaga (285–365°C). Angkat untuk sejukkan!`;
+          step.actionKind === 'desolder_replace'
+            ? lang === 'en'
+              ? `Heat old solder with Soldering Iron (5) until molten (>=183°C), then vacuum it with Sucker (0)!`
+              : lang === 'id'
+                ? `Panaskan timah lama dengan Solder (5) hingga cair (>=183°C), lalu sedot dengan Sucker (0)!`
+                : `Panaskan timah lama dengan Solder (5) hingga cair (>=183°C), kemudian sedut dengan Sucker (0)!`
+            : lang === 'en'
+              ? `Touch & hold soldering iron tip on each copper pin (285–365°C). Lift iron to cool!`
+              : lang === 'id'
+                ? `Sentuh & tahan ujung solder di tiap kaki komponen (285–365°C). Angkat untuk mendinginkan!`
+                : `Sentuh & tahan hujung pateri pada setiap kaki tembaga (285–365°C). Angkat untuk sejukkan!`;
         this.callbacks.onFeedbackToast('info', tipMsg);
         this.emitSolderThermalState(true);
         break;
@@ -5299,6 +5425,16 @@ export class RepairSceneEngine {
     coords.solderPins = worldPins;
 
     const pinCount = Math.max(1, localPins.length);
+    const phase: 'desolder' | 'solder' | 'reflow' | 'tin_pad' | 'solder_jumper' =
+      step.actionKind === 'tin_pad'
+        ? 'tin_pad'
+        : step.actionKind === 'solder_jumper'
+          ? 'solder_jumper'
+          : step.actionKind === 'desolder_replace'
+            ? 'desolder'
+            : 'reflow';
+    const startSolder = phase === 'desolder' ? 1 : 0;
+
     this.toolRig.clearSolderBeads();
     this.solderSession = {
       stepId: step.id,
@@ -5308,18 +5444,13 @@ export class RepairSceneEngine {
       upsideDown,
       parentGroup,
       localPins,
-      phase:
-        step.actionKind === 'tin_pad'
-          ? 'tin_pad'
-          : step.actionKind === 'solder_jumper'
-            ? 'solder_jumper'
-            : step.actionKind === 'desolder_replace'
-              ? 'desolder'
-              : 'reflow',
+      phase,
       pins: worldPins,
       pinTempsC: Array(pinCount).fill(26),
       pinProgress: Array(pinCount).fill(0),
+      pinSolderRemaining: Array(pinCount).fill(startSolder),
       pinDone: Array(pinCount).fill(false),
+      meltNotifiedPins: Array(pinCount).fill(false),
       activePinIndex: 0,
       isTouching: false,
       overheatWarned: false,
@@ -5328,6 +5459,13 @@ export class RepairSceneEngine {
       lastUiEmitTs: 0,
       coords,
     };
+
+    if (startSolder > 0 && !upsideDown) {
+      for (let i = 0; i < pinCount; i++) {
+        this.toolRig.placeSolderBead(i, localPins[i], 0, 1, mountKind, false);
+      }
+    }
+
     this.toolRig.updateSolderPins(
       this.solderSession.localPins,
       this.solderSession.pinTempsC,
@@ -5468,6 +5606,7 @@ export class RepairSceneEngine {
       pinCount: s.pins.length,
       pinTempsC: [...s.pinTempsC],
       pinProgress: [...s.pinProgress],
+      pinSolderRemaining: [...s.pinSolderRemaining],
       pinDone: [...s.pinDone],
       isTouching: s.isTouching,
       activePinTempC: activeTemp,
@@ -5476,6 +5615,172 @@ export class RepairSceneEngine {
       overheatTempC: 385,
       status,
     });
+  }
+
+  private handleSuckerClickOnPart(partId: string, hitPoint: THREE.Vector3): void {
+    const lang = this.settings.language;
+    if (!this.solderSession || this.solderSession.partId !== partId) {
+      this.syncSolderSessionForStep(partId);
+    }
+    const s = this.solderSession;
+    if (!s || s.partId !== partId) return;
+
+    if (s.phase !== 'desolder') {
+      const msg =
+        lang === 'en'
+          ? `New ${s.partName} is already seated! Switch to Soldering Iron (5) to solder the new pins.`
+          : lang === 'id'
+            ? `${s.partName} baru sudah terpasang! Pilih Solder (5) untuk menyolder kaki baru.`
+            : `${s.partName} baharu sudah terpasang! Pilih Solder (5) untuk memateri kaki baharu.`;
+      this.callbacks.onFeedbackToast('info', msg);
+      return;
+    }
+
+    let idx = this.findClosestPinToRay(s.pins, s.pinDone);
+    if (idx === -1) {
+      let bestDist = Infinity;
+      for (let i = 0; i < s.pins.length; i++) {
+        if (s.pinDone[i]) continue;
+        const d = s.pins[i].distanceTo(hitPoint);
+        if (d < bestDist) {
+          bestDist = d;
+          idx = i;
+        }
+      }
+    }
+    if (idx === -1) {
+      idx = s.pinDone.findIndex((d) => !d);
+    }
+    if (idx === -1) return;
+
+    s.activePinIndex = idx;
+    const pinPos = s.pins[idx];
+    const temp = s.pinTempsC[idx];
+
+    if (temp < 183) {
+      this.toolRig.triggerAction('suck', pinPos);
+      repairAudio.playErrorBuzz();
+      const coldMsg =
+        lang === 'en'
+          ? `Pin ${idx + 1} solder is still solid (${Math.round(temp)}°C < 183°C)! Melt it with Solder (5) first before using Sucker (0).`
+          : lang === 'id'
+            ? `Timah Kaki ${idx + 1} masih padat (${Math.round(temp)}°C < 183°C)! Cairkan dengan Solder (5) dulu sebelum disedot Sucker (0).`
+            : `Timah Kaki ${idx + 1} masih pepejal (${Math.round(temp)}°C < 183°C)! Cairkan dengan Solder (5) dahulu sebelum sedut dengan Sucker (0).`;
+      this.callbacks.onFeedbackToast('warning', coldMsg);
+      this.emitSolderThermalState(true);
+      return;
+    }
+
+    const nextRem = Math.max(0, Math.round((s.pinSolderRemaining[idx] - 0.5) * 100) / 100);
+    s.pinSolderRemaining[idx] = nextRem;
+    s.pinProgress[idx] = Math.min(1, Math.max(0, 1 - nextRem));
+
+    this.toolRig.triggerAction('suck', pinPos);
+    repairAudio.playSolderSuckerPop();
+    this.particles.emit(pinPos, 'smoke', 5);
+    this.emitToolWear('sucker', 0.55);
+
+    if (s.upsideDown) {
+      this.toolRig.updateInitialThtJointVisual(s.partId, idx, nextRem, temp);
+    } else {
+      const heat01 = THREE.MathUtils.clamp((temp - 160) / 200, 0, 1);
+      this.toolRig.placeSolderBead(idx, s.localPins[idx], heat01, nextRem, s.mountKind, false);
+    }
+
+    if (nextRem <= 0.03) {
+      s.pinSolderRemaining[idx] = 0;
+      s.pinProgress[idx] = 1;
+      s.pinDone[idx] = true;
+      repairAudio.playSolderPinTick(idx);
+
+      const nextUndone = s.pinDone.findIndex((d) => !d);
+      if (nextUndone !== -1) {
+        s.activePinIndex = nextUndone;
+        s.overheatWarned = false;
+        const nextMsg =
+          lang === 'en'
+            ? `Pin ${idx + 1} solder cleared (0%)! Move to Pin ${nextUndone + 1}.`
+            : lang === 'id'
+              ? `Timah Kaki ${idx + 1} habis disedot (0%)! Lanjut ke Kaki ${nextUndone + 1}.`
+              : `Timah Kaki ${idx + 1} habis disedut (0%)! Beralih ke Kaki ${nextUndone + 1}.`;
+        this.callbacks.onFeedbackToast('info', nextMsg);
+      } else {
+        // All pins vacuumed clean — remove old part, seat replacement, and transition to 'solder' phase!
+        const n = s.pins.length;
+        s.phase = 'solder';
+        s.isTouching = false;
+        this.controls.enabled = true;
+        s.pinTempsC.fill(26);
+        s.pinProgress.fill(0);
+        s.pinSolderRemaining.fill(0);
+        s.pinDone.fill(false);
+        s.meltNotifiedPins.fill(false);
+        s.activePinIndex = 0;
+        s.overheatWarned = false;
+        this.toolRig.hideInitialThtJointsForPart(s.partId);
+        this.toolRig.clearSolderBeads();
+        this.toolRig.setInteractiveSolderHold(null, 0, false);
+
+        const partNode = this.assembly?.parts.get(s.partId);
+        const liveInstallTarget = s.coords.installTarget.clone();
+        if (partNode) {
+          const pCoords = getPartProcessCoordinates(
+            this.deviceId,
+            s.partId,
+            partNode.group.position.clone(),
+            this.phoneFault,
+          );
+          const pParent = partNode.group.parent;
+          liveInstallTarget.copy(pCoords.installTarget).add(partNode.group.position);
+          if (pParent) {
+            pParent.updateMatrixWorld(true);
+            liveInstallTarget.applyMatrix4(pParent.matrixWorld);
+          }
+        }
+        this.cabinet.startInstallFlight(liveInstallTarget, 0.72, () => {
+          if (partNode) {
+            partNode.onVisualRepair?.('repaired');
+            if (
+              s.partId === 'sm_battery' ||
+              s.partId === 's4g_battery' ||
+              s.partId === 'ios_battery' ||
+              s.partId === 'pb_battery'
+            ) {
+              partNode.onVisualRepair?.('clean');
+            }
+          }
+        });
+        repairAudio.playCoverSnap(this.deviceId, 'connector');
+        const mountMsg =
+          lang === 'en'
+            ? `Old solder cleared & new ${s.partName} seated! Switch to Solder (5) to form new fillets on all ${n} pins.`
+            : lang === 'id'
+              ? `Timah lama bersih & ${s.partName} baru terpasang! Pilih Solder (5) untuk menyolder ${n} kaki baru.`
+              : `Timah lama bersih & ${s.partName} baharu terpasang! Pilih Solder (5) untuk memateri semua ${n} kaki baharu.`;
+        this.callbacks.onFeedbackToast('success', mountMsg);
+        this.focusSolderPins(0);
+      }
+    } else {
+      const pctLeft = Math.round(nextRem * 100);
+      const suckMsg =
+        lang === 'en'
+          ? `Vacuumed solder on Pin ${idx + 1} (${pctLeft}% left) — click once more with Sucker (0) to clear pad!`
+          : lang === 'id'
+            ? `Timah Kaki ${idx + 1} berkurang (sisa ${pctLeft}%) — klik sekali lagi dengan Sucker (0) sampai bersih!`
+            : `Timah Kaki ${idx + 1} berkurang (baki ${pctLeft}%) — klik sekali lagi dengan Sucker (0) hingga habis!`;
+      this.callbacks.onFeedbackToast('info', suckMsg);
+    }
+
+    this.toolRig.updateSolderPins(
+      s.localPins,
+      s.pinTempsC,
+      s.pinDone,
+      s.activePinIndex,
+      performance.now() / 1000,
+      s.mountKind,
+      s.upsideDown,
+    );
+    this.emitSolderThermalState(true);
   }
 
   private updateInteractiveSolderPhysics(delta: number, elapsed: number): void {
@@ -5490,8 +5795,36 @@ export class RepairSceneEngine {
     for (let i = 0; i < n; i++) {
       if (!s.isTouching || i !== s.activePinIndex) {
         if (s.pinTempsC[i] > 26) {
-          const coolRate = 48 + (s.pinTempsC[i] - 26) * 0.58;
+          const isMoltenDesolder =
+            s.phase === 'desolder' && s.pinSolderRemaining[i] > 0.03 && s.pinTempsC[i] > 183;
+          const coolRate = isMoltenDesolder
+            ? 15 + (s.pinTempsC[i] - 183) * 0.22
+            : 48 + (s.pinTempsC[i] - 26) * 0.58;
           s.pinTempsC[i] = Math.max(26, s.pinTempsC[i] - coolRate * delta);
+        }
+      }
+    }
+
+    // Keep desolder visuals (shrinking volcano mound or SMD/wire bead + glowing molten solder) synced
+    if (s.phase === 'desolder') {
+      for (let i = 0; i < n; i++) {
+        if (s.upsideDown) {
+          this.toolRig.updateInitialThtJointVisual(
+            s.partId,
+            i,
+            s.pinSolderRemaining[i],
+            s.pinTempsC[i],
+          );
+        } else {
+          const heat01 = THREE.MathUtils.clamp((s.pinTempsC[i] - 160) / 200, 0, 1);
+          this.toolRig.placeSolderBead(
+            i,
+            s.localPins[i],
+            heat01,
+            s.pinSolderRemaining[i],
+            s.mountKind,
+            false,
+          );
         }
       }
     }
@@ -5545,16 +5878,36 @@ export class RepairSceneEngine {
         }
 
         const temp = s.pinTempsC[idx];
-        if (temp >= 285 && temp <= 385) {
-          s.pinProgress[idx] = Math.min(1, s.pinProgress[idx] + delta / 0.92);
-          this.toolRig.placeSolderBead(
-            idx,
-            s.localPins[idx],
-            THREE.MathUtils.clamp((temp - 183) / 200, 0.1, 1),
-            0.35 + s.pinProgress[idx] * 0.65,
-            s.mountKind,
-            s.upsideDown,
-          );
+        if (s.phase === 'desolder') {
+          if (temp >= 183 && !s.meltNotifiedPins[idx]) {
+            s.meltNotifiedPins[idx] = true;
+            repairAudio.playSolderPinTick(idx);
+            const moltenMsg =
+              lang === 'en'
+                ? `Pin ${idx + 1} solder is molten (${Math.round(temp)}°C)! Select Sucker (0) and click this pin to vacuum it.`
+                : lang === 'id'
+                  ? `Timah Kaki ${idx + 1} sudah cair (${Math.round(temp)}°C)! Pilih Sucker (0) dan klik kaki ini untuk menyedotnya.`
+                  : `Timah Kaki ${idx + 1} sudah cair (${Math.round(temp)}°C)! Pilih Sucker (0) dan klik kaki ini untuk sedut timah.`;
+            this.callbacks.onFeedbackToast('info', moltenMsg);
+            this.emitSolderThermalState(true);
+          }
+        } else {
+          if (s.phase === 'reflow' && s.upsideDown) {
+            this.toolRig.updateInitialThtJointVisual(s.partId, idx, 1, temp);
+          }
+          if (temp >= 285 && temp <= 385) {
+            s.pinProgress[idx] = Math.min(1, s.pinProgress[idx] + delta / 0.92);
+            if (!(s.phase === 'reflow' && s.upsideDown)) {
+              this.toolRig.placeSolderBead(
+                idx,
+                s.localPins[idx],
+                THREE.MathUtils.clamp((temp - 183) / 200, 0.1, 1),
+                0.35 + s.pinProgress[idx] * 0.65,
+                s.mountKind,
+                s.upsideDown,
+              );
+            }
+          }
         }
 
         if (temp > 385 && !s.overheatWarned) {
@@ -5590,11 +5943,13 @@ export class RepairSceneEngine {
           return;
         }
 
-        if (s.pinProgress[idx] >= 1) {
+        if (s.phase !== 'desolder' && s.pinProgress[idx] >= 1) {
           s.pinDone[idx] = true;
           this.emitToolWear(isHotAir ? 'hot_air' : 'solder', 0.55);
           repairAudio.playSolderPinTick(idx);
-          this.toolRig.placeSolderBead(idx, s.localPins[idx], 0.2, 1.0, s.mountKind, s.upsideDown);
+          if (!(s.phase === 'reflow' && s.upsideDown)) {
+            this.toolRig.placeSolderBead(idx, s.localPins[idx], 0.2, 1.0, s.mountKind, s.upsideDown);
+          }
           this.particles.emit(s.pins[idx], 'smoke', 6);
 
           const nextUndone = s.pinDone.findIndex((d) => !d);
@@ -5606,60 +5961,8 @@ export class RepairSceneEngine {
             this.toolRig.endScriptedMode();
             repairAudio.setHotAirParams(this.hotAirSettings.airflow, this.hotAirSettings.tempC, false);
             this.emitSolderThermalState(true);
-          } else if (s.phase === 'desolder') {
-            // Transition to mounting new part & soldering new legs!
-            s.phase = 'solder';
-            s.isTouching = false;
-            this.controls.enabled = true;
-            s.pinTempsC.fill(26);
-            s.pinProgress.fill(0);
-            s.pinDone.fill(false);
-            s.activePinIndex = 0;
-            s.overheatWarned = false;
-            this.toolRig.clearSolderBeads();
-            this.toolRig.setInteractiveSolderHold(null, 0, false);
-
-            const partNode = this.assembly?.parts.get(s.partId);
-            const liveInstallTarget = s.coords.installTarget.clone();
-            if (partNode) {
-              const pCoords = getPartProcessCoordinates(
-                this.deviceId,
-                s.partId,
-                partNode.group.position.clone(),
-                this.phoneFault,
-              );
-              const pParent = partNode.group.parent;
-              liveInstallTarget.copy(pCoords.installTarget).add(partNode.group.position);
-              if (pParent) {
-                pParent.updateMatrixWorld(true);
-                liveInstallTarget.applyMatrix4(pParent.matrixWorld);
-              }
-            }
-            this.cabinet.startInstallFlight(liveInstallTarget, 0.72, () => {
-              if (partNode) {
-                partNode.onVisualRepair?.('repaired');
-                if (
-                  s.partId === 'sm_battery' ||
-                  s.partId === 's4g_battery' ||
-                  s.partId === 'ios_battery' ||
-                  s.partId === 'pb_battery'
-                ) {
-                  partNode.onVisualRepair?.('clean');
-                }
-              }
-            });
-            repairAudio.playCoverSnap(this.deviceId, 'connector');
-            const mountMsg =
-              lang === 'en'
-                ? `New ${s.partName} seated! Now solder all ${n} copper pins.`
-                : lang === 'id'
-                  ? `${s.partName} baru terpasang! Sekarang solder semua ${n} kaki komponen.`
-                  : `${s.partName} baharu terpasang! Sekarang pateri semua ${n} kaki komponen.`;
-            this.callbacks.onFeedbackToast('info', mountMsg);
-            this.emitSolderThermalState(true);
-            this.focusSolderPins(0);
           } else {
-            // Finished soldering / reflowing all pins!
+            // Finished soldering / reflowing / tinning all pins!
             const completedPartId = s.partId;
             const completedPartName = s.partName;
             const completedPhase = s.phase;

@@ -19,6 +19,7 @@ import {
   MonitorCog,
   NotebookPen,
   Package,
+  Pipette,
   Power,
   RotateCcw,
   Scissors,
@@ -205,6 +206,7 @@ const TOOL_ICONS: Record<ToolId, typeof Eye> = {
   thermal: Droplets,
   thermal_cam: Thermometer,
   cutter: Scissors,
+  sucker: Pipette,
 };
 
 const CONTEXT_LOST_TEXT = {
@@ -1224,6 +1226,8 @@ export function WorkbenchHud({
                 currentTool !== 'cutter' && (
                   <SolderThermalWidget
                     state={solderThermalState}
+                    currentTool={currentTool}
+                    onSelectTool={onSelectTool}
                     onFocusPin={onFocusSolderPin}
                     language={lang}
                   />
@@ -1268,12 +1272,19 @@ export function WorkbenchHud({
 
         {!dockCollapsed && (
           <div className="pointer-events-auto w-full max-w-[1140px] rounded-xl border border-slate-700/80 bg-[#0e141f]/96 p-1.5 @[640px]:p-2 shadow-2xl space-y-1">
-            {/* Row 1: All 9 Workbench Tools */}
-            <div className="grid grid-cols-3 @[460px]:grid-cols-5 @[640px]:grid-cols-9 gap-1 @[640px]:gap-1.5">
+            {/* Row 1: All 10 Workbench Tools */}
+            <div className="grid grid-cols-5 @[640px]:grid-cols-10 gap-1 @[640px]:gap-1.5">
               {localizedTools.map((tool) => {
                 const Icon = TOOL_ICONS[tool.id];
                 const active = currentTool === tool.id;
-                const isSuggested = analysisCompleted && activeStep?.requiredTool === tool.id;
+                const isDesolderMolten = Boolean(
+                  solderThermalState?.active &&
+                  solderThermalState.phase === 'desolder' &&
+                  solderThermalState.activePinTempC >= 183,
+                );
+                const isSuggested =
+                  analysisCompleted &&
+                  (isDesolderMolten ? tool.id === 'sucker' : activeStep?.requiredTool === tool.id);
                 const isAnalysisAllowedTool =
                   tool.id === 'inspect' ||
                   tool.id === 'multimeter' ||

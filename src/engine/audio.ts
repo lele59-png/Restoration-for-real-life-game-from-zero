@@ -530,6 +530,21 @@ class RepairAudioEngine {
       return;
     }
 
+    if (tool === 'sucker') {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(520, now);
+      osc.frequency.exponentialRampToValueAtTime(1180, now + 0.04);
+      gain.gain.setValueAtTime(0.055, now);
+      gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.052);
+      osc.connect(gain);
+      gain.connect(out);
+      osc.start(now);
+      osc.stop(now + 0.058);
+      return;
+    }
+
     if (tool === 'hot_air') {
       const src = ctx.createBufferSource();
       src.buffer = this.getNoiseBuffer(ctx);
@@ -1182,6 +1197,60 @@ class RepairAudioEngine {
 
   public playSolderSizzle(): void {
     this.playSolderAction('desolder_replace');
+  }
+
+  public playSolderSuckerPop(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const out = this.getOutputNode(ctx);
+
+    // Crisp spring-piston THWACK + upward vacuum whoosh
+    const thwack = ctx.createOscillator();
+    const thwackGain = ctx.createGain();
+    thwack.type = 'triangle';
+    thwack.frequency.setValueAtTime(240, now);
+    thwack.frequency.exponentialRampToValueAtTime(68, now + 0.07);
+    thwackGain.gain.setValueAtTime(0.14, now);
+    thwackGain.gain.exponentialRampToValueAtTime(0.001, now + 0.085);
+    thwack.connect(thwackGain);
+    thwackGain.connect(out);
+    thwack.start(now);
+    thwack.stop(now + 0.09);
+
+    const slurp = ctx.createOscillator();
+    const slurpGain = ctx.createGain();
+    slurp.type = 'sine';
+    slurp.frequency.setValueAtTime(320, now + 0.01);
+    slurp.frequency.exponentialRampToValueAtTime(1060, now + 0.095);
+    slurpGain.gain.setValueAtTime(0.08, now + 0.01);
+    slurpGain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+    slurp.connect(slurpGain);
+    slurpGain.connect(out);
+    slurp.start(now + 0.01);
+    slurp.stop(now + 0.12);
+
+    const dur = 0.14;
+    const bufLen = Math.floor(ctx.sampleRate * dur);
+    const buf = ctx.createBuffer(1, bufLen, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < bufLen; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufLen * 0.35));
+    }
+    const noise = ctx.createBufferSource();
+    noise.buffer = buf;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1900, now);
+    bp.frequency.exponentialRampToValueAtTime(4200, now + dur);
+    bp.Q.setValueAtTime(1.6, now);
+    const nGain = ctx.createGain();
+    nGain.gain.setValueAtTime(0.09, now);
+    nGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    noise.connect(bp);
+    bp.connect(nGain);
+    nGain.connect(out);
+    noise.start(now);
   }
 
   public playThermalPasteApply(): void {

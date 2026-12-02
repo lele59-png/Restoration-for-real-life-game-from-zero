@@ -59,21 +59,28 @@ const RACK_SLOTS: RackSlotDef[] = [
     code: '5',
     accentHex: 0xef4444,
     labels: { ms: 'SOLDER 350°', id: 'SOLDER 350°', en: 'SOLDER 350°' },
-    localPos: [-0.48, 0.08, 0.54],
+    localPos: [-0.62, 0.08, 0.54],
   },
   {
     toolId: 'hot_air',
     code: '8',
     accentHex: 0xfb923c,
     labels: { ms: 'HOT AIR', id: 'HOT AIR', en: 'HOT AIR' },
-    localPos: [0.04, 0.08, 0.54],
+    localPos: [-0.14, 0.08, 0.54],
   },
   {
     toolId: 'cutter',
     code: '9',
     accentHex: 0x14b8a6,
     labels: { ms: 'CUTTER', id: 'CUTTER', en: 'CUTTER' },
-    localPos: [0.52, 0.08, 0.54],
+    localPos: [0.3, 0.08, 0.54],
+  },
+  {
+    toolId: 'sucker',
+    code: '0',
+    accentHex: 0xa855f7,
+    labels: { ms: 'SUCKER', id: 'SUCKER', en: 'SUCKER' },
+    localPos: [0.68, 0.08, 0.54],
   },
 ];
 
@@ -230,7 +237,7 @@ export class ServiceToolRackRig {
   constructor(maxAnisotropy: number, language: AppLanguage = 'ms') {
     this.language = language;
     // Right-hand side of ESD workbench mat, between magnetic screw pad and benchtop DMM
-    this.root.position.set(2.82, 0.012, -0.2);
+    this.root.position.set(2.9, 0.012, -0.2);
     this.root.rotation.y = -0.34;
     this.buildRack(maxAnisotropy);
   }
@@ -295,22 +302,29 @@ export class ServiceToolRackRig {
       new THREE.MeshStandardMaterial({ color: 0x14b8a6, roughness: 0.45, metalness: 0.18 }),
     );
 
+    const matPurple = this.trackMat(
+      new THREE.MeshStandardMaterial({ color: 0x7c3aed, roughness: 0.36, metalness: 0.48 }),
+    );
+    const matPtfe = this.trackMat(
+      new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.34, metalness: 0.04 }),
+    );
+
     // Primary beveled aluminum tool organizer deck
     const baseDeck = new THREE.Mesh(
-      this.trackGeo(createRoundedSlabGeo(1.58, 0.08, 2.02, 0.08, 0.01, 4)),
+      this.trackGeo(createRoundedSlabGeo(1.88, 0.08, 2.02, 0.08, 0.01, 4)),
       matRackBase,
     );
-    baseDeck.position.set(0, 0.04, -0.05);
+    baseDeck.position.set(0.02, 0.04, -0.05);
     baseDeck.castShadow = true;
     baseDeck.receiveShadow = true;
     this.root.add(baseDeck);
 
     // Metallic rail frame & magnetic bar strip
     const backRail = new THREE.Mesh(
-      this.trackGeo(createPillBarGeo(1.58, 0.12, 0.08, 4)),
+      this.trackGeo(createPillBarGeo(1.88, 0.12, 0.08, 4)),
       matTrim,
     );
-    backRail.position.set(0, 0.1, -1.02);
+    backRail.position.set(0.02, 0.1, -1.02);
     backRail.castShadow = true;
     this.root.add(backRail);
 
@@ -319,18 +333,18 @@ export class ServiceToolRackRig {
       new THREE.MeshStandardMaterial({ map: headerTex, roughness: 0.4, metalness: 0.1 }),
     );
     const headerPlate = new THREE.Mesh(
-      this.trackGeo(new THREE.PlaneGeometry(1.44, 0.16)),
+      this.trackGeo(new THREE.PlaneGeometry(1.62, 0.16)),
       this.headerLabelMat,
     );
-    headerPlate.position.set(0, 0.145, -0.975);
+    headerPlate.position.set(0.02, 0.145, -0.975);
     headerPlate.rotation.x = -0.35;
     this.root.add(headerPlate);
 
-    // Build all 9 tool cradles & resting tool props
+    // Build all 10 tool cradles & resting tool props
     for (const def of RACK_SLOTS) {
       const [sx, sy, sz] = def.localPos;
       const isStation = def.toolId === 'solder' || def.toolId === 'hot_air';
-      const padW = isStation ? 0.48 : 0.36;
+      const padW = isStation ? 0.44 : def.toolId === 'cutter' || def.toolId === 'sucker' ? 0.34 : 0.36;
       const padD = isStation ? 0.56 : 0.54;
 
       const padMat = this.trackMat(
@@ -637,6 +651,44 @@ export class ServiceToolRackRig {
         jawR.position.set(0.014, 0.022, 0.13);
         jawR.rotation.y = -0.14;
         propGroup.add(handleL, handleR, pivot, jawL, jawR);
+      } else if (def.toolId === 'sucker') {
+        // Spring-loaded aluminum Desoldering Pump (Penyedut Timah) resting in cradle
+        const barrel = new THREE.Mesh(
+          this.trackGeo(new THREE.CylinderGeometry(0.036, 0.036, 0.24, 14)),
+          matPurple,
+        );
+        barrel.rotation.x = Math.PI / 2;
+        barrel.position.set(0, 0.038, -0.01);
+        const gripBand = new THREE.Mesh(
+          this.trackGeo(new THREE.CylinderGeometry(0.04, 0.04, 0.075, 14)),
+          matGold,
+        );
+        gripBand.rotation.x = Math.PI / 2;
+        gripBand.position.set(0, 0.038, 0.04);
+        const nozzle = new THREE.Mesh(
+          this.trackGeo(new THREE.ConeGeometry(0.022, 0.085, 12)),
+          matPtfe,
+        );
+        nozzle.rotation.x = Math.PI / 2;
+        nozzle.position.set(0, 0.038, 0.145);
+        const triggerBtn = new THREE.Mesh(
+          this.trackGeo(createChamferedBlockGeo(0.024, 0.02, 0.032, 0.004)),
+          matChrome,
+        );
+        triggerBtn.position.set(0, 0.074, 0.02);
+        const plungerShaft = new THREE.Mesh(
+          this.trackGeo(new THREE.CylinderGeometry(0.012, 0.012, 0.09, 10)),
+          matChrome,
+        );
+        plungerShaft.rotation.x = Math.PI / 2;
+        plungerShaft.position.set(0, 0.038, -0.15);
+        const plungerKnob = new THREE.Mesh(
+          this.trackGeo(new THREE.CylinderGeometry(0.026, 0.026, 0.024, 12)),
+          matRubber,
+        );
+        plungerKnob.rotation.x = Math.PI / 2;
+        plungerKnob.position.set(0, 0.038, -0.195);
+        propGroup.add(barrel, gripBand, nozzle, triggerBtn, plungerShaft, plungerKnob);
       }
 
       this.root.add(propGroup);

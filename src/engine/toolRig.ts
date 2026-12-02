@@ -102,6 +102,23 @@ export class WorkbenchToolRig {
   >();
   private completedJointMaterials: THREE.Material[] = [];
 
+  // Initial THT volcano solder mounds present on PCB pins from start of repair (shrink when sucked by Sucker)
+  private initialThtJoints = new Map<
+    string,
+    Array<{
+      group: THREE.Group;
+      volcanoMesh: THREE.Mesh;
+      volcanoMat: THREE.MeshPhysicalMaterial;
+      padMesh: THREE.Mesh;
+      padMat: THREE.MeshStandardMaterial;
+      legMesh: THREE.Mesh;
+    }>
+  >();
+  private initialThtMaterials: THREE.Material[] = [];
+
+  // Desoldering pump (sucker) piston plunger
+  private suckerPlungerGroup!: THREE.Group;
+
   // Flush wire cutter articulated jaws
   private cutterJawLPivot!: THREE.Group;
   private cutterJawRPivot!: THREE.Group;
@@ -138,7 +155,7 @@ export class WorkbenchToolRig {
   // Quick hover-click feedback timer
   private actionTimer = 0;
   private actionDuration = 0.42;
-  private actionKind: 'none' | 'spin' | 'probe' | 'solder' | 'brush' | 'pry' | 'discharge' | 'scan' | 'snip' = 'none';
+  private actionKind: 'none' | 'spin' | 'probe' | 'solder' | 'brush' | 'pry' | 'discharge' | 'scan' | 'snip' | 'suck' = 'none';
   private flashIntensity = 0;
 
   // Multi-phase scripted choreography mode (controlled by RepairSceneEngine)
@@ -936,6 +953,71 @@ export class WorkbenchToolRig {
     cutterGroup.rotation.z = -0.16;
     cutterGroup.add(pivotHead, this.cutterJawLPivot, this.cutterJawRPivot, springStrip);
 
+    // 10. DESOLDERING PUMP / SOLDER SUCKER (Penyedut Timah)
+    const suckerGroup = new THREE.Group();
+    const matSuckerBarrel = trackMat(
+      new THREE.MeshStandardMaterial({ color: 0x7c3aed, roughness: 0.34, metalness: 0.52 }),
+    );
+    const matPtfeNozzle = trackMat(
+      new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.32, metalness: 0.05 }),
+    );
+    const suckerNozzle = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.017, 0.036, 0.16, 14)),
+      matPtfeNozzle,
+    );
+    suckerNozzle.position.y = 0.08;
+    const suckerCollar = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.044, 0.04, 0.055, 16)),
+      matGold,
+    );
+    suckerCollar.position.y = 0.185;
+    const suckerBarrel = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.042, 0.042, 0.44, 16)),
+      matSuckerBarrel,
+    );
+    suckerBarrel.position.y = 0.43;
+    const suckerGripSleeve = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.048, 0.048, 0.14, 16)),
+      matDarkGrip,
+    );
+    suckerGripSleeve.position.y = 0.36;
+    const suckerReleaseBtn = new THREE.Mesh(
+      trackGeo(createChamferedBlockGeo(0.026, 0.034, 0.03, 0.004)),
+      matChrome,
+    );
+    suckerReleaseBtn.position.set(0.048, 0.39, 0);
+    const suckerEndCap = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.044, 0.044, 0.036, 16)),
+      matDarkSteel,
+    );
+    suckerEndCap.position.y = 0.665;
+
+    this.suckerPlungerGroup = new THREE.Group();
+    this.suckerPlungerGroup.position.y = 0.68;
+    const plungerRod = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.014, 0.014, 0.18, 12)),
+      matChrome,
+    );
+    plungerRod.position.y = 0.09;
+    const plungerHead = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.036, 0.03, 0.045, 14)),
+      matDarkGrip,
+    );
+    plungerHead.position.y = 0.19;
+    this.suckerPlungerGroup.add(plungerRod, plungerHead);
+
+    suckerGroup.rotation.x = 0.2;
+    suckerGroup.rotation.z = -0.14;
+    suckerGroup.add(
+      suckerNozzle,
+      suckerCollar,
+      suckerBarrel,
+      suckerGripSleeve,
+      suckerReleaseBtn,
+      suckerEndCap,
+      this.suckerPlungerGroup,
+    );
+
     this.toolGroups = {
       inspect: inspectGroup,
       screwdriver: screwGroup,
@@ -946,6 +1028,7 @@ export class WorkbenchToolRig {
       thermal: thermalGroup,
       thermal_cam: camGroup,
       cutter: cutterGroup,
+      sucker: suckerGroup,
     };
 
     Object.values(this.toolGroups).forEach((g) => {
@@ -1025,6 +1108,7 @@ export class WorkbenchToolRig {
       thermal: 0x22d3ee,
       thermal_cam: 0xf97316,
       cutter: 0x14b8a6,
+      sucker: 0xa855f7,
     };
     this.reticleMat.color.setHex(colors[tool]);
   }
@@ -1150,6 +1234,11 @@ export class WorkbenchToolRig {
   ): void {
     const slot = this.solderBeads[index];
     if (!slot) return;
+    if (scale <= 0.03) {
+      slot.mesh.visible = false;
+      slot.mat.emissiveIntensity = 0;
+      return;
+    }
     slot.mesh.visible = true;
     slot.mesh.position.copy(localPos);
     slot.mesh.rotation.set(0, 0, upsideDown ? Math.PI : 0);
@@ -1202,6 +1291,8 @@ export class WorkbenchToolRig {
     upsideDown = false,
     targetParent?: THREE.Group | null,
   ): void {
+    this.hideInitialThtJointsForPart(key);
+
     const existing = this.completedJointEntries.get(key);
     if (existing) {
       for (const e of existing) {
@@ -1360,6 +1451,126 @@ export class WorkbenchToolRig {
     entry.haloMesh.visible = false;
     entry.trimmed = true;
     return true;
+  }
+
+  public initInitialThtJoints(
+    items: Array<{
+      partId: string;
+      pins: THREE.Vector3[];
+      parentGroup: THREE.Group;
+      upsideDown?: boolean;
+    }>,
+  ): void {
+    this.clearInitialThtJoints();
+
+    const legMat = new THREE.MeshStandardMaterial({
+      color: 0xcbd5e1,
+      metalness: 0.9,
+      roughness: 0.24,
+    });
+    this.initialThtMaterials.push(legMat);
+
+    for (const item of items) {
+      const upsideDown = item.upsideDown !== false;
+      const list: Array<{
+        group: THREE.Group;
+        volcanoMesh: THREE.Mesh;
+        volcanoMat: THREE.MeshPhysicalMaterial;
+        padMesh: THREE.Mesh;
+        padMat: THREE.MeshStandardMaterial;
+        legMesh: THREE.Mesh;
+      }> = [];
+
+      for (const pin of item.pins) {
+        const g = new THREE.Group();
+        g.position.copy(pin);
+        g.rotation.set(0, 0, upsideDown ? Math.PI : 0);
+
+        const padMat = new THREE.MeshStandardMaterial({
+          color: 0xd97745,
+          metalness: 0.86,
+          roughness: 0.28,
+          side: THREE.DoubleSide,
+        });
+        const volcanoMat = new THREE.MeshPhysicalMaterial({
+          color: 0xc7d2de,
+          metalness: 0.86,
+          roughness: 0.28,
+          clearcoat: 0.35,
+        });
+        this.initialThtMaterials.push(padMat, volcanoMat);
+
+        const padMesh = new THREE.Mesh(this.padGeo, padMat);
+        padMesh.rotation.x = -Math.PI / 2;
+        padMesh.position.y = 0.008;
+
+        const volcanoMesh = new THREE.Mesh(this.thtVolcanoGeo, volcanoMat);
+        volcanoMesh.scale.set(1.06, 1.06, 1.06);
+
+        // Neat factory-trimmed THT pin tip protruding from the initial solder volcano
+        const legMesh = new THREE.Mesh(this.legGeo, legMat);
+        legMesh.scale.set(0.95, 0.38, 0.95);
+        legMesh.position.set(0, 0.08, 0);
+
+        g.add(padMesh, volcanoMesh, legMesh);
+        item.parentGroup.add(g);
+        list.push({ group: g, volcanoMesh, volcanoMat, padMesh, padMat, legMesh });
+      }
+
+      this.initialThtJoints.set(item.partId, list);
+    }
+  }
+
+  public updateInitialThtJointVisual(
+    partId: string,
+    pinIndex: number,
+    solderRemaining: number,
+    tempC = 26,
+  ): void {
+    const entries = this.initialThtJoints.get(partId);
+    const entry = entries?.[pinIndex];
+    if (!entry) return;
+
+    const rem = THREE.MathUtils.clamp(solderRemaining, 0, 1);
+    const heat01 = THREE.MathUtils.clamp((tempC - 140) / 230, 0, 1);
+
+    entry.padMat.emissive.setHex(tempC > 385 ? 0xff1e00 : 0xff5500);
+    entry.padMat.emissiveIntensity = rem > 0.03 ? heat01 * 0.7 : 0;
+
+    if (rem <= 0.03) {
+      entry.volcanoMesh.visible = false;
+      entry.legMesh.visible = false;
+      entry.volcanoMat.emissiveIntensity = 0;
+    } else {
+      entry.volcanoMesh.visible = true;
+      entry.legMesh.visible = true;
+      const xz = 0.52 + rem * 0.54;
+      const sy = 0.28 + rem * 0.78;
+      entry.volcanoMesh.scale.set(xz, sy, xz);
+      entry.volcanoMat.emissive.setHex(tempC > 385 ? 0xff1e00 : 0xff6600);
+      entry.volcanoMat.emissiveIntensity = heat01 * 1.45;
+      entry.volcanoMat.roughness = THREE.MathUtils.lerp(0.28, 0.08, heat01);
+    }
+  }
+
+  public hideInitialThtJointsForPart(partId: string): void {
+    const existing = this.initialThtJoints.get(partId);
+    if (!existing) return;
+    for (const e of existing) {
+      e.group.removeFromParent();
+    }
+    this.initialThtJoints.delete(partId);
+  }
+
+  public clearInitialThtJoints(): void {
+    this.initialThtJoints.forEach((entries) => {
+      for (const e of entries) {
+        e.group.removeFromParent();
+      }
+    });
+    this.initialThtJoints.clear();
+    this.initialThtMaterials.forEach((m) => m.dispose());
+    this.initialThtMaterials = [];
   }
 
   public clearCompletedJoints(): void {
@@ -1566,7 +1777,7 @@ export class WorkbenchToolRig {
   }
 
   public triggerAction(
-    kind: 'spin' | 'probe' | 'solder' | 'brush' | 'pry' | 'discharge' | 'spark_fail' | 'scan' | 'snip',
+    kind: 'spin' | 'probe' | 'solder' | 'brush' | 'pry' | 'discharge' | 'spark_fail' | 'scan' | 'snip' | 'suck',
     point: THREE.Vector3,
   ): void {
     this.targetPos.copy(point);
@@ -1581,7 +1792,8 @@ export class WorkbenchToolRig {
     }
 
     this.actionKind = kind;
-    this.actionDuration = kind === 'solder' || kind === 'spin' ? 0.48 : kind === 'snip' ? 0.32 : 0.36;
+    this.actionDuration =
+      kind === 'solder' || kind === 'spin' ? 0.48 : kind === 'snip' || kind === 'suck' ? 0.32 : 0.36;
 
     if (kind === 'solder') {
       this.actionLight.color.setHex(0xff6b1a);
@@ -1598,6 +1810,9 @@ export class WorkbenchToolRig {
     } else if (kind === 'snip') {
       this.actionLight.color.setHex(0x2dd4bf);
       this.flashIntensity = 1.65;
+    } else if (kind === 'suck') {
+      this.actionLight.color.setHex(0xa855f7);
+      this.flashIntensity = 1.85;
     } else {
       this.flashIntensity = 0;
     }
@@ -1835,6 +2050,10 @@ export class WorkbenchToolRig {
         activeGroup.position.y = -snap * 0.045;
         this.cutterJawLPivot.rotation.z = -0.1 + snap * 0.14;
         this.cutterJawRPivot.rotation.z = 0.1 - snap * 0.14;
+      } else if (this.actionKind === 'suck') {
+        const recoil = Math.sin(p * Math.PI);
+        activeGroup.position.y = p < 0.3 ? -p * 0.18 : (p - 0.3) * 0.12;
+        this.suckerPlungerGroup.position.y = 0.68 + recoil * 0.16;
       }
 
       if (this.actionTimer >= this.actionDuration) {
@@ -1848,6 +2067,9 @@ export class WorkbenchToolRig {
           this.cutterJawLPivot.rotation.z = -0.1;
           this.cutterJawRPivot.rotation.z = 0.1;
         }
+        if (this.activeTool === 'sucker') {
+          this.suckerPlungerGroup.position.y = 0.68;
+        }
       }
     }
 
@@ -1856,6 +2078,7 @@ export class WorkbenchToolRig {
   }
 
   public dispose(): void {
+    this.clearInitialThtJoints();
     this.clearCompletedJoints();
     this.geometries.forEach((g) => g.dispose());
     this.materials.forEach((m) => m.dispose());
